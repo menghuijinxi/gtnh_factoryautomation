@@ -1,0 +1,17 @@
+// Add any additional repositories for your dependencies here.
+
+repositories {
+    // Optional local cache of unmodified Mojang-hosted LWJGL 2 artifacts for Java TLS failures.
+    // The cache is ignored by Git and populated only on hosts that need this fallback.
+    if (file(".gradle/minecraft-libraries/.complete").isFile()) {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "LocalMinecraftLibraries"
+                    url = uri(".gradle/minecraft-libraries")
+                }
+            }
+            filter { includeVersionByRegex("org\\.lwjgl\\.lwjgl", ".*", "2\\.9\\.4-nightly-20150209") }
+        }
+    }
+}

@@ -12,7 +12,9 @@
 - 命令行构建使用 `bin/java.exe`；游戏启动可以使用 `bin/javaw.exe`。
 - 优先通过项目配置或当前进程的 `JAVA_HOME` 配置，不自动修改系统全局环境变量。
 - Java 25 开发环境不等于强制发行 JAR 使用 Java 25 字节码。源码编译工具链、标准库 API 和目标字节码按所选 GTNH 模板及兼容性要求单独确定，不自动覆盖模板的 `forceToolchainVersion` 或现代语法模式。
-- 当前只有调研与需求文档，尚未创建实际 mod 工程。
+- 已使用 GTNH 官方 starter 创建 Forge 1.7.10 工程，首版实现只读升级目标检测。
+- Gradle 使用 Java 25；保留模板的 `jabel` 模式（编译器工具链 Java 17、Java 8 API/字节码目标），单元测试使用 Java 25。
+- 使用 `scripts/build.ps1` 构建；完整游戏验证使用独立的 GTNH 测试副本。编译依赖显式固定 API 版本，不自动拉取完整整合包运行依赖。
 
 ## GTNH 目标基线
 

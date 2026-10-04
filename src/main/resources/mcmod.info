@@ -1,0 +1,12 @@
+{
+  "modListVersion": 2,
+  "modList": [{
+    "modid": "${modId}",
+    "name": "${modName}",
+    "description": "Automatic upgrade target inspection for GTNH 2.9.0-RC-1 / GregTech 5.09.54.183.",
+    "version": "${modVersion}",
+    "mcversion": "${minecraftVersion}",
+    "authorList": [],
+    "useDependencyInformation": false
+  }]
+}
