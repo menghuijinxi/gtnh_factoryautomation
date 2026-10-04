@@ -2,6 +2,8 @@
 
 实现日期：2026-10-04。目标固定为 GTNH 2.9.0-RC-1 / GregTech 5.09.54.183。
 
+本文记录 `0.1.0-dev` 只读检测版本（提交 `498c7b4`）。当前构建脚本默认版本已更新为 `0.2.0-dev`，新增的道具与升级执行见[道具升级实现与测试](Upgrade-Execution-Implementation.md)。
+
 ## 当前入口
 
 `/factoryupgrade`（或 `inspect`）检查看向的方块；`inspect x y z` 检查当前维度坐标；`held` 检查手持物品；`status` 显示索引统计。只读命令无需 OP，普通玩家可以使用；控制台使用坐标入口时读取其命令世界。

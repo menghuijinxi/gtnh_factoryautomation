@@ -1,0 +1,38 @@
+package dev.gtnh.factoryautomation.upgrade;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import net.minecraft.item.ItemStack;
+
+public final class UpgradePreview {
+
+    public final BlockPos origin;
+    public final boolean connected;
+    public final DetectionResult detection;
+    public final ItemStack source;
+    public final ItemStack target;
+    public final List<BlockPos> positions;
+    public final int available;
+    public final UpgradeFailure failure;
+
+    public UpgradePreview(BlockPos origin, boolean connected, DetectionResult detection, ItemStack source,
+        ItemStack target, List<BlockPos> positions, int available, UpgradeFailure failure) {
+        this.origin = origin;
+        this.connected = connected;
+        this.detection = detection;
+        this.source = source;
+        this.target = target;
+        this.positions = Collections.unmodifiableList(new ArrayList<>(positions));
+        this.available = available;
+        this.failure = failure;
+    }
+
+    public boolean sameSelection(UpgradePreview other) {
+        return failure == UpgradeFailure.READY && other.failure == UpgradeFailure.READY
+            && positions.equals(other.positions)
+            && ItemStack.areItemStacksEqual(source, other.source)
+            && ItemStack.areItemStacksEqual(target, other.target);
+    }
+}

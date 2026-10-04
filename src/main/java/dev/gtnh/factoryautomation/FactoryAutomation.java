@@ -1,28 +1,69 @@
 package dev.gtnh.factoryautomation;
 
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import cpw.mods.fml.common.Mod;
+import cpw.mods.fml.common.SidedProxy;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
+import cpw.mods.fml.common.network.NetworkRegistry;
+import cpw.mods.fml.common.registry.GameRegistry;
 import dev.gtnh.factoryautomation.command.UpgradeCommand;
+import dev.gtnh.factoryautomation.gui.UpgradeGuiHandler;
+import dev.gtnh.factoryautomation.item.FactoryCommandItem;
+import dev.gtnh.factoryautomation.proxy.CommonProxy;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
+import dev.gtnh.factoryautomation.upgrade.UpgradeService;
 
 @Mod(
     modid = FactoryAutomation.MOD_ID,
     name = "Factory Automation",
     version = Tags.VERSION,
     acceptedMinecraftVersions = "[1.7.10]",
-    dependencies = "required-after:gregtech@[5.09.54.183]")
+    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45]")
 public final class FactoryAutomation {
 
     public static final String MOD_ID = "factoryautomation";
     public static final Logger LOG = LogManager.getLogger(MOD_ID);
 
+    @Mod.Instance(MOD_ID)
+    public static FactoryAutomation instance;
+
+    @SidedProxy(
+        clientSide = "dev.gtnh.factoryautomation.proxy.ClientProxy",
+        serverSide = "dev.gtnh.factoryautomation.proxy.CommonProxy")
+    public static CommonProxy proxy;
+
+    public static FactoryCommandItem commandItem;
+    private UpgradeService upgrades;
+
+    @Mod.EventHandler
+    public void preInit(FMLPreInitializationEvent event) {
+        commandItem = new FactoryCommandItem();
+        GameRegistry.registerItem(commandItem, "command");
+        NetworkRegistry.INSTANCE.registerGuiHandler(this, new UpgradeGuiHandler());
+    }
+
+    public UpgradeService getUpgrades() {
+        return upgrades;
+    }
+
+    @Mod.EventHandler
+    public void init(FMLInitializationEvent event) {
+        // Accessible starter recipe; the eventual GT progression recipe is still being designed.
+        GameRegistry.addShapelessRecipe(new ItemStack(commandItem), Items.paper, Items.redstone, Items.stick);
+    }
+
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
         // Server startup follows every mod's init/postInit and rebuilds the snapshot for each server session.
         GregTechUpgradeDetector detector = GregTechUpgradeDetector.create();
+        upgrades = new UpgradeService(detector);
         event.registerServerCommand(new UpgradeCommand(detector));
         LOG.info(
             "Upgrade detector: {} variants, {} families, {} registered glass alternatives",

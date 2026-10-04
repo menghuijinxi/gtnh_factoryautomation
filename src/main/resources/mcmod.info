@@ -3,7 +3,7 @@
   "modList": [{
     "modid": "${modId}",
     "name": "${modName}",
-    "description": "Automatic upgrade target inspection for GTNH 2.9.0-RC-1 / GregTech 5.09.54.183.",
+    "description": "Factory Automation Command: preview and upgrade blocks and connected identical groups in GTNH 2.9.0-RC-1 / GregTech 5.09.54.183.",
     "version": "${modVersion}",
     "mcversion": "${minecraftVersion}",
     "authorList": [],
