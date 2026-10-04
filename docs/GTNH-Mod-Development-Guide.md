@@ -6,7 +6,7 @@
 
 本文重点是“怎样选路线、怎样搭建工程、怎样与 GTNH 正确集成”。不是面向新版 Minecraft 的通用 Forge 教程，也不是已经通过游戏测试的完整 mod 项目。
 
-**本项目已确定的默认环境：Java 25。** 开发 JDK、Gradle 运行 JVM 和游戏验证运行时默认使用 Java 25；本机安装目录为 `D:/Game/MC/java/java-runtime-epsilon`，已通过 `java.exe -version`、`javac.exe -version` 和安装目录的 `release` 文件确认版本为 Microsoft OpenJDK **25.0.1**。发行 JAR 的字节码目标尚未设定，见第 4 节。
+**本项目已确定的默认环境：Java 25。** 开发 JDK、Gradle 运行 JVM 和游戏验证运行时默认使用 Java 25；2026-10-02 复核的本机安装目录为 `D:/Game/PrismLauncher/java/java-runtime-epsilon`，已通过 `java.exe -version`、`javac.exe -version` 和安装目录的 `release` 文件确认版本为 Microsoft OpenJDK **25.0.1**。发行 JAR 的字节码目标尚未设定，见第 4 节。
 
 **目标整合包已确定为 GTNH 2.9.0-RC-1。** 已从用户提供的本地实例核对 GregTech `5.09.54.183` 等核心版本；详见[目标实例与开发基线](GTNH-Instance-Baseline.md)。下文的官方模板调研快照与本地实例基线是两类不同记录，不能据前者自动升级后者。
 
@@ -94,13 +94,13 @@
 | 字段 | 应记录的内容 |
 | --- | --- |
 | 目标整合包 | 已确定：`2.9.0-RC-1`，候选发布版 |
-| 本地实例 | `D:/Game/MC/instances/GT_New_Horizons_2.9.0-RC-1_Java_17-26` |
+| 本地实例 | `D:/Game/PrismLauncher/instances/GT_New_Horizons_2.9.0-RC-1_Java_17-26` |
 | 默认开发 Java | 已确定为 Java 25；本机 JDK 为 Microsoft OpenJDK 25.0.1 |
-| 游戏启动方式 | 实例配置指向该 Java 25 安装；OneSix 格式，实际启动器程序未核对 |
+| 游戏启动方式 | 实例配置指向该 Java 25 安装；OneSix 格式，已确认 PrismLauncher 程序存在 |
 | 核心依赖 | 已核对 GT5-Unofficial `5.09.54.183`、GTNHLib `0.11.51`、StructureLib `1.4.45` 等，完整相关记录见实例基线文档 |
 | mod 安装侧 | 仅客户端，或客户端和服务端均需安装 |
 | 基线环境 | 本地游玩客户端已定位，需建立独立测试副本；对应服务端仍待补充 |
-| 第一版功能 | 已整理“工厂自动化指令”功能草案；首个可玩版本的支持对象与具体指令顺序待确认 |
+| 第一版功能 | 已确定先做交互方块及相连相同方块升级，优先自动推导下一等级；创造免材料、生存沿用全息投影仪取料；具体交互、用量、回收及状态迁移规则仍待补充 |
 
 建议从实例的 mod 列表、JAR 元数据、启动日志以及对应发行版本资料交叉确认版本；不要只抄当前 modpack `master` 的列表。官方 README 也明确说明，mod 列表是参考资料，不是让玩家逐个下载、拼装整合包的安装清单。[^s19]
 
@@ -155,7 +155,7 @@ RFG 的目标是替代旧 ForgeGradle 的 1.7.10 工具链，包含开发环境�
 `.java-version` 是项目声明，不会自动替你切换 PowerShell 的 `JAVA_HOME`。当前工作区已记录 `25`，但尚未创建 mod 工程。后续构建时，可以只在当前 PowerShell 会话设置：
 
 ```powershell
-$env:JAVA_HOME = "D:\Game\MC\java\java-runtime-epsilon"
+$env:JAVA_HOME = "D:\Game\PrismLauncher\java\java-runtime-epsilon"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 java -version
 javac -version
@@ -592,6 +592,8 @@ FML 1.7.10 的 `@SidedProxy` 可以按运行侧装配客户端或通用代理。
 
 ## 11. 调试与验证流程
 
+2026-10-02 已补充针对本项目的 [HotSwap、自动搭建测试场景与首个升级功能验收方案](Upgrade-Detection-and-Test-Workflow.md)。已有方法体可在调试环境中尝试 HotSwap；替换发行 JAR、注册内容与类结构变更仍按重启验证。当前没有执行过游戏内热替换。
+
 ### 11.1 三层测试
 
 | 层次 | 目的 | 不能替代什么 |
@@ -732,7 +734,7 @@ Mixin 的额外测试至少包括：目标依赖的版本变化、客户端/服�
 
 机器、多方块、自定义 GUI、新材料和 Mixin 留到后续迭代。这是控制调试变量的实践建议。
 
-对当前工作区，**GTNH 完整版本和“工厂自动化指令”的功能方向已经明确**。本节是通用开发验证路线，不取代功能设计草案的开发阶段；开始实施前还需确定首批支持机器、首个指令及第一个可玩版本的操作规则。
+对当前工作区，**GTNH 完整版本和首个指令已经明确：先完成交互方块及相连相同方块的升级，尽量自动推导下一等级。** 本节是通用开发验证路线，不取代这一里程碑；具体源码依据、建议的支持顺序与测试方案见[升级自动检测与测试流程](Upgrade-Detection-and-Test-Workflow.md)，操作和材料规则仍待补充。
 
 ## 15. 值得阅读的源码
 
@@ -766,7 +768,7 @@ Mixin 的额外测试至少包括：目标依赖的版本变化、客户端/服�
 - starter 的 `master-packages` 是可更新发布资产；本文记录的是调研当日实际内容。
 - 开发工具任务存在与否，以项目自己的 `tasks --all` 为准，已有仓库可能覆盖默认行为。
 - 已核对目标客户端与部分核心 mod 版本，但尚未创建工程解析完整依赖，也未验证独立服务端；实例快照不能直接视为完整依赖锁或兼容性验收。
-- 代码示例没有实际编译/运行；下一步应先建立最小工程并执行第 8 和 11 节验收。
+- 代码示例没有实际编译/运行；本项目下一步应建立最小工程，按[首个升级里程碑](Upgrade-Detection-and-Test-Workflow.md#7-首个里程碑与验收)推进，并执行第 11 节的环境与集成验证。第 8 节仍是通用入门示例。
 
 ### 16.3 官方来源
 

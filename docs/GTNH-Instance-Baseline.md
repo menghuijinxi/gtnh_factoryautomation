@@ -1,32 +1,36 @@
 # GTNH 目标实例与开发基线
 
-核对日期：2026-09-30，Asia/Hong_Kong。
+首次核对：2026-09-30；路径与运行时复核：2026-10-02；取料组件补充：2026-10-04，Asia/Hong_Kong。
 
 ## 1. 已确认的目标
 
 | 项目 | 当前基线 |
 | --- | --- |
 | GTNH 整合包 | **2.9.0-RC-1**，候选发布版 |
-| 实例根目录 | `D:/Game/MC/instances/GT_New_Horizons_2.9.0-RC-1_Java_17-26` |
+| 实例根目录 | `D:/Game/PrismLauncher/instances/GT_New_Horizons_2.9.0-RC-1_Java_17-26` |
 | 游戏目录 | 实例根目录下的 `.minecraft` |
 | 实例格式 | `instance.cfg` + `mmc-pack.json`，`InstanceType=OneSix` |
 | Minecraft | `1.7.10` |
 | Forge | `10.13.4.1614`，实例使用带 LWJGL3 支持的配置 |
 | 开发与游戏 Java | **Microsoft OpenJDK 25.0.1**，64 位，`25.0.1+8-LTS` |
-| 本机 JDK 目录 | `D:/Game/MC/java/java-runtime-epsilon` |
-| 实例配置的 Java | `D:/Game/MC/java/java-runtime-epsilon/bin/javaw.exe` |
+| 本机 JDK 目录 | `D:/Game/PrismLauncher/java/java-runtime-epsilon` |
+| 实例配置的 Java | `D:/Game/PrismLauncher/java/java-runtime-epsilon/bin/javaw.exe` |
 
 目标整合包版本由用户明确指定，并与实例名称及附带的 `changelog from 2.9.0-beta-3 to 2.9.0-RC-1.md` 文件名一致。游戏和 Forge 版本从 `mmc-pack.json` 与 `patches` 的 JSON 配置读取。
 
-实例的 `OverrideJavaLocation=true`，`JavaPath` 指向上表路径；该 Java 安装此前已通过 `java.exe -version`、`javac.exe -version` 和 `release` 文件交叉确认。
+实例的 `OverrideJavaLocation=true`，`JavaPath` 指向上表路径；2026-10-02 已重新执行 `java.exe -version`、`javac.exe -version` 并读取 `release` 文件，确认新位置仍为 Microsoft OpenJDK 25.0.1，`25.0.1+8-LTS`，64 位。`javaw.exe` 也实际存在。
 
 目录名中的 `Java_17-26` 不代表当前使用 Java 17。本项目实际选择并默认使用的是 **Java 25**。
 
-没有核对启动器可执行文件，因此仅记录实例格式，不推断实际使用的是哪个启动器。
+已确认 `D:/Game/PrismLauncher/prismlauncher.exe` 存在；本次没有启动 PrismLauncher 或游戏。
 
 ## 2. 本地核心 mod 版本
 
 下表记录当前实例中与开发和集成密切相关的制品。除 UniMixins 行外，版本均由对应 JAR 的 `mcmod.info` 核对；表内不是完整 mod 列表或完整构建依赖锁。
+
+2026-10-02 在新实例路径下复核了这些 JAR 文件名，与首次记录一致；另用 `javap` 核对了本地 GregTech 的线圈、玻璃、分级机器接口和 StructureLib 的 channel 相关签名。此次未重新读取全部 JAR 元数据。
+
+2026-10-04 补充核对 StructureCompat 的 `mcmod.info`，确认 `0.7.5`；读取本地 `config/structurelib.cfg`，并用 `javap` 与对应 tag 源码交叉检查 AE 取料相关实现。取料顺序与访问条件见[升级材料规则](Upgrade-Detection-and-Test-Workflow.md#62-全息投影仪的实际取料逻辑)。
 
 | 项目 | 已安装版本 | `.minecraft/mods` 中的文件 |
 | --- | --- | --- |
@@ -34,6 +38,7 @@
 | NewHorizonsCoreMod | `2.9.76` | `GTNewHorizonsCoreMod-2.9.76.jar` |
 | GTNHLib | `0.11.51` | `gtnhlib-0.11.51.jar` |
 | StructureLib | `1.4.45` | `structurelib-1.4.45.jar` |
+| StructureCompat | `0.7.5` | `structurecompat-0.7.5.jar` |
 | ModularUI | `1.3.4` | `modularui-1.3.4.jar` |
 | ModularUI2 | `2.3.91-1.7.10` | `modularui2-2.3.91-1.7.10.jar` |
 | NotEnoughItems | `2.8.145-GTNH` | `NotEnoughItems-2.8.145-GTNH.jar` |
@@ -70,8 +75,10 @@ GregTech 的这个 JAR 同时列出 `gregtech`、`bartworks`、`miscutils`（GT+
 
 ## 5. 核对范围与限制
 
-本次只读检查了实例配置、部分启动 patch、相关 JAR 元数据及文件名，没有启动游戏、操作存档、安装 mod 或创建实际 mod 工程。
+首次核对只读检查了实例配置、部分启动 patch、相关 JAR 元数据及文件名。2026-10-02 补充新路径、Java 命令输出、JAR 文件名及部分二进制接口核对，并检查对应版本源码；没有启动游戏、操作存档、安装 mod 或创建实际 mod 工程。
 
 这是一份**本地已安装实例快照**，不是对“全部文件与官方发行包完全一致”的审计，也没有证明这个组合已经通过我们未来 mod 的兼容性测试。实例配置、mod 或版本变化后，应重新核对并更新记录。
 
 功能范围与待确认需求见[工厂自动化指令设计草案](Factory-Automation-Command-Design.md)；通用开发步骤见[开发调研指南](GTNH-Mod-Development-Guide.md)。
+
+首个升级功能与自动测试方案见[升级自动检测与测试流程](Upgrade-Detection-and-Test-Workflow.md)。
