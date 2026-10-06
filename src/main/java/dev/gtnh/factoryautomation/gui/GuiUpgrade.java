@@ -52,6 +52,11 @@ public final class GuiUpgrade extends GuiContainer {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        confirm.displayString = StatCollector.translateToLocalFormatted(
+            "factoryautomation.gui.confirm_mode",
+            StatCollector.translateToLocal(
+                container.direction()
+                    .translationKey()));
         confirm.enabled = container.status() == UpgradeFailure.READY && container.count() > 0
             && (container.creative() || container.available() >= container.count());
         single.enabled = container.connected();
@@ -73,7 +78,15 @@ public final class GuiUpgrade extends GuiContainer {
 
     @Override
     protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
-        fontRendererObj.drawString(text("title"), 20, 15, 0xE6F4FF);
+        fontRendererObj.drawString(
+            StatCollector.translateToLocalFormatted(
+                "factoryautomation.gui.title_mode",
+                StatCollector.translateToLocal(
+                    container.direction()
+                        .translationKey())),
+            20,
+            15,
+            0xE6F4FF);
         fontRendererObj.drawString(text("source"), 20, 34, 0xA6BECE);
         fontRendererObj.drawString(text("target"), 186, 34, 0xA6BECE);
         fontRendererObj.drawString("->", 151, 53, 0x65D8BE);

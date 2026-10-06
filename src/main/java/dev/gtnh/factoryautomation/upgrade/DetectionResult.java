@@ -13,7 +13,8 @@ public final class DetectionResult {
         NO_HIGHER_REGISTERED,
         UNKNOWN_FAMILY,
         UNSUPPORTED,
-        UNLOADED
+        UNLOADED,
+        NO_LOWER_REGISTERED
     }
 
     private final Status status;
@@ -54,7 +55,9 @@ public final class DetectionResult {
 
     public boolean skipsTier() {
         return source != null && !candidates.isEmpty()
-            && candidates.get(0)
-                .getTier() > source.getTier() + 1;
+            && Math.abs(
+                (long) candidates.get(0)
+                    .getTier() - source.getTier())
+                > 1;
     }
 }

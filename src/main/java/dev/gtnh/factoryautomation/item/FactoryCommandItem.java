@@ -4,14 +4,20 @@ import java.util.List;
 
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
+import dev.gtnh.factoryautomation.upgrade.UpgradePreview;
+import dev.gtnh.factoryautomation.upgrade.UpgradeService;
 
 public final class FactoryCommandItem extends Item {
 
@@ -27,10 +33,38 @@ public final class FactoryCommandItem extends Item {
         float hitX, float hitY, float hitZ) {
         // Returning true on the client would prevent vanilla from sending the right-click packet.
         if (world.isRemote) return false;
-        if (FactoryAutomation.instance.getUpgrades() != null) {
-            player.openGui(FactoryAutomation.instance, 0, world, x, y, z);
+        UpgradeService service = FactoryAutomation.instance.getUpgrades();
+        if (service != null && player instanceof EntityPlayerMP) {
+            ToolSettings settings = ToolSettings.read(stack);
+            if (settings.confirm()) {
+                player.openGui(FactoryAutomation.instance, 0, world, x, y, z);
+            } else {
+                EntityPlayerMP serverPlayer = (EntityPlayerMP) player;
+                UpgradePreview plan = service
+                    .preview(serverPlayer, new BlockPos(x, y, z), settings.connected(), settings.direction());
+                UpgradeFailure result = plan.failure == UpgradeFailure.READY ? service.confirm(serverPlayer, plan)
+                    : plan.failure;
+                player.addChatMessage(
+                    result == UpgradeFailure.SUCCESS ? new ChatComponentTranslation(
+                        settings.direction()
+                            .completedKey(),
+                        plan.positions.size()) : new ChatComponentTranslation(result.translationKey()));
+            }
         }
         return true;
+    }
+
+    @Override
+    public boolean onItemUse(ItemStack stack, EntityPlayer player, World world, int x, int y, int z, int side,
+        float hitX, float hitY, float hitZ) {
+        // Consume the client block click after its packet was sent, preventing an extra air-use packet.
+        return true;
+    }
+
+    @Override
+    public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
+        if (!world.isRemote) player.openGui(FactoryAutomation.instance, 1, world, 0, 0, 0);
+        return stack;
     }
 
     @Override
@@ -38,5 +72,13 @@ public final class FactoryCommandItem extends Item {
     public void addInformation(ItemStack stack, EntityPlayer player, List<String> lines, boolean advanced) {
         lines.add(StatCollector.translateToLocal("factoryautomation.item.tooltip"));
         lines.add(StatCollector.translateToLocal("factoryautomation.item.materials"));
+        ToolSettings settings = ToolSettings.read(stack);
+        lines.add(StatCollector.translateToLocal("factoryautomation.item.settings"));
+        lines.add(
+            StatCollector.translateToLocalFormatted(
+                "factoryautomation.settings.mode",
+                StatCollector.translateToLocal(
+                    settings.direction()
+                        .translationKey())));
     }
 }

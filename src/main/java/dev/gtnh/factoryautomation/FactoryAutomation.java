@@ -57,6 +57,7 @@ public final class FactoryAutomation {
     public void init(FMLInitializationEvent event) {
         // Accessible starter recipe; the eventual GT progression recipe is still being designed.
         GameRegistry.addShapelessRecipe(new ItemStack(commandItem), Items.paper, Items.redstone, Items.stick);
+        proxy.init();
     }
 
     @Mod.EventHandler

@@ -26,8 +26,13 @@ public final class UpgradeService {
     }
 
     public UpgradePreview preview(EntityPlayerMP player, BlockPos origin, boolean connected) {
+        return preview(player, origin, connected, UpgradeDirection.UPGRADE);
+    }
+
+    public UpgradePreview preview(EntityPlayerMP player, BlockPos origin, boolean connected,
+        UpgradeDirection direction) {
         World world = player.worldObj;
-        DetectionResult detection = detector.detect(world, origin.x, origin.y, origin.z);
+        DetectionResult detection = detector.detect(world, origin.x, origin.y, origin.z, direction);
         ItemStack source = detection.getSource() == null ? null : detector.getTargetItem(detection.getSource());
         ItemStack target = detection.getCandidates()
             .size() == 1 ? detector.getTargetItem(
@@ -40,21 +45,13 @@ public final class UpgradeService {
         if (failure == UpgradeFailure.READY && (source == null || target == null)) failure = UpgradeFailure.UNSUPPORTED;
         if (failure == UpgradeFailure.READY) {
             try {
-                String key = detection.getSource()
-                    .getKey();
-                positions = connected ? ConnectedScan.scan(origin, new ConnectedScan.Access() {
-
-                    @Override
-                    public boolean loaded(BlockPos p) {
-                        // Outside world height/border is a known boundary, not an unloaded chunk.
-                        return !validPosition(p) || world.blockExists(p.x, p.y, p.z);
-                    }
-
-                    @Override
-                    public boolean matches(BlockPos p) {
-                        return validPosition(p) && matchesSource(world, p, key);
-                    }
-                }, MAX_BLOCKS, MAX_RADIUS) : Collections.singletonList(origin);
+                positions = WorldUpgradeSelection.scan(
+                    world,
+                    detector,
+                    origin,
+                    detection.getSource()
+                        .getKey(),
+                    connected);
                 for (BlockPos p : positions) WorldUpgradeOperations.inspect(player, p, target);
                 // Creative must bypass the material provider entirely, including simulation.
                 if (!player.capabilities.isCreativeMode) {
@@ -69,12 +66,21 @@ public final class UpgradeService {
                 failure = UpgradeFailure.MATERIAL_ERROR;
             }
         }
-        return new UpgradePreview(origin, connected, detection, source, target, positions, available, failure);
+        return new UpgradePreview(
+            origin,
+            connected,
+            direction,
+            detection,
+            source,
+            target,
+            positions,
+            available,
+            failure);
     }
 
     public UpgradeFailure confirm(EntityPlayerMP player, UpgradePreview original) {
         if (original == null || original.failure != UpgradeFailure.READY) return UpgradeFailure.CHANGED;
-        UpgradePreview current = preview(player, original.origin, original.connected);
+        UpgradePreview current = preview(player, original.origin, original.connected, original.direction);
         if (current.failure != UpgradeFailure.READY) return current.failure;
         if (!original.sameSelection(current)) return UpgradeFailure.CHANGED;
         World world = player.worldObj;
@@ -90,13 +96,6 @@ public final class UpgradeService {
         }
     }
 
-    public boolean matchesSource(World world, BlockPos p, String key) {
-        DetectionResult result = detector.detect(world, p.x, p.y, p.z);
-        return result.getSource() != null && key.equals(
-            result.getSource()
-                .getKey());
-    }
-
     public static Predicate<ItemStack> materialFilter(ItemStack target) {
         return ItemStackPredicate.from(target, NBTMode.EXACT);
     }
@@ -108,10 +107,6 @@ public final class UpgradeService {
             .sum();
     }
 
-    private static boolean validPosition(BlockPos p) {
-        return p.y >= 0 && p.y < 256 && p.x >= -30000000 && p.x < 30000000 && p.z >= -30000000 && p.z < 30000000;
-    }
-
     private static UpgradeFailure detectionFailure(DetectionResult detection) {
         switch (detection.getStatus()) {
             case UNIQUE:
@@ -120,6 +115,8 @@ public final class UpgradeService {
                 return UpgradeFailure.AMBIGUOUS;
             case NO_HIGHER_REGISTERED:
                 return UpgradeFailure.NO_HIGHER;
+            case NO_LOWER_REGISTERED:
+                return UpgradeFailure.NO_LOWER;
             case UNKNOWN_FAMILY:
                 return UpgradeFailure.UNKNOWN_FAMILY;
             case UNLOADED:

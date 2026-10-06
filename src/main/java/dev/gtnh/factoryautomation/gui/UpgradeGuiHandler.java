@@ -12,8 +12,9 @@ public final class UpgradeGuiHandler implements IGuiHandler {
 
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
-        if (id != 0 || !(player instanceof EntityPlayerMP) || FactoryAutomation.instance.getUpgrades() == null)
-            return null;
+        if (!(player instanceof EntityPlayerMP)) return null;
+        if (id == 1) return new ContainerSettings((EntityPlayerMP) player);
+        if (id != 0 || FactoryAutomation.instance.getUpgrades() == null) return null;
         return new ContainerUpgrade(
             (EntityPlayerMP) player,
             FactoryAutomation.instance.getUpgrades(),
@@ -22,6 +23,7 @@ public final class UpgradeGuiHandler implements IGuiHandler {
 
     @Override
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
+        if (id == 1) return FactoryAutomation.proxy.createSettingsScreen();
         return id == 0 ? FactoryAutomation.proxy.createUpgradeScreen(new BlockPos(x, y, z)) : null;
     }
 }

@@ -10,7 +10,10 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentTranslation;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.item.HeldToolSession;
+import dev.gtnh.factoryautomation.item.ToolSettings;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
 import dev.gtnh.factoryautomation.upgrade.UpgradePreview;
 import dev.gtnh.factoryautomation.upgrade.UpgradeService;
@@ -27,13 +30,15 @@ public final class ContainerUpgrade extends Container {
     private final InventoryBasic icons = new InventoryBasic("Upgrade preview", false, 2);
     private final EntityPlayerMP owner;
     private final UpgradeService service;
+    private final HeldToolSession tool;
     private UpgradePreview preview;
     private UpgradeFailure status = UpgradeFailure.UNSUPPORTED;
     private boolean connected = true;
+    private UpgradeDirection direction = UpgradeDirection.UPGRADE;
     private boolean creative;
     private int count;
     private int available;
-    private final int[] lastProperties = { -1, -1, -1, -1, -1 };
+    private final int[] lastProperties = { -1, -1, -1, -1, -1, -1 };
 
     /** Client instance: all displayed data arrives from the server container. */
     public ContainerUpgrade(BlockPos origin) {
@@ -44,13 +49,20 @@ public final class ContainerUpgrade extends Container {
         this.origin = origin;
         this.owner = owner;
         this.service = service;
+        tool = owner == null ? null : new HeldToolSession(owner.getHeldItem(), owner.inventory.currentItem);
         addSlotToContainer(new PreviewSlot(icons, 0, 20, 48));
         addSlotToContainer(new PreviewSlot(icons, 1, 186, 48));
-        if (owner != null) refresh();
+        if (owner != null) {
+            connected = ToolSettings.read(owner.getHeldItem())
+                .connected();
+            refresh();
+        }
     }
 
     private void refresh() {
-        preview = service.preview(owner, origin, connected);
+        direction = ToolSettings.read(owner.getHeldItem())
+            .direction();
+        preview = service.preview(owner, origin, connected, direction);
         icons.setInventorySlotContents(0, preview.source);
         icons.setInventorySlotContents(1, preview.target);
         creative = owner.capabilities.isCreativeMode;
@@ -63,6 +75,7 @@ public final class ContainerUpgrade extends Container {
     public boolean canInteractWith(EntityPlayer player) {
         if (owner != null && player != owner) return false;
         ItemStack held = player.getHeldItem();
+        if (owner != null && !tool.matches(held, player.inventory.currentItem)) return false;
         double reach = player instanceof EntityPlayerMP
             ? ((EntityPlayerMP) player).theItemInWorldManager.getBlockReachDistance() + 1
             : 8;
@@ -79,17 +92,19 @@ public final class ContainerUpgrade extends Container {
                 if (status != UpgradeFailure.READY) return false;
                 status = service.confirm(owner, preview);
                 if (status == UpgradeFailure.SUCCESS) {
-                    owner.addChatMessage(new ChatComponentTranslation("factoryautomation.upgrade.completed", count));
+                    owner.addChatMessage(new ChatComponentTranslation(direction.completedKey(), count));
                     owner.closeScreen();
                     return true;
                 }
                 break;
             case SINGLE:
                 connected = false;
+                saveScope();
                 refresh();
                 break;
             case CONNECTED:
                 connected = true;
+                saveScope();
                 refresh();
                 break;
             case REFRESH:
@@ -103,6 +118,15 @@ public final class ContainerUpgrade extends Container {
         }
         detectAndSendChanges();
         return true;
+    }
+
+    private void saveScope() {
+        ToolSettings.read(owner.getHeldItem())
+            .withConnected(connected)
+            .write(owner.getHeldItem());
+        tool.acceptChange(owner.getHeldItem());
+        owner.inventory.markDirty();
+        owner.inventoryContainer.detectAndSendChanges();
     }
 
     @Override
@@ -132,8 +156,10 @@ public final class ContainerUpgrade extends Container {
                 return creative ? 1 : 0;
             case 3:
                 return count;
-            default:
+            case 4:
                 return available;
+            default:
+                return direction.ordinal();
         }
     }
 
@@ -154,6 +180,9 @@ public final class ContainerUpgrade extends Container {
                 break;
             case 4:
                 available = value;
+                break;
+            case 5:
+                direction = value == 1 ? UpgradeDirection.DOWNGRADE : UpgradeDirection.UPGRADE;
                 break;
             default:
                 break;
@@ -181,6 +210,10 @@ public final class ContainerUpgrade extends Container {
 
     public boolean connected() {
         return connected;
+    }
+
+    public UpgradeDirection direction() {
+        return direction;
     }
 
     public boolean creative() {

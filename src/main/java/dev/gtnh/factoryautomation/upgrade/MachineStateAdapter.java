@@ -35,6 +35,10 @@ public final class MachineStateAdapter {
 
     private MachineStateAdapter() {}
 
+    public static boolean supports(Class<?> type) {
+        return SUPPORTED.contains(type);
+    }
+
     public static void validate(BaseMetaTileEntity base, ItemStack target, EntityPlayerMP player)
         throws UpgradeException {
         IMetaTileEntity old = base.getMetaTileEntity();
@@ -66,8 +70,10 @@ public final class MachineStateAdapter {
             }
         }
         long energy = state.getLong("mStoredEnergy");
+        if (energy > ((MetaTileEntity) next).maxEUStore()) {
+            throw new UpgradeException(UpgradeFailure.ENERGY_CAPACITY);
+        }
         if (state.getByte("mOtherUpgrades") != 0 || energy < 0
-            || energy > ((MetaTileEntity) next).maxEUStore()
             || ((MetaTileEntity) old).getProxy() != null
             || !old.isFacingValid(base.getFrontFacing())) {
             throw new UpgradeException(UpgradeFailure.SPECIAL_STATE);

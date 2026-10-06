@@ -24,7 +24,9 @@ public enum UpgradeFailure {
     MATERIAL_ERROR,
     PLACEMENT,
     ROLLBACK_FAILED,
-    SUCCESS;
+    SUCCESS,
+    NO_LOWER,
+    ENERGY_CAPACITY;
 
     public String translationKey() {
         return "factoryautomation.upgrade." + name().toLowerCase(java.util.Locale.ROOT);

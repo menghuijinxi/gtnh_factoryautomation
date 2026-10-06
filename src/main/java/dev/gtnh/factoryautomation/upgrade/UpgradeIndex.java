@@ -50,18 +50,25 @@ public final class UpgradeIndex {
     }
 
     public DetectionResult detect(String key) {
+        return detect(key, UpgradeDirection.UPGRADE);
+    }
+
+    public DetectionResult detect(String key, UpgradeDirection direction) {
         UpgradeEntry source = entries.get(key);
         if (source == null) {
             return DetectionResult.unsupported(DetectionResult.Status.UNSUPPORTED, "not_indexed");
         }
-        Map.Entry<Integer, List<UpgradeEntry>> next = families.get(source.getFamily())
-            .higherEntry(source.getTier());
+        NavigableMap<Integer, List<UpgradeEntry>> family = families.get(source.getFamily());
+        Map.Entry<Integer, List<UpgradeEntry>> next = direction == UpgradeDirection.UPGRADE
+            ? family.higherEntry(source.getTier())
+            : family.lowerEntry(source.getTier());
         if (next == null) {
             return new DetectionResult(
-                DetectionResult.Status.NO_HIGHER_REGISTERED,
+                direction == UpgradeDirection.UPGRADE ? DetectionResult.Status.NO_HIGHER_REGISTERED
+                    : DetectionResult.Status.NO_LOWER_REGISTERED,
                 source,
                 Collections.emptyList(),
-                "no_higher");
+                direction == UpgradeDirection.UPGRADE ? "no_higher" : "no_lower");
         }
         List<UpgradeEntry> candidates = next.getValue();
         return new DetectionResult(

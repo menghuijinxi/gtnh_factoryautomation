@@ -10,6 +10,7 @@ public final class UpgradePreview {
 
     public final BlockPos origin;
     public final boolean connected;
+    public final UpgradeDirection direction;
     public final DetectionResult detection;
     public final ItemStack source;
     public final ItemStack target;
@@ -17,10 +18,11 @@ public final class UpgradePreview {
     public final int available;
     public final UpgradeFailure failure;
 
-    public UpgradePreview(BlockPos origin, boolean connected, DetectionResult detection, ItemStack source,
-        ItemStack target, List<BlockPos> positions, int available, UpgradeFailure failure) {
+    public UpgradePreview(BlockPos origin, boolean connected, UpgradeDirection direction, DetectionResult detection,
+        ItemStack source, ItemStack target, List<BlockPos> positions, int available, UpgradeFailure failure) {
         this.origin = origin;
         this.connected = connected;
+        this.direction = direction;
         this.detection = detection;
         this.source = source;
         this.target = target;
@@ -31,6 +33,9 @@ public final class UpgradePreview {
 
     public boolean sameSelection(UpgradePreview other) {
         return failure == UpgradeFailure.READY && other.failure == UpgradeFailure.READY
+            && direction == other.direction
+            && connected == other.connected
+            && origin.equals(other.origin)
             && positions.equals(other.positions)
             && ItemStack.areItemStacksEqual(source, other.source)
             && ItemStack.areItemStacksEqual(target, other.target);

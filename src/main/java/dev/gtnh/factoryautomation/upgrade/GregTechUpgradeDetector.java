@@ -137,6 +137,10 @@ public final class GregTechUpgradeDetector {
     }
 
     public DetectionResult detect(World world, int x, int y, int z) {
+        return detect(world, x, y, z, UpgradeDirection.UPGRADE);
+    }
+
+    public DetectionResult detect(World world, int x, int y, int z, UpgradeDirection direction) {
         // blockExists does not load a missing chunk. Do this before getBlock/getTileEntity.
         if (!world.blockExists(x, y, z)) {
             return DetectionResult.unsupported(DetectionResult.Status.UNLOADED, "unloaded");
@@ -147,28 +151,32 @@ public final class GregTechUpgradeDetector {
             if (gt.getMetaTileEntity() == null) {
                 return DetectionResult.unsupported(DetectionResult.Status.UNSUPPORTED, "missing_machine");
             }
-            return detectMachine(gt.getMetaTileID());
+            return detectMachine(gt.getMetaTileID(), direction);
         }
-        return detectBlock(world.getBlock(x, y, z), world.getBlockMetadata(x, y, z));
+        return detectBlock(world.getBlock(x, y, z), world.getBlockMetadata(x, y, z), direction);
     }
 
     public DetectionResult detect(ItemStack stack) {
+        return detect(stack, UpgradeDirection.UPGRADE);
+    }
+
+    public DetectionResult detect(ItemStack stack, UpgradeDirection direction) {
         if (stack == null || stack.getItem() == null) {
             return DetectionResult.unsupported(DetectionResult.Status.UNSUPPORTED, "empty_hand");
         }
-        if (stack.getItem() instanceof ItemMachines) return detectMachine(stack.getItemDamage());
-        return detectBlock(Block.getBlockFromItem(stack.getItem()), stack.getItemDamage());
+        if (stack.getItem() instanceof ItemMachines) return detectMachine(stack.getItemDamage(), direction);
+        return detectBlock(Block.getBlockFromItem(stack.getItem()), stack.getItemDamage(), direction);
     }
 
-    private DetectionResult detectMachine(int id) {
+    private DetectionResult detectMachine(int id, UpgradeDirection direction) {
         String key = machineKey(id);
-        if (index.contains(key)) return index.detect(key);
+        if (index.contains(key)) return index.detect(key, direction);
         DetectionResult result = unsupportedMachines.get(key);
         return result == null ? DetectionResult.unsupported(DetectionResult.Status.UNSUPPORTED, "missing_machine")
             : result;
     }
 
-    private DetectionResult detectBlock(Block block, int meta) {
+    private DetectionResult detectBlock(Block block, int meta, UpgradeDirection direction) {
         // Normalize GT's active coil display metadata through its verified reverse mapping.
         if (block == GregTechAPI.sBlockCasings5 && block instanceof IHeatingCoil) {
             HeatingCoilLevel heat = ((IHeatingCoil) block).getCoilHeat(meta);
@@ -179,8 +187,8 @@ public final class GregTechUpgradeDetector {
             meta = normalized;
         }
         String key = blockKey(block, meta);
-        if (index.contains(key)) return index.detect(key);
-        if (glassAlternatives.contains(key)) return glassAlternatives.detect(key)
+        if (index.contains(key)) return index.detect(key, direction);
+        if (glassAlternatives.contains(key)) return glassAlternatives.detect(key, direction)
             .requireFamilyChoice();
         if (block instanceof IHeatingCoil) {
             return DetectionResult.unsupported(DetectionResult.Status.UNKNOWN_FAMILY, "coil_family");
