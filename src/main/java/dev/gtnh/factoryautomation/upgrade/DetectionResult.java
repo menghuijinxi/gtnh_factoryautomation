@@ -14,7 +14,8 @@ public final class DetectionResult {
         UNKNOWN_FAMILY,
         UNSUPPORTED,
         UNLOADED,
-        NO_LOWER_REGISTERED
+        NO_LOWER_REGISTERED,
+        EQUIVALENT
     }
 
     private final Status status;
@@ -33,8 +34,8 @@ public final class DetectionResult {
         return new DetectionResult(status, null, Collections.emptyList(), reasonKey);
     }
 
-    public DetectionResult requireFamilyChoice() {
-        return new DetectionResult(Status.UNKNOWN_FAMILY, source, candidates, "glass_family");
+    public boolean hasUsableTargets() {
+        return status == Status.UNIQUE || status == Status.EQUIVALENT;
     }
 
     public Status getStatus() {

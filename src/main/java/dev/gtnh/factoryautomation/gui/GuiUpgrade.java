@@ -1,5 +1,6 @@
 package dev.gtnh.factoryautomation.gui;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.gui.GuiButton;
@@ -62,6 +63,20 @@ public final class GuiUpgrade extends GuiContainer {
         single.enabled = container.connected();
         connected.enabled = !container.connected();
         super.drawScreen(mouseX, mouseY, partialTicks);
+        if (container.glass() && mouseX >= guiLeft + 186
+            && mouseX < guiLeft + 202
+            && mouseY >= guiTop + 48
+            && mouseY < guiTop + 64) {
+            List<String> lines = new ArrayList<>();
+            lines.add(text("material_list"));
+            if (container.creative()) lines.add(text("creative"));
+            for (int i = 0; i < Math.min(container.materialTypes(), ContainerUpgrade.MAX_MATERIAL_TYPES); i++) {
+                ItemStack stack = container.icon(i + 2);
+                if (stack != null) lines.add(stack.getDisplayName() + " × " + container.materialCount(i));
+            }
+            if (container.materialTypes() > ContainerUpgrade.MAX_MATERIAL_TYPES) lines.add("...");
+            drawHoveringText(lines, mouseX, mouseY, fontRendererObj);
+        }
     }
 
     @Override
@@ -98,15 +113,20 @@ public final class GuiUpgrade extends GuiContainer {
             135,
             0xE6F4FF);
         String materials = container.creative() ? text("creative")
-            : StatCollector
-                .translateToLocalFormatted("factoryautomation.gui.materials", container.count(), container.available());
+            : StatCollector.translateToLocalFormatted(
+                container.glass() ? "factoryautomation.gui.glass_materials" : "factoryautomation.gui.materials",
+                container.count(),
+                container.available(),
+                container.materialTypes());
         fontRendererObj.drawString(materials, 20, 149, 0xA6BECE);
         UpgradeFailure status = container.status();
         if (status == UpgradeFailure.READY && !container.creative() && container.available() < container.count()) {
             status = UpgradeFailure.MATERIALS;
         }
         fontRendererObj.drawSplitString(
-            StatCollector.translateToLocal(status.translationKey()),
+            StatCollector.translateToLocal(
+                status == UpgradeFailure.READY && container.glass() ? "factoryautomation.gui.glass_ready"
+                    : status.translationKey()),
             20,
             168,
             280,

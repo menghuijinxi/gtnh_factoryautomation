@@ -1,0 +1,113 @@
+package dev.gtnh.factoryautomation.network;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+
+public class PreviewQueryTest {
+
+    private final BlockPos target = new BlockPos(-12, 120, 35);
+    private final PreviewQuery query = new PreviewQuery();
+
+    private PreviewResponse response(PreviewRequest request) {
+        PreviewResponse response = new PreviewResponse();
+        response.id = request.id;
+        response.dimension = request.dimension;
+        response.position = request.position;
+        response.flags = request.flags;
+        response.slot = request.slot;
+        response.failure = UpgradeFailure.READY;
+        return response;
+    }
+
+    @Test
+    public void currentTargetAcceptsServerMaterialCounts() {
+        PreviewResponse reply = response(query.request(0, target, 11, 2));
+        assertTrue(query.accepts(reply, 0, target, 11, 2));
+    }
+
+    @Test
+    public void lateReplyCannotReplaceNewerInventoryQuery() {
+        PreviewResponse old = response(query.request(0, target, 11, 2));
+        PreviewResponse current = response(query.request(0, target, 11, 2));
+        assertFalse(query.accepts(old, 0, target, 11, 2));
+        assertTrue(query.accepts(current, 0, target, 11, 2));
+    }
+
+    @Test
+    public void changingAimModeScopeSlotOrDimensionRejectsOldReply() {
+        PreviewResponse reply = response(query.request(0, target, 11, 2));
+        assertFalse(query.accepts(reply, 0, new BlockPos(-13, 120, 35), 11, 2));
+        assertFalse(query.accepts(reply, 0, target, 15, 2));
+        assertFalse(query.accepts(reply, 0, target, 3, 2));
+        assertFalse(query.accepts(reply, 0, target, 11, 3));
+        assertFalse(query.accepts(reply, -1, target, 11, 2));
+    }
+
+    @Test
+    public void leavingWorldOrHidingPreviewInvalidatesInFlightReply() {
+        PreviewResponse reply = response(query.request(0, target, 11, 2));
+        query.clear();
+        assertFalse(query.accepts(reply, 0, target, 11, 2));
+        PreviewResponse later = response(query.request(0, target, 11, 2));
+        assertTrue(later.id != reply.id);
+        assertFalse(query.accepts(reply, 0, target, 11, 2));
+    }
+
+    @Test
+    public void responseCannotSubstituteDifferentCoordinatesOrSettings() {
+        PreviewResponse reply = response(query.request(0, target, 11, 2));
+        reply.position = new BlockPos(0, 120, 0);
+        assertFalse(query.accepts(reply, 0, target, 11, 2));
+        reply.position = target;
+        reply.flags = 15;
+        assertFalse(query.accepts(reply, 0, target, 11, 2));
+    }
+
+    @Test
+    public void requestRoundTripPreservesNegativeCoordinatesAndToolSettings() {
+        PreviewRequest request = query.request(-1, target, 15, 8);
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            request.toBytes(buffer);
+            PreviewRequest restored = new PreviewRequest();
+            restored.fromBytes(buffer);
+            assertEquals(request.id, restored.id);
+            assertEquals(-1, restored.dimension);
+            assertEquals(target, restored.position);
+            assertEquals(15, restored.flags);
+            assertEquals(8, restored.slot);
+            assertEquals(0, buffer.readableBytes());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    public void materialResponseRoundTripKeepsCountsAboveByteRangeAndFailure() {
+        PreviewResponse reply = response(query.request(0, target, 11, 2));
+        reply.required = 512;
+        reply.available = 300;
+        reply.failure = UpgradeFailure.MATERIAL_ERROR;
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            reply.toBytes(buffer);
+            PreviewResponse restored = new PreviewResponse();
+            restored.fromBytes(buffer);
+            assertEquals(512, restored.required);
+            assertEquals(300, restored.available);
+            assertEquals(UpgradeFailure.MATERIAL_ERROR, restored.failure);
+            assertTrue(query.accepts(restored, 0, target, 11, 2));
+            assertEquals(0, buffer.readableBytes());
+        } finally {
+            buffer.release();
+        }
+    }
+}

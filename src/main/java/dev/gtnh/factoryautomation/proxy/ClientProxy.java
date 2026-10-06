@@ -1,5 +1,7 @@
 package dev.gtnh.factoryautomation.proxy;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
@@ -16,6 +18,7 @@ import dev.gtnh.factoryautomation.gui.ContainerUpgrade;
 import dev.gtnh.factoryautomation.gui.GuiSettings;
 import dev.gtnh.factoryautomation.gui.GuiUpgrade;
 import dev.gtnh.factoryautomation.item.ToolSettings;
+import dev.gtnh.factoryautomation.network.PreviewResponse;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 
@@ -24,6 +27,12 @@ public final class ClientProxy extends CommonProxy {
 
     private TargetPreviewOverlay preview;
     private boolean initializationFailed;
+    private final AtomicReference<PreviewResponse> pendingResponse = new AtomicReference<>();
+
+    @Override
+    public void receivePreview(PreviewResponse response) {
+        pendingResponse.set(response);
+    }
 
     @Override
     public void init() {
@@ -35,6 +44,7 @@ public final class ClientProxy extends CommonProxy {
     @SubscribeEvent
     public void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        PreviewResponse response = pendingResponse.getAndSet(null);
         if (preview == null) {
             Minecraft mc = Minecraft.getMinecraft();
             if (mc.theWorld == null || mc.thePlayer == null) {
@@ -63,6 +73,7 @@ public final class ClientProxy extends CommonProxy {
             }
         }
         preview.tick(event);
+        if (response != null) preview.receive(response);
     }
 
     @Override

@@ -33,14 +33,16 @@ import gregtech.common.blocks.ItemMachines;
 public final class GregTechUpgradeDetector {
 
     private final UpgradeIndex index;
-    private final UpgradeIndex glassAlternatives;
+    private final int glassCount;
+    private final Map<Integer, String> primaryGlasses;
     private final Map<String, ItemStack> targets;
     private final Map<String, DetectionResult> unsupportedMachines;
 
-    private GregTechUpgradeDetector(UpgradeIndex index, UpgradeIndex glassAlternatives, Map<String, ItemStack> targets,
-        Map<String, DetectionResult> unsupportedMachines) {
+    private GregTechUpgradeDetector(UpgradeIndex index, int glassCount, Map<Integer, String> primaryGlasses,
+        Map<String, ItemStack> targets, Map<String, DetectionResult> unsupportedMachines) {
         this.index = index;
-        this.glassAlternatives = glassAlternatives;
+        this.glassCount = glassCount;
+        this.primaryGlasses = primaryGlasses;
         this.targets = targets;
         this.unsupportedMachines = unsupportedMachines;
     }
@@ -48,6 +50,7 @@ public final class GregTechUpgradeDetector {
     public static GregTechUpgradeDetector create() {
         List<UpgradeEntry> entries = new ArrayList<>();
         List<UpgradeEntry> glasses = new ArrayList<>();
+        Map<Integer, String> primaryGlasses = new HashMap<>();
         Map<String, ItemStack> targets = new HashMap<>();
         Map<String, DetectionResult> unsupported = new HashMap<>();
 
@@ -75,8 +78,8 @@ public final class GregTechUpgradeDetector {
             }
         }
 
-        // In this exact API the first getMaxTierIndex() entries are the declared primary borosilicate series.
-        // Other glasses only share a structural grade; that does not prove the same functional family.
+        // GTStructureUtility.chainAllGlasses accepts the entire registry by structural voltage tier.
+        // Keep its primary representatives only as the default when no material is required/available.
         List<Pair<Block, Integer>> glassList = GlassTier.getGlassList();
         for (int i = 0; i < glassList.size(); i++) {
             Pair<Block, Integer> glass = glassList.get(i);
@@ -85,9 +88,10 @@ public final class GregTechUpgradeDetector {
             if (tier == null) continue;
             addBlock(glasses, targets, glass.getLeft(), glass.getRight(), "glass:grade", tier, voltageName(tier));
             if (i < GlassTier.getMaxTierIndex()) {
-                addBlock(entries, targets, glass.getLeft(), glass.getRight(), "glass:primary", tier, voltageName(tier));
+                primaryGlasses.put(tier, blockKey(glass.getLeft(), glass.getRight()));
             }
         }
+        entries.addAll(glasses);
 
         for (int id = 0; id < GregTechAPI.METATILEENTITIES.length; id++) {
             IMetaTileEntity machine = GregTechAPI.METATILEENTITIES[id];
@@ -125,7 +129,12 @@ public final class GregTechUpgradeDetector {
             entries.add(new UpgradeEntry(key, family.get(), tier, voltageName(tier)));
             targets.put(key, item.copy());
         }
-        return new GregTechUpgradeDetector(new UpgradeIndex(entries), new UpgradeIndex(glasses), targets, unsupported);
+        return new GregTechUpgradeDetector(
+            new UpgradeIndex(entries, Collections.singleton("glass:grade")),
+            new UpgradeIndex(glasses).size(),
+            primaryGlasses,
+            targets,
+            unsupported);
     }
 
     private static void addBlock(List<UpgradeEntry> entries, Map<String, ItemStack> targets, Block block, int meta,
@@ -188,8 +197,6 @@ public final class GregTechUpgradeDetector {
         }
         String key = blockKey(block, meta);
         if (index.contains(key)) return index.detect(key, direction);
-        if (glassAlternatives.contains(key)) return glassAlternatives.detect(key, direction)
-            .requireFamilyChoice();
         if (block instanceof IHeatingCoil) {
             return DetectionResult.unsupported(DetectionResult.Status.UNKNOWN_FAMILY, "coil_family");
         }
@@ -201,6 +208,29 @@ public final class GregTechUpgradeDetector {
         return target == null ? null : target.copy();
     }
 
+    public List<ItemStack> getTargetOptions(DetectionResult result) {
+        List<ItemStack> options = new ArrayList<>();
+        for (UpgradeEntry candidate : result.getCandidates()) {
+            ItemStack stack = getTargetItem(candidate);
+            if (stack == null) continue;
+            if ("glass:grade".equals(candidate.getFamily())) {
+                Block block = Block.getBlockFromItem(stack.getItem());
+                if (!(stack.getItem() instanceof net.minecraft.item.ItemBlock) || block == null
+                    || block.hasTileEntity(
+                        ((net.minecraft.item.ItemBlock) stack.getItem()).getMetadata(stack.getItemDamage()))) {
+                    continue;
+                }
+                if (candidate.getKey()
+                    .equals(primaryGlasses.get(candidate.getTier()))) {
+                    options.add(0, stack);
+                    continue;
+                }
+            }
+            options.add(stack);
+        }
+        return options;
+    }
+
     public int variantCount() {
         return index.size();
     }
@@ -210,7 +240,7 @@ public final class GregTechUpgradeDetector {
     }
 
     public int alternativeGlassCount() {
-        return glassAlternatives.size();
+        return glassCount;
     }
 
     private static String blockKey(Block block, int meta) {

@@ -2,16 +2,12 @@ package dev.gtnh.factoryautomation.upgrade;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
-import java.util.function.Predicate;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
 import com.gtnewhorizon.structurelib.structure.IItemSource;
-import com.gtnewhorizon.structurelib.util.ItemStackPredicate;
-import com.gtnewhorizon.structurelib.util.ItemStackPredicate.NBTMode;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
 
@@ -34,15 +30,12 @@ public final class UpgradeService {
         World world = player.worldObj;
         DetectionResult detection = detector.detect(world, origin.x, origin.y, origin.z, direction);
         ItemStack source = detection.getSource() == null ? null : detector.getTargetItem(detection.getSource());
-        ItemStack target = detection.getCandidates()
-            .size() == 1 ? detector.getTargetItem(
-                detection.getCandidates()
-                    .get(0))
-                : null;
+        List<ItemStack> options = detector.getTargetOptions(detection);
+        UpgradeMaterials materials = UpgradeMaterials.fromStock(options, Collections.emptyMap(), 0);
         List<BlockPos> positions = Collections.emptyList();
-        int available = 0;
         UpgradeFailure failure = detectionFailure(detection);
-        if (failure == UpgradeFailure.READY && (source == null || target == null)) failure = UpgradeFailure.UNSUPPORTED;
+        if (failure == UpgradeFailure.READY && (source == null || options.isEmpty()))
+            failure = UpgradeFailure.UNSUPPORTED;
         if (failure == UpgradeFailure.READY) {
             try {
                 positions = WorldUpgradeSelection.scan(
@@ -52,12 +45,14 @@ public final class UpgradeService {
                     detection.getSource()
                         .getKey(),
                     connected);
-                for (BlockPos p : positions) WorldUpgradeOperations.inspect(player, p, target);
-                // Creative must bypass the material provider entirely, including simulation.
-                if (!player.capabilities.isCreativeMode) {
-                    available = count(
-                        IItemSource.fromPlayer(player)
-                            .take(materialFilter(target), true, positions.size()));
+                for (BlockPos p : positions) WorldUpgradeOperations.inspect(player, p, options.get(0));
+                materials = UpgradeMaterials.preview(
+                    options,
+                    positions.size(),
+                    player.capabilities.isCreativeMode,
+                    () -> IItemSource.fromPlayer(player));
+                for (int i = 0; i < positions.size(); i++) {
+                    WorldUpgradeOperations.inspect(player, positions.get(i), materials.replacement(i));
                 }
             } catch (UpgradeException e) {
                 failure = e.failure;
@@ -66,16 +61,7 @@ public final class UpgradeService {
                 failure = UpgradeFailure.MATERIAL_ERROR;
             }
         }
-        return new UpgradePreview(
-            origin,
-            connected,
-            direction,
-            detection,
-            source,
-            target,
-            positions,
-            available,
-            failure);
+        return new UpgradePreview(origin, connected, direction, detection, source, materials, positions, failure);
     }
 
     public UpgradeFailure confirm(EntityPlayerMP player, UpgradePreview original) {
@@ -96,20 +82,10 @@ public final class UpgradeService {
         }
     }
 
-    public static Predicate<ItemStack> materialFilter(ItemStack target) {
-        return ItemStackPredicate.from(target, NBTMode.EXACT);
-    }
-
-    public static int count(Map<ItemStack, Integer> extracted) {
-        return extracted.values()
-            .stream()
-            .mapToInt(Integer::intValue)
-            .sum();
-    }
-
     private static UpgradeFailure detectionFailure(DetectionResult detection) {
         switch (detection.getStatus()) {
             case UNIQUE:
+            case EQUIVALENT:
                 return detection.skipsTier() ? UpgradeFailure.TIER_GAP : UpgradeFailure.READY;
             case AMBIGUOUS:
                 return UpgradeFailure.AMBIGUOUS;

@@ -1,6 +1,7 @@
 package dev.gtnh.factoryautomation.client;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -29,12 +30,16 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.item.ToolSettings;
+import dev.gtnh.factoryautomation.network.PreviewNetwork;
+import dev.gtnh.factoryautomation.network.PreviewQuery;
+import dev.gtnh.factoryautomation.network.PreviewResponse;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 import dev.gtnh.factoryautomation.upgrade.DetectionResult;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 import dev.gtnh.factoryautomation.upgrade.UpgradeException;
 import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
+import dev.gtnh.factoryautomation.upgrade.UpgradeMaterials;
 import dev.gtnh.factoryautomation.upgrade.WorldUpgradeSelection;
 
 /** Advisory target HUD and selection wireframes. No target models or temporary machine instances. */
@@ -56,6 +61,13 @@ public final class TargetPreviewOverlay {
     private UpgradeFailure selectionStatus = UpgradeFailure.READY;
     private boolean iconFailed;
     private boolean outlineFailed;
+    private boolean glass;
+    private final PreviewQuery query = new PreviewQuery();
+    private PreviewResponse materials;
+    private int queryTicks;
+    private int responseTicks;
+    private int settingsFlags;
+    private int selectedSlot;
 
     public void setDetector(GregTechUpgradeDetector detector) {
         this.detector = detector;
@@ -63,6 +75,8 @@ public final class TargetPreviewOverlay {
 
     public void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        if (queryTicks > 0) queryTicks--;
+        if (materials != null && ++responseTicks > 40) materials = null;
         try {
             updatePreview();
         } catch (RuntimeException e) {
@@ -85,13 +99,14 @@ public final class TargetPreviewOverlay {
         ToolSettings settings = ToolSettings.read(mc.thePlayer.getHeldItem());
         UpgradeDirection mode = settings.direction();
         DetectionResult result = detector.detect(mc.theWorld, hit.blockX, hit.blockY, hit.blockZ, mode);
-        if (result.getStatus() != DetectionResult.Status.UNIQUE || result.skipsTier()) {
+        if (!result.hasUsableTargets() || result.skipsTier()) {
             clear();
             return;
         }
-        ItemStack target = detector.getTargetItem(
-            result.getCandidates()
-                .get(0));
+        List<ItemStack> options = detector.getTargetOptions(result);
+        ItemStack target = mc.thePlayer.capabilities.isCreativeMode ? (options.isEmpty() ? null : options.get(0))
+            : UpgradeMaterials.fromInventory(options, Arrays.asList(mc.thePlayer.inventory.mainInventory), 1)
+                .displayTarget();
         if (target == null || !(target.getItem() instanceof ItemBlock)) {
             clear();
             return;
@@ -99,15 +114,11 @@ public final class TargetPreviewOverlay {
         BlockPos p = new BlockPos(hit.blockX, hit.blockY, hit.blockZ);
         String nextSignature = result.getSource()
             .getKey() + "|"
-            + result.getCandidates()
-                .get(0)
-                .getKey()
-            + "|"
             + mode;
         boolean sameTarget = mc.theWorld == cachedWorld && p.equals(position)
             && nextSignature.equals(signature)
-            && connected == settings.connected();
-        if (sameTarget && --scanTicks > 0) return;
+            && settingsFlags == settings.flags()
+            && selectedSlot == mc.thePlayer.inventory.currentItem;
         if (!sameTarget) {
             clear();
             cachedWorld = mc.theWorld;
@@ -116,12 +127,35 @@ public final class TargetPreviewOverlay {
             direction = mode;
             connected = settings.connected();
             targetItem = target;
+            settingsFlags = settings.flags();
+            selectedSlot = mc.thePlayer.inventory.currentItem;
+            glass = "glass:grade".equals(
+                result.getSource()
+                    .getFamily());
         }
+        if (queryTicks == 0) {
+            PreviewNetwork.request(query.request(mc.thePlayer.dimension, position, settingsFlags, selectedSlot));
+            queryTicks = 10;
+        }
+        if (sameTarget && --scanTicks > 0) return;
         // Refresh stationary targets four times per second; changing the target/scope refreshes immediately.
         scanTicks = 5;
         updateSelection(
             result.getSource()
                 .getKey());
+    }
+
+    public void receive(PreviewResponse response) {
+        if (!visible() || !query.accepts(
+            response,
+            mc.thePlayer.dimension,
+            position,
+            ToolSettings.read(mc.thePlayer.getHeldItem())
+                .flags(),
+            mc.thePlayer.inventory.currentItem)) return;
+        materials = response;
+        responseTicks = 0;
+        if (response.target != null && response.target.getItem() instanceof ItemBlock) targetItem = response.target;
     }
 
     private void updateSelection(String sourceKey) {
@@ -177,14 +211,8 @@ public final class TargetPreviewOverlay {
         double cameraX = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * event.partialTicks;
         double cameraY = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * event.partialTicks;
         double cameraZ = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * event.partialTicks;
-        GL11.glPushAttrib(
-            GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT
-                | GL11.GL_DEPTH_BUFFER_BIT
-                | GL11.GL_CURRENT_BIT
-                | GL11.GL_LINE_BIT);
-        GL11.glPushMatrix();
-        try {
-            GL11.glDisable(GL11.GL_TEXTURE_2D);
+        try (PreviewRenderState state = new PreviewRenderState()) {
+            state.disableTextures();
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glEnable(GL11.GL_BLEND);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -200,9 +228,6 @@ public final class TargetPreviewOverlay {
         } catch (RuntimeException e) {
             outlineFailed = true;
             FactoryAutomation.LOG.warn("Could not render selection outlines at {}", position, e);
-        } finally {
-            GL11.glPopMatrix();
-            GL11.glPopAttrib();
         }
     }
 
@@ -245,19 +270,49 @@ public final class TargetPreviewOverlay {
     @SubscribeEvent
     public void renderLabel(RenderGameOverlayEvent.Post event) {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL || !visible() || mc.gameSettings.hideGUI) return;
+        try (PreviewRenderState state = new PreviewRenderState()) {
+            drawLabel(event);
+        }
+    }
+
+    private void drawLabel(RenderGameOverlayEvent.Post event) {
         String name = StatCollector.translateToLocalFormatted(
-            "factoryautomation.preview.target",
+            glass && materials == null ? "factoryautomation.preview.glass_target" : "factoryautomation.preview.target",
             StatCollector.translateToLocal(direction.translationKey()),
             targetItem.getDisplayName());
         String count = selectionStatus == UpgradeFailure.READY
             ? StatCollector.translateToLocalFormatted(
                 "factoryautomation.preview.count",
-                selectedCount,
+                materials != null && materials.failure == UpgradeFailure.READY ? materials.required : selectedCount,
                 StatCollector.translateToLocal("factoryautomation.gui." + (connected ? "connected" : "single")))
             : StatCollector.translateToLocal("factoryautomation.preview.unknown_count");
-        String hint = StatCollector.translateToLocal(
-            selectionStatus == UpgradeFailure.READY ? "factoryautomation.preview.hint"
-                : selectionStatus.translationKey());
+        String hint;
+        int hintColor = 0xA6BECE;
+        if (selectionStatus != UpgradeFailure.READY) {
+            hint = StatCollector.translateToLocal(selectionStatus.translationKey());
+            hintColor = 0xFFCB8A;
+        } else if (mc.thePlayer.capabilities.isCreativeMode) {
+            hint = StatCollector.translateToLocal("factoryautomation.gui.creative");
+            hintColor = 0x65D8BE;
+        } else if (materials == null) {
+            hint = StatCollector.translateToLocal("factoryautomation.preview.checking_materials");
+        } else if (materials.failure != UpgradeFailure.READY) {
+            hint = StatCollector.translateToLocal(materials.failure.translationKey());
+            hintColor = 0xFFCB8A;
+        } else if (materials.available < materials.required) {
+            hint = StatCollector.translateToLocalFormatted(
+                "factoryautomation.preview.missing_materials",
+                materials.required,
+                materials.available,
+                materials.required - materials.available);
+            hintColor = 0xFF8888;
+        } else {
+            hint = StatCollector.translateToLocalFormatted(
+                "factoryautomation.preview.enough_materials",
+                materials.required,
+                materials.available);
+            hintColor = 0x65D8BE;
+        }
         int width = Math.min(
             event.resolution.getScaledWidth() - 24,
             Math.min(
@@ -277,21 +332,14 @@ public final class TargetPreviewOverlay {
             .drawStringWithShadow(name, x + 24, y, direction == UpgradeDirection.UPGRADE ? 0x65D8BE : 0xFFCB8A);
         mc.fontRenderer
             .drawStringWithShadow(count, x + 24, y + 11, selectionStatus == UpgradeFailure.READY ? 0xE6F4FF : 0xFFCB8A);
-        mc.fontRenderer.drawStringWithShadow(hint, x + 24, y + 22, 0xA6BECE);
+        mc.fontRenderer.drawStringWithShadow(hint, x + 24, y + 22, hintColor);
     }
 
     private void renderIcon(int x, int y) {
         if (iconFailed) return;
         // Use the same item/Forge inventory renderer as the hotbar, preserving the surrounding HUD state.
-        GL11.glPushAttrib(
-            GL11.GL_ENABLE_BIT | GL11.GL_LIGHTING_BIT
-                | GL11.GL_DEPTH_BUFFER_BIT
-                | GL11.GL_COLOR_BUFFER_BIT
-                | GL11.GL_CURRENT_BIT
-                | GL11.GL_TEXTURE_BIT);
-        GL11.glPushMatrix();
         float previousZ = itemRenderer.zLevel;
-        try {
+        try (PreviewRenderState state = new PreviewRenderState()) {
             GL11.glEnable(GL12.GL_RESCALE_NORMAL);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthMask(true);
@@ -303,9 +351,6 @@ public final class TargetPreviewOverlay {
             FactoryAutomation.LOG.warn("Could not render target HUD icon for {}", targetItem, e);
         } finally {
             itemRenderer.zLevel = previousZ;
-            RenderHelper.disableStandardItemLighting();
-            GL11.glPopMatrix();
-            GL11.glPopAttrib();
         }
     }
 
@@ -322,5 +367,9 @@ public final class TargetPreviewOverlay {
         selectionStatus = UpgradeFailure.READY;
         iconFailed = false;
         outlineFailed = false;
+        glass = false;
+        query.clear();
+        materials = null;
+        responseTicks = 0;
     }
 }

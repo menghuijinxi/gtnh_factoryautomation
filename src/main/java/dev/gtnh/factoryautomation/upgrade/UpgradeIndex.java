@@ -5,9 +5,11 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Set;
 import java.util.TreeMap;
 
 /** Immutable snapshot built once after mod registration, queried without scanning registries again. */
@@ -15,8 +17,15 @@ public final class UpgradeIndex {
 
     private final Map<String, UpgradeEntry> entries = new HashMap<>();
     private final Map<String, NavigableMap<Integer, List<UpgradeEntry>>> families = new HashMap<>();
+    private final Set<String> equivalentFamilies;
 
     public UpgradeIndex(Collection<UpgradeEntry> registrations) {
+        this(registrations, Collections.emptySet());
+    }
+
+    /** Only explicitly verified structural families may treat same-grade variants as substitutes. */
+    public UpgradeIndex(Collection<UpgradeEntry> registrations, Set<String> equivalentFamilies) {
+        this.equivalentFamilies = new HashSet<>(equivalentFamilies);
         for (UpgradeEntry entry : registrations) {
             UpgradeEntry existing = entries.get(entry.getKey());
             if (existing != null) {
@@ -71,6 +80,9 @@ public final class UpgradeIndex {
                 direction == UpgradeDirection.UPGRADE ? "no_higher" : "no_lower");
         }
         List<UpgradeEntry> candidates = next.getValue();
+        if (equivalentFamilies.contains(source.getFamily())) {
+            return new DetectionResult(DetectionResult.Status.EQUIVALENT, source, candidates, "equivalent_grade");
+        }
         return new DetectionResult(
             candidates.size() == 1 ? DetectionResult.Status.UNIQUE : DetectionResult.Status.AMBIGUOUS,
             source,

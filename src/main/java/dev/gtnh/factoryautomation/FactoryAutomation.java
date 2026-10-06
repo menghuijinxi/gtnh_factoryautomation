@@ -11,11 +11,13 @@ import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
+import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.common.network.NetworkRegistry;
 import cpw.mods.fml.common.registry.GameRegistry;
 import dev.gtnh.factoryautomation.command.UpgradeCommand;
 import dev.gtnh.factoryautomation.gui.UpgradeGuiHandler;
 import dev.gtnh.factoryautomation.item.FactoryCommandItem;
+import dev.gtnh.factoryautomation.network.PreviewNetwork;
 import dev.gtnh.factoryautomation.proxy.CommonProxy;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 import dev.gtnh.factoryautomation.upgrade.UpgradeService;
@@ -44,6 +46,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        PreviewNetwork.init();
         commandItem = new FactoryCommandItem();
         GameRegistry.registerItem(commandItem, "command");
         NetworkRegistry.INSTANCE.registerGuiHandler(this, new UpgradeGuiHandler());
@@ -62,6 +65,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        PreviewNetwork.clearServer();
         // Server startup follows every mod's init/postInit and rebuilds the snapshot for each server session.
         GregTechUpgradeDetector detector = GregTechUpgradeDetector.create();
         upgrades = new UpgradeService(detector);
@@ -71,5 +75,11 @@ public final class FactoryAutomation {
             detector.variantCount(),
             detector.familyCount(),
             detector.alternativeGlassCount());
+    }
+
+    @Mod.EventHandler
+    public void serverStopped(FMLServerStoppedEvent event) {
+        upgrades = null;
+        PreviewNetwork.clearServer();
     }
 }

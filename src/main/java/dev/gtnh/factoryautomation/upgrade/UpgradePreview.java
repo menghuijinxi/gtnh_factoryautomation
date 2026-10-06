@@ -14,20 +14,22 @@ public final class UpgradePreview {
     public final DetectionResult detection;
     public final ItemStack source;
     public final ItemStack target;
+    public final UpgradeMaterials materials;
     public final List<BlockPos> positions;
     public final int available;
     public final UpgradeFailure failure;
 
     public UpgradePreview(BlockPos origin, boolean connected, UpgradeDirection direction, DetectionResult detection,
-        ItemStack source, ItemStack target, List<BlockPos> positions, int available, UpgradeFailure failure) {
+        ItemStack source, UpgradeMaterials materials, List<BlockPos> positions, UpgradeFailure failure) {
         this.origin = origin;
         this.connected = connected;
         this.direction = direction;
         this.detection = detection;
         this.source = source;
-        this.target = target;
+        this.materials = materials;
+        this.target = materials == null ? null : materials.displayTarget();
         this.positions = Collections.unmodifiableList(new ArrayList<>(positions));
-        this.available = available;
+        this.available = materials == null ? 0 : materials.available;
         this.failure = failure;
     }
 
@@ -38,6 +40,8 @@ public final class UpgradePreview {
             && origin.equals(other.origin)
             && positions.equals(other.positions)
             && ItemStack.areItemStacksEqual(source, other.source)
-            && ItemStack.areItemStacksEqual(target, other.target);
+            && materials != null
+            && other.materials != null
+            && materials.sameSelection(other.materials);
     }
 }

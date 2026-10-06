@@ -33,14 +33,19 @@ final class WorldUpgradeOperations implements UpgradeTransaction.Operations {
     private final UpgradePreview plan;
     private final GregTechUpgradeDetector detector;
     private final Map<BlockPos, Backup> backups = new LinkedHashMap<>();
-    private final List<ItemStack> escrow = new ArrayList<>();
+    private final Map<BlockPos, ItemStack> replacements = new LinkedHashMap<>();
+    private final MaterialEscrow escrow = new MaterialEscrow();
     private final Set<BlockPos> changedByUs = new HashSet<>();
+    private final Set<BlockPos> retainedPayments = new HashSet<>();
 
     WorldUpgradeOperations(EntityPlayerMP player, UpgradePreview plan, GregTechUpgradeDetector detector) {
         this.player = player;
         this.world = player.worldObj;
         this.plan = plan;
         this.detector = detector;
+        for (int i = 0; i < plan.positions.size(); i++) {
+            replacements.put(plan.positions.get(i), plan.materials.replacement(i));
+        }
     }
 
     static void inspect(EntityPlayerMP player, BlockPos p, ItemStack target) throws UpgradeException {
@@ -64,7 +69,7 @@ final class WorldUpgradeOperations implements UpgradeTransaction.Operations {
 
     @Override
     public void validate(BlockPos p) throws UpgradeException {
-        inspect(player, p, plan.target);
+        inspect(player, p, replacements.get(p));
         if (MinecraftForge.EVENT_BUS.post(
             new BlockEvent.BreakEvent(
                 p.x,
@@ -85,56 +90,28 @@ final class WorldUpgradeOperations implements UpgradeTransaction.Operations {
                     .getKey())) {
             throw new UpgradeException(UpgradeFailure.CHANGED);
         }
-        inspect(player, p, plan.target);
+        inspect(player, p, replacements.get(p));
         backups.put(p, new Backup(world, p));
     }
 
     @Override
     public int take(int requested) throws UpgradeException {
         try {
-            IItemSource source = IItemSource.fromPlayer(player);
-            if (UpgradeService.count(source.take(UpgradeService.materialFilter(plan.target), true, requested))
-                < requested) {
-                return 0;
-            }
-            int taken = 0;
-            // Record each successful extraction before asking a provider for more.
-            // If a later call throws, earlier confirmed extractions can still be refunded.
-            while (taken < requested) {
-                Map<ItemStack, Integer> extracted = source.take(UpgradeService.materialFilter(plan.target), false, 1);
-                int amount = UpgradeService.count(extracted);
-                for (Map.Entry<ItemStack, Integer> entry : extracted.entrySet()) {
-                    ItemStack stack = entry.getKey()
-                        .copy();
-                    stack.stackSize = entry.getValue();
-                    escrow.add(stack);
-                }
-                taken += amount;
-                if (amount == 0) break;
-            }
-            return taken;
+            if (requested != plan.positions.size()) throw new IllegalArgumentException("Changed material requirement");
+            return plan.materials.take(IItemSource.fromPlayer(player), escrow::record);
         } catch (RuntimeException e) {
             FactoryAutomation.LOG.error("Material provider failed during extraction at {}", plan.origin, e);
-            refund(
-                escrow.stream()
-                    .mapToInt(stack -> stack.stackSize)
-                    .sum());
+            refund(escrow.count());
             throw new UpgradeException(UpgradeFailure.MATERIAL_ERROR);
         }
     }
 
     @Override
     public void refund(int count) {
-        for (ItemStack stack : escrow) {
-            int returned = Math.min(count, stack.stackSize);
-            if (returned > 0) {
-                ItemStack refund = stack.copy();
-                refund.stackSize = returned;
-                give(refund);
-                stack.stackSize -= returned;
-                count -= returned;
-            }
-        }
+        escrow.refund(
+            count,
+            i -> i < plan.positions.size() && retainedPayments.contains(plan.positions.get(i)),
+            this::give);
     }
 
     @Override
@@ -143,11 +120,12 @@ final class WorldUpgradeOperations implements UpgradeTransaction.Operations {
         // A previous event or an inventory extractor may have changed a later member of this group.
         if (!backup.matches(world, p)) throw new UpgradeException(UpgradeFailure.CHANGED);
         try {
-            boolean machine = plan.target.getItem() instanceof ItemMachines;
-            Block block = machine ? GregTechAPI.sBlockMachines : Block.getBlockFromItem(plan.target.getItem());
-            int meta = machine ? GregTechAPI.METATILEENTITIES[plan.target.getItemDamage()].getTileEntityBaseType()
-                : ((ItemBlock) plan.target.getItem()).getMetadata(plan.target.getItemDamage());
-            TileEntity newTile = machine ? MachineStateAdapter.create(world, p, plan.target, backup.nbt) : null;
+            ItemStack target = replacements.get(p);
+            boolean machine = target.getItem() instanceof ItemMachines;
+            Block block = machine ? GregTechAPI.sBlockMachines : Block.getBlockFromItem(target.getItem());
+            int meta = machine ? GregTechAPI.METATILEENTITIES[target.getItemDamage()].getTileEntityBaseType()
+                : ((ItemBlock) target.getItem()).getMetadata(target.getItemDamage());
+            TileEntity newTile = machine ? MachineStateAdapter.create(world, p, target, backup.nbt) : null;
             // Rebuild the tile even when two tiers share the same world block and base metadata.
             changedByUs.add(p);
             world.removeTileEntity(p.x, p.y, p.z);
@@ -160,14 +138,7 @@ final class WorldUpgradeOperations implements UpgradeTransaction.Operations {
                 world.setTileEntity(p.x, p.y, p.z, newTile);
                 newTile.markDirty();
             }
-            DetectionResult placed = detector.detect(world, p.x, p.y, p.z);
-            if (placed.getSource() == null || !placed.getSource()
-                .getKey()
-                .equals(
-                    plan.detection.getCandidates()
-                        .get(0)
-                        .getKey()))
-                throw new UpgradeException(UpgradeFailure.PLACEMENT);
+            if (!matchesReplacement(p)) throw new UpgradeException(UpgradeFailure.PLACEMENT);
         } catch (RuntimeException e) {
             FactoryAutomation.LOG.error("Could not replace upgrade block at {}", p, e);
             throw new UpgradeException(UpgradeFailure.PLACEMENT);
@@ -190,15 +161,14 @@ final class WorldUpgradeOperations implements UpgradeTransaction.Operations {
             throw new UpgradeException(UpgradeFailure.PERMISSION);
         }
         for (BlockPos p : positions) {
-            DetectionResult actual = detector.detect(world, p.x, p.y, p.z);
-            if (actual.getSource() == null || !actual.getSource()
-                .getKey()
-                .equals(
-                    plan.detection.getCandidates()
-                        .get(0)
-                        .getKey()))
-                throw new UpgradeException(UpgradeFailure.CHANGED);
+            if (!matchesReplacement(p)) throw new UpgradeException(UpgradeFailure.CHANGED);
         }
+    }
+
+    private boolean matchesReplacement(BlockPos p) {
+        DetectionResult actual = detector.detect(world, p.x, p.y, p.z);
+        return actual.getSource() != null
+            && ItemStack.areItemStacksEqual(replacements.get(p), detector.getTargetItem(actual.getSource()));
     }
 
     @Override
@@ -223,6 +193,7 @@ final class WorldUpgradeOperations implements UpgradeTransaction.Operations {
             if (!backup.matches(world, p)) throw new IllegalStateException("Rollback verification failed");
             return true;
         } catch (RuntimeException e) {
+            retainedPayments.add(p);
             FactoryAutomation.LOG
                 .error("Upgrade rollback failed at {} in dimension {}", p, world.provider.dimensionId, e);
             return false;

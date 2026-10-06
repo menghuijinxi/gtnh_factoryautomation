@@ -1,10 +1,13 @@
 package dev.gtnh.factoryautomation.proxy;
 
+import dev.gtnh.factoryautomation.network.PreviewResponse;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
 public class CommonProxy {
 
     public void init() {}
+
+    public void receivePreview(PreviewResponse response) {}
 
     public Object createSettingsScreen() {
         return null;

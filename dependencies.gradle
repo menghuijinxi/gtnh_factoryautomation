@@ -12,4 +12,6 @@ dependencies {
     compileOnly("it.unimi.dsi:fastutil:8.5.18")
 
     testImplementation("junit:junit:4.13.2")
+    // Exercise projector material APIs without loading the full modpack.
+    testImplementation("com.github.GTNewHorizons:StructureLib:1.4.45:dev") { transitive = false }
 }

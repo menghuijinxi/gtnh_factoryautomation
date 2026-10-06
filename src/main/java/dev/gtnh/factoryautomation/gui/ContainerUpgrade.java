@@ -1,5 +1,7 @@
 package dev.gtnh.factoryautomation.gui;
 
+import java.util.List;
+
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.Container;
@@ -27,7 +29,8 @@ public final class ContainerUpgrade extends Container {
     public static final int REFRESH = 3;
     public static final int CLOSE = 4;
     private final BlockPos origin;
-    private final InventoryBasic icons = new InventoryBasic("Upgrade preview", false, 2);
+    public static final int MAX_MATERIAL_TYPES = 32;
+    private final InventoryBasic icons = new InventoryBasic("Upgrade preview", false, 2 + MAX_MATERIAL_TYPES);
     private final EntityPlayerMP owner;
     private final UpgradeService service;
     private final HeldToolSession tool;
@@ -38,7 +41,11 @@ public final class ContainerUpgrade extends Container {
     private boolean creative;
     private int count;
     private int available;
-    private final int[] lastProperties = { -1, -1, -1, -1, -1, -1 };
+    private int materialTypes;
+    private boolean glass;
+    private final int[] materialCounts = new int[MAX_MATERIAL_TYPES];
+    private final int[] lastMaterialCounts = new int[MAX_MATERIAL_TYPES];
+    private final int[] lastProperties = { -1, -1, -1, -1, -1, -1, -1, -1 };
 
     /** Client instance: all displayed data arrives from the server container. */
     public ContainerUpgrade(BlockPos origin) {
@@ -52,6 +59,8 @@ public final class ContainerUpgrade extends Container {
         tool = owner == null ? null : new HeldToolSession(owner.getHeldItem(), owner.inventory.currentItem);
         addSlotToContainer(new PreviewSlot(icons, 0, 20, 48));
         addSlotToContainer(new PreviewSlot(icons, 1, 186, 48));
+        // Read-only, off-screen slots synchronize the actual material list for the target tooltip.
+        for (int i = 0; i < MAX_MATERIAL_TYPES; i++) addSlotToContainer(new PreviewSlot(icons, i + 2, -1000, -1000));
         if (owner != null) {
             connected = ToolSettings.read(owner.getHeldItem())
                 .connected();
@@ -65,6 +74,18 @@ public final class ContainerUpgrade extends Container {
         preview = service.preview(owner, origin, connected, direction);
         icons.setInventorySlotContents(0, preview.source);
         icons.setInventorySlotContents(1, preview.target);
+        List<ItemStack> summary = preview.materials.summary();
+        materialTypes = summary.size();
+        glass = preview.detection.getSource() != null && "glass:grade".equals(
+            preview.detection.getSource()
+                .getFamily());
+        for (int i = 0; i < MAX_MATERIAL_TYPES; i++) {
+            ItemStack unit = i < summary.size() ? summary.get(i)
+                .copy() : null;
+            materialCounts[i] = unit == null ? 0 : unit.stackSize;
+            if (unit != null) unit.stackSize = 1;
+            icons.setInventorySlotContents(i + 2, unit);
+        }
         creative = owner.capabilities.isCreativeMode;
         count = preview.positions.size();
         available = preview.available;
@@ -133,6 +154,7 @@ public final class ContainerUpgrade extends Container {
     public void addCraftingToCrafters(ICrafting crafter) {
         super.addCraftingToCrafters(crafter);
         for (int i = 0; i < lastProperties.length; i++) crafter.sendProgressBarUpdate(this, i, property(i));
+        for (int i = 0; i < MAX_MATERIAL_TYPES; i++) crafter.sendProgressBarUpdate(this, 8 + i, materialCounts[i]);
     }
 
     @Override
@@ -143,6 +165,11 @@ public final class ContainerUpgrade extends Container {
             if (lastProperties[i] == value) continue;
             for (Object crafter : crafters) ((ICrafting) crafter).sendProgressBarUpdate(this, i, value);
             lastProperties[i] = value;
+        }
+        for (int i = 0; i < MAX_MATERIAL_TYPES; i++) {
+            if (lastMaterialCounts[i] == materialCounts[i]) continue;
+            for (Object crafter : crafters) ((ICrafting) crafter).sendProgressBarUpdate(this, 8 + i, materialCounts[i]);
+            lastMaterialCounts[i] = materialCounts[i];
         }
     }
 
@@ -158,13 +185,21 @@ public final class ContainerUpgrade extends Container {
                 return count;
             case 4:
                 return available;
-            default:
+            case 5:
                 return direction.ordinal();
+            case 6:
+                return materialTypes;
+            default:
+                return glass ? 1 : 0;
         }
     }
 
     @Override
     public void updateProgressBar(int id, int value) {
+        if (id >= 8 && id < 8 + MAX_MATERIAL_TYPES) {
+            materialCounts[id - 8] = value;
+            return;
+        }
         switch (id) {
             case 0:
                 status = UpgradeFailure.byId(value);
@@ -183,6 +218,12 @@ public final class ContainerUpgrade extends Container {
                 break;
             case 5:
                 direction = value == 1 ? UpgradeDirection.DOWNGRADE : UpgradeDirection.UPGRADE;
+                break;
+            case 6:
+                materialTypes = value;
+                break;
+            case 7:
+                glass = value != 0;
                 break;
             default:
                 break;
@@ -226,6 +267,18 @@ public final class ContainerUpgrade extends Container {
 
     public int available() {
         return available;
+    }
+
+    public int materialTypes() {
+        return materialTypes;
+    }
+
+    public boolean glass() {
+        return glass;
+    }
+
+    public int materialCount(int index) {
+        return materialCounts[index];
     }
 
     private static final class PreviewSlot extends Slot {

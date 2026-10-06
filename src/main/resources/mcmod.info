@@ -3,7 +3,7 @@
   "modList": [{
     "modid": "${modId}",
     "name": "${modName}",
-    "description": "Factory Automation Command: tool settings, target icons, affected counts and selection outlines, and block/group upgrades and downgrades for GTNH 2.9.0-RC-1 / GregTech 5.09.54.183.",
+    "description": "Factory Automation Command: live server material status, tiered glass alternatives, tool settings, target icons, affected counts and selection outlines, and block/group upgrades and downgrades for GTNH 2.9.0-RC-1 / GregTech 5.09.54.183.",
     "version": "${modVersion}",
     "mcversion": "${minecraftVersion}",
     "authorList": [],

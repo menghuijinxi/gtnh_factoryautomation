@@ -121,11 +121,13 @@ public class UpgradeIndexTest {
     }
 
     @Test
-    public void structuralGlassCandidateRequiresFamilyChoiceEvenWhenOnlyOneExists() {
-        UpgradeIndex index = new UpgradeIndex(Arrays.asList(entry("vanilla", "glass", 3), entry("ev", "glass", 4)));
-        DetectionResult result = index.detect("vanilla")
-            .requireFamilyChoice();
-        assertEquals(DetectionResult.Status.UNKNOWN_FAMILY, result.getStatus());
+    public void explicitlyVerifiedGlassGradeAllowsRegisteredSubstitutes() {
+        UpgradeIndex index = new UpgradeIndex(
+            Arrays.asList(entry("vanilla", "glass", 3), entry("ev", "glass", 4)),
+            Collections.singleton("glass"));
+        DetectionResult result = index.detect("vanilla");
+        assertEquals(DetectionResult.Status.EQUIVALENT, result.getStatus());
+        assertTrue(result.hasUsableTargets());
         assertEquals(
             1,
             result.getCandidates()
