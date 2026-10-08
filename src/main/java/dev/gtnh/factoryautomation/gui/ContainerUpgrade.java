@@ -30,6 +30,7 @@ public final class ContainerUpgrade extends Container {
     public static final int CLOSE = 4;
     private final BlockPos origin;
     public static final int MAX_MATERIAL_TYPES = 32;
+    private static final int RADIUS_PROPERTY = 8 + MAX_MATERIAL_TYPES;
     private final InventoryBasic icons = new InventoryBasic("Upgrade preview", false, 2 + MAX_MATERIAL_TYPES);
     private final EntityPlayerMP owner;
     private final UpgradeService service;
@@ -37,6 +38,8 @@ public final class ContainerUpgrade extends Container {
     private UpgradePreview preview;
     private UpgradeFailure status = UpgradeFailure.UNSUPPORTED;
     private boolean connected = true;
+    private int chainRadius = 1;
+    private int lastRadius = -1;
     private UpgradeDirection direction = UpgradeDirection.UPGRADE;
     private boolean creative;
     private int count;
@@ -72,6 +75,7 @@ public final class ContainerUpgrade extends Container {
         direction = ToolSettings.read(owner.getHeldItem())
             .direction();
         preview = service.preview(owner, origin, connected, direction);
+        chainRadius = preview.chainRadius;
         icons.setInventorySlotContents(0, preview.source);
         icons.setInventorySlotContents(1, preview.target);
         List<ItemStack> summary = preview.materials.summary();
@@ -155,6 +159,7 @@ public final class ContainerUpgrade extends Container {
         super.addCraftingToCrafters(crafter);
         for (int i = 0; i < lastProperties.length; i++) crafter.sendProgressBarUpdate(this, i, property(i));
         for (int i = 0; i < MAX_MATERIAL_TYPES; i++) crafter.sendProgressBarUpdate(this, 8 + i, materialCounts[i]);
+        crafter.sendProgressBarUpdate(this, RADIUS_PROPERTY, chainRadius);
     }
 
     @Override
@@ -170,6 +175,11 @@ public final class ContainerUpgrade extends Container {
             if (lastMaterialCounts[i] == materialCounts[i]) continue;
             for (Object crafter : crafters) ((ICrafting) crafter).sendProgressBarUpdate(this, 8 + i, materialCounts[i]);
             lastMaterialCounts[i] = materialCounts[i];
+        }
+        if (lastRadius != chainRadius) {
+            for (Object crafter : crafters)
+                ((ICrafting) crafter).sendProgressBarUpdate(this, RADIUS_PROPERTY, chainRadius);
+            lastRadius = chainRadius;
         }
     }
 
@@ -196,6 +206,10 @@ public final class ContainerUpgrade extends Container {
 
     @Override
     public void updateProgressBar(int id, int value) {
+        if (id == RADIUS_PROPERTY) {
+            chainRadius = value;
+            return;
+        }
         if (id >= 8 && id < 8 + MAX_MATERIAL_TYPES) {
             materialCounts[id - 8] = value;
             return;
@@ -251,6 +265,10 @@ public final class ContainerUpgrade extends Container {
 
     public boolean connected() {
         return connected;
+    }
+
+    public int chainRadius() {
+        return chainRadius;
     }
 
     public UpgradeDirection direction() {

@@ -13,6 +13,10 @@ public class CommonProxy {
         return null;
     }
 
+    public Object createCategoryCardScreen() {
+        return null;
+    }
+
     public Object createUpgradeScreen(BlockPos origin) {
         return null;
     }

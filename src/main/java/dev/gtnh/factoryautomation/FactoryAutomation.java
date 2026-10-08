@@ -14,8 +14,10 @@ import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.common.network.NetworkRegistry;
 import cpw.mods.fml.common.registry.GameRegistry;
+import dev.gtnh.factoryautomation.ae.CategoryNetworkIndex;
 import dev.gtnh.factoryautomation.command.UpgradeCommand;
 import dev.gtnh.factoryautomation.gui.UpgradeGuiHandler;
+import dev.gtnh.factoryautomation.item.CategoryFilterCardItem;
 import dev.gtnh.factoryautomation.item.FactoryCommandItem;
 import dev.gtnh.factoryautomation.network.PreviewNetwork;
 import dev.gtnh.factoryautomation.proxy.CommonProxy;
@@ -27,7 +29,7 @@ import dev.gtnh.factoryautomation.upgrade.UpgradeService;
     name = "Factory Automation",
     version = Tags.VERSION,
     acceptedMinecraftVersions = "[1.7.10]",
-    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];after:cropsnh")
+    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];required-after:appliedenergistics2@[rv3-beta-1073-GTNH];after:cropsnh")
 public final class FactoryAutomation {
 
     public static final String MOD_ID = "factoryautomation";
@@ -42,6 +44,7 @@ public final class FactoryAutomation {
     public static CommonProxy proxy;
 
     public static FactoryCommandItem commandItem;
+    public static CategoryFilterCardItem categoryCard;
     private UpgradeService upgrades;
 
     @Mod.EventHandler
@@ -49,6 +52,8 @@ public final class FactoryAutomation {
         PreviewNetwork.init();
         commandItem = new FactoryCommandItem();
         GameRegistry.registerItem(commandItem, "command");
+        categoryCard = new CategoryFilterCardItem();
+        GameRegistry.registerItem(categoryCard, "category_card");
         NetworkRegistry.INSTANCE.registerGuiHandler(this, new UpgradeGuiHandler());
     }
 
@@ -60,11 +65,20 @@ public final class FactoryAutomation {
     public void init(FMLInitializationEvent event) {
         // Accessible starter recipe; the eventual GT progression recipe is still being designed.
         GameRegistry.addShapelessRecipe(new ItemStack(commandItem), Items.paper, Items.redstone, Items.stick);
+        for (ItemStack blankCard : appeng.api.AEApi.instance()
+            .definitions()
+            .materials()
+            .advCard()
+            .maybeStack(1)
+            .asSet()) {
+            GameRegistry.addShapelessRecipe(new ItemStack(categoryCard), blankCard, Items.comparator);
+        }
         proxy.init();
     }
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        CategoryNetworkIndex.clearNetworks();
         PreviewNetwork.clearServer();
         // Server startup follows every mod's init/postInit and rebuilds the snapshot for each server session.
         GregTechUpgradeDetector detector = GregTechUpgradeDetector.create();
@@ -79,6 +93,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        CategoryNetworkIndex.clearNetworks();
         upgrades = null;
         PreviewNetwork.clearServer();
     }

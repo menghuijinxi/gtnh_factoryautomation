@@ -10,6 +10,7 @@ import net.minecraft.world.World;
 import com.gtnewhorizon.structurelib.structure.IItemSource;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.item.ToolSettings;
 
 public final class UpgradeService {
 
@@ -27,6 +28,17 @@ public final class UpgradeService {
 
     public UpgradePreview preview(EntityPlayerMP player, BlockPos origin, boolean connected,
         UpgradeDirection direction) {
+        return preview(
+            player,
+            origin,
+            connected,
+            direction,
+            ToolSettings.read(player.getHeldItem())
+                .chainRadius());
+    }
+
+    public UpgradePreview preview(EntityPlayerMP player, BlockPos origin, boolean connected, UpgradeDirection direction,
+        int chainRadius) {
         World world = player.worldObj;
         DetectionResult detection = detector.detect(world, origin.x, origin.y, origin.z, direction);
         ItemStack source = detection.getSource() == null ? null : detector.getTargetItem(detection.getSource());
@@ -44,7 +56,8 @@ public final class UpgradeService {
                     origin,
                     detection.getSource()
                         .getKey(),
-                    connected);
+                    connected,
+                    chainRadius);
                 for (BlockPos p : positions) WorldUpgradeOperations.inspect(player, p, options.get(0));
                 materials = UpgradeMaterials.preview(
                     options,
@@ -61,7 +74,16 @@ public final class UpgradeService {
                 failure = UpgradeFailure.MATERIAL_ERROR;
             }
         }
-        return new UpgradePreview(origin, connected, direction, detection, source, materials, positions, failure);
+        return new UpgradePreview(
+            origin,
+            connected,
+            chainRadius,
+            direction,
+            detection,
+            source,
+            materials,
+            positions,
+            failure);
     }
 
     public UpgradeFailure confirm(EntityPlayerMP player, UpgradePreview original) {

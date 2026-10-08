@@ -17,10 +17,13 @@ public final class ContainerSettings extends Container {
     public static final int PREVIEW = 1;
     public static final int MODE = 2;
     public static final int CLOSE = 3;
+    public static final int RADIUS_DECREASE = 4;
+    public static final int RADIUS_INCREASE = 5;
     private final EntityPlayerMP owner;
     private final HeldToolSession tool;
     private ToolSettings settings;
     private int lastFlags = -1;
+    private int lastRadius = -1;
 
     public ContainerSettings() {
         this(null);
@@ -42,16 +45,23 @@ public final class ContainerSettings extends Container {
     @Override
     public boolean enchantItem(EntityPlayer player, int action) {
         if (owner == null || player != owner || !canInteractWith(player)) return false;
-        int option;
+        ItemStack held = owner.getHeldItem();
+        settings = ToolSettings.read(held);
         switch (action) {
             case CONFIRM:
-                option = ToolSettings.CONFIRM;
+                settings = settings.toggle(ToolSettings.CONFIRM);
                 break;
             case PREVIEW:
-                option = ToolSettings.PREVIEW;
+                settings = settings.toggle(ToolSettings.PREVIEW);
                 break;
             case MODE:
-                option = ToolSettings.DOWNGRADE;
+                settings = settings.toggle(ToolSettings.DOWNGRADE);
+                break;
+            case RADIUS_DECREASE:
+                settings = settings.withChainRadius(settings.chainRadius() - 1);
+                break;
+            case RADIUS_INCREASE:
+                settings = settings.withChainRadius(settings.chainRadius() + 1);
                 break;
             case CLOSE:
                 owner.closeScreen();
@@ -59,9 +69,6 @@ public final class ContainerSettings extends Container {
             default:
                 return false;
         }
-        ItemStack held = owner.getHeldItem();
-        settings = ToolSettings.read(held)
-            .toggle(option);
         settings.write(held);
         tool.acceptChange(held);
         owner.inventory.markDirty();
@@ -74,20 +81,26 @@ public final class ContainerSettings extends Container {
     public void addCraftingToCrafters(ICrafting crafter) {
         super.addCraftingToCrafters(crafter);
         crafter.sendProgressBarUpdate(this, 0, settings.flags());
+        crafter.sendProgressBarUpdate(this, 1, settings.chainRadius());
     }
 
     @Override
     public void detectAndSendChanges() {
         super.detectAndSendChanges();
         if (owner != null) settings = ToolSettings.read(owner.getHeldItem());
-        if (lastFlags == settings.flags()) return;
-        for (Object crafter : crafters) ((ICrafting) crafter).sendProgressBarUpdate(this, 0, settings.flags());
+        for (Object crafter : crafters) {
+            if (lastFlags != settings.flags()) ((ICrafting) crafter).sendProgressBarUpdate(this, 0, settings.flags());
+            if (lastRadius != settings.chainRadius())
+                ((ICrafting) crafter).sendProgressBarUpdate(this, 1, settings.chainRadius());
+        }
         lastFlags = settings.flags();
+        lastRadius = settings.chainRadius();
     }
 
     @Override
     public void updateProgressBar(int id, int value) {
-        if (id == 0) settings = new ToolSettings(value);
+        if (id == 0) settings = new ToolSettings(value, settings.chainRadius());
+        if (id == 1) settings = settings.withChainRadius(value);
     }
 
     @Override

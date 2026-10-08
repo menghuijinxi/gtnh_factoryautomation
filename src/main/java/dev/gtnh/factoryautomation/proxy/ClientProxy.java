@@ -3,6 +3,8 @@ package dev.gtnh.factoryautomation.proxy;
 import java.util.concurrent.atomic.AtomicReference;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiMainMenu;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
 
@@ -27,6 +29,7 @@ public final class ClientProxy extends CommonProxy {
 
     private TargetPreviewOverlay preview;
     private boolean initializationFailed;
+    private boolean mainMenuRenderStarted;
     private final AtomicReference<PreviewResponse> pendingResponse = new AtomicReference<>();
 
     @Override
@@ -39,6 +42,22 @@ public final class ClientProxy extends CommonProxy {
         FMLCommonHandler.instance()
             .bus()
             .register(this);
+    }
+
+    @SubscribeEvent
+    public void renderTick(TickEvent.RenderTickEvent event) {
+        if (mainMenuRenderStarted || event.phase != TickEvent.Phase.START) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.theWorld != null || mc.currentScreen == null) return;
+        if (!(mc.currentScreen instanceof GuiMainMenu) && !mc.currentScreen.getClass()
+            .getName()
+            .equals("lumien.custommainmenu.gui.GuiCustom")) return;
+        // The loading renderer can leave an explicit shader active in Angelica's state cache.
+        // Restore normal rendering only at the first main-menu frame, after the splash has finished.
+        // Going through Minecraft's helper also updates the rendering mods' cached program state.
+        OpenGlHelper.func_153161_d(0);
+        mainMenuRenderStarted = true;
+        FactoryAutomation.LOG.info("Restored default shader program before first main-menu render");
     }
 
     @SubscribeEvent
@@ -79,6 +98,12 @@ public final class ClientProxy extends CommonProxy {
     @Override
     public Object createSettingsScreen() {
         return new GuiSettings(new ContainerSettings());
+    }
+
+    @Override
+    public Object createCategoryCardScreen() {
+        return new dev.gtnh.factoryautomation.gui.GuiCategoryCard(
+            new dev.gtnh.factoryautomation.gui.ContainerCategoryCard());
     }
 
     @Override

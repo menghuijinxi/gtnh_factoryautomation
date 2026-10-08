@@ -108,7 +108,12 @@ public final class GuiUpgrade extends GuiContainer {
         name(container.icon(0), 20);
         name(container.icon(1), 186);
         fontRendererObj.drawString(
-            StatCollector.translateToLocalFormatted("factoryautomation.gui.count", container.count()),
+            container.connected()
+                ? StatCollector.translateToLocalFormatted(
+                    "factoryautomation.gui.count_chain",
+                    container.count(),
+                    container.chainRadius())
+                : StatCollector.translateToLocalFormatted("factoryautomation.gui.count", container.count()),
             20,
             135,
             0xE6F4FF);

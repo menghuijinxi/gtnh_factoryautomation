@@ -3,7 +3,7 @@
   "modList": [{
     "modid": "${modId}",
     "name": "${modName}",
-    "description": "Factory Automation Command: CropsNH tiered farm components, live server material status, tiered glass alternatives, tool settings, target icons, affected counts and selection outlines, and block/group upgrades and downgrades for GTNH 2.9.0-RC-1 / GregTech 5.09.54.183.",
+    "description": "Factory Automation: AE category export cards with multiple category selection and shared incremental network indexes; GT and NH Utilities wireless energy hatch upgrades, CropsNH tiered farm components, material previews and connected block upgrades/downgrades for GTNH 2.9.0-RC-1 / AE2 rv3-beta-1073-GTNH / GregTech 5.09.54.183.",
     "version": "${modVersion}",
     "mcversion": "${minecraftVersion}",
     "authorList": [],

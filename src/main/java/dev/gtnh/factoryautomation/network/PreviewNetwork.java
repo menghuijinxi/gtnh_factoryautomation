@@ -102,7 +102,8 @@ public final class PreviewNetwork {
             || request.slot != player.inventory.currentItem
             || request.dimension != player.dimension) return;
         ToolSettings settings = ToolSettings.read(held);
-        if (!settings.preview() || request.flags != settings.flags()) return;
+        if (!settings.preview() || request.flags != settings.flags() || request.chainRadius != settings.chainRadius())
+            return;
         double reach = player.theItemInWorldManager.getBlockReachDistance();
         if (player.getDistanceSq(request.position.x + 0.5, request.position.y + 0.5, request.position.z + 0.5)
             > (reach + 1) * (reach + 1)
@@ -117,7 +118,7 @@ public final class PreviewNetwork {
             || hit.blockZ != request.position.z) return;
         try {
             UpgradePreview preview = service
-                .preview(player, request.position, settings.connected(), settings.direction());
+                .preview(player, request.position, settings.connected(), settings.direction(), settings.chainRadius());
             channel.sendTo(new PreviewResponse(request, preview, player.capabilities.isCreativeMode), player);
         } catch (RuntimeException e) {
             FactoryAutomation.LOG.debug("Could not query target HUD materials at {}", request.position, e);

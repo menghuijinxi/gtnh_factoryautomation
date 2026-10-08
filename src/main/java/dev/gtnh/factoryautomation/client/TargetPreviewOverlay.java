@@ -55,6 +55,7 @@ public final class TargetPreviewOverlay {
     private ItemStack targetItem;
     private UpgradeDirection direction;
     private boolean connected;
+    private int chainRadius;
     private List<AxisAlignedBB> outlines = Collections.emptyList();
     private int selectedCount;
     private int scanTicks;
@@ -118,6 +119,7 @@ public final class TargetPreviewOverlay {
         boolean sameTarget = mc.theWorld == cachedWorld && p.equals(position)
             && nextSignature.equals(signature)
             && settingsFlags == settings.flags()
+            && chainRadius == settings.chainRadius()
             && selectedSlot == mc.thePlayer.inventory.currentItem;
         if (!sameTarget) {
             clear();
@@ -126,6 +128,7 @@ public final class TargetPreviewOverlay {
             signature = nextSignature;
             direction = mode;
             connected = settings.connected();
+            chainRadius = settings.chainRadius();
             targetItem = target;
             settingsFlags = settings.flags();
             selectedSlot = mc.thePlayer.inventory.currentItem;
@@ -134,7 +137,8 @@ public final class TargetPreviewOverlay {
                     .getFamily());
         }
         if (queryTicks == 0) {
-            PreviewNetwork.request(query.request(mc.thePlayer.dimension, position, settingsFlags, selectedSlot));
+            PreviewNetwork
+                .request(query.request(mc.thePlayer.dimension, position, settingsFlags, selectedSlot, chainRadius));
             queryTicks = 10;
         }
         if (sameTarget && --scanTicks > 0) return;
@@ -152,7 +156,10 @@ public final class TargetPreviewOverlay {
             position,
             ToolSettings.read(mc.thePlayer.getHeldItem())
                 .flags(),
-            mc.thePlayer.inventory.currentItem)) return;
+            mc.thePlayer.inventory.currentItem,
+            ToolSettings.read(mc.thePlayer.getHeldItem())
+                .chainRadius()))
+            return;
         materials = response;
         responseTicks = 0;
         if (response.target != null && response.target.getItem() instanceof ItemBlock) targetItem = response.target;
@@ -163,7 +170,7 @@ public final class TargetPreviewOverlay {
         selectedCount = 0;
         try {
             List<BlockPos> positions = WorldUpgradeSelection
-                .scan(mc.theWorld, detector, position, sourceKey, connected);
+                .scan(mc.theWorld, detector, position, sourceKey, connected, chainRadius);
             List<AxisAlignedBB> boxes = new ArrayList<>(positions.size());
             for (BlockPos p : positions) {
                 Block block = mc.theWorld.getBlock(p.x, p.y, p.z);
@@ -200,7 +207,9 @@ public final class TargetPreviewOverlay {
             && direction == ToolSettings.read(mc.thePlayer.getHeldItem())
                 .direction()
             && connected == ToolSettings.read(mc.thePlayer.getHeldItem())
-                .connected();
+                .connected()
+            && chainRadius == ToolSettings.read(mc.thePlayer.getHeldItem())
+                .chainRadius();
     }
 
     @SubscribeEvent
@@ -280,11 +289,11 @@ public final class TargetPreviewOverlay {
             glass && materials == null ? "factoryautomation.preview.glass_target" : "factoryautomation.preview.target",
             StatCollector.translateToLocal(direction.translationKey()),
             targetItem.getDisplayName());
-        String count = selectionStatus == UpgradeFailure.READY
-            ? StatCollector.translateToLocalFormatted(
-                "factoryautomation.preview.count",
-                materials != null && materials.failure == UpgradeFailure.READY ? materials.required : selectedCount,
-                StatCollector.translateToLocal("factoryautomation.gui." + (connected ? "connected" : "single")))
+        String count = selectionStatus == UpgradeFailure.READY ? StatCollector.translateToLocalFormatted(
+            "factoryautomation.preview.count",
+            materials != null && materials.failure == UpgradeFailure.READY ? materials.required : selectedCount,
+            connected ? StatCollector.translateToLocalFormatted("factoryautomation.preview.chain_scope", chainRadius)
+                : StatCollector.translateToLocal("factoryautomation.gui.single"))
             : StatCollector.translateToLocal("factoryautomation.preview.unknown_count");
         String hint;
         int hintColor = 0xA6BECE;

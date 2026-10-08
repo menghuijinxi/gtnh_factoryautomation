@@ -16,6 +16,7 @@ public final class PreviewResponse implements IMessage {
     public BlockPos position;
     public int flags;
     public int slot;
+    public int chainRadius;
     public int required;
     public int available;
     public boolean creative;
@@ -30,6 +31,7 @@ public final class PreviewResponse implements IMessage {
         position = request.position;
         flags = request.flags;
         slot = request.slot;
+        chainRadius = request.chainRadius;
         required = preview.positions.size();
         available = preview.available;
         target = ItemStack.copyItemStack(preview.target);
@@ -44,6 +46,7 @@ public final class PreviewResponse implements IMessage {
         position = new BlockPos(buffer.readInt(), buffer.readInt(), buffer.readInt());
         flags = buffer.readUnsignedByte();
         slot = buffer.readUnsignedByte();
+        chainRadius = buffer.readUnsignedByte();
         required = buffer.readUnsignedShort();
         available = buffer.readUnsignedShort();
         creative = buffer.readBoolean();
@@ -60,6 +63,7 @@ public final class PreviewResponse implements IMessage {
         buffer.writeInt(position.z);
         buffer.writeByte(flags);
         buffer.writeByte(slot);
+        buffer.writeByte(chainRadius);
         buffer.writeShort(required);
         buffer.writeShort(available);
         buffer.writeBoolean(creative);

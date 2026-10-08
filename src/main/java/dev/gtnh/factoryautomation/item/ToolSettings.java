@@ -3,6 +3,7 @@ package dev.gtnh.factoryautomation.item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
+import dev.gtnh.factoryautomation.upgrade.ConnectedScan;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 
 /** Per-tool settings. Absence of our tag preserves the defaults for tools from older versions. */
@@ -14,25 +15,45 @@ public final class ToolSettings {
     public static final int CONNECTED = 8;
     public static final int DEFAULT = CONFIRM | PREVIEW | CONNECTED;
     private static final String TAG = "FactoryAutomationSettings";
+    private static final String RADIUS_TAG = "FactoryAutomationChainRadius";
     private final int flags;
+    private final int chainRadius;
 
     public ToolSettings(int flags) {
+        this(flags, ConnectedScan.MIN_CHAIN_RADIUS);
+    }
+
+    public ToolSettings(int flags, int chainRadius) {
         this.flags = flags & (CONFIRM | PREVIEW | DOWNGRADE | CONNECTED);
+        this.chainRadius = Math
+            .max(ConnectedScan.MIN_CHAIN_RADIUS, Math.min(ConnectedScan.MAX_CHAIN_RADIUS, chainRadius));
     }
 
     public static ToolSettings read(ItemStack stack) {
         NBTTagCompound nbt = stack == null ? null : stack.getTagCompound();
-        return new ToolSettings(nbt != null && nbt.hasKey(TAG, 3) ? nbt.getInteger(TAG) : DEFAULT);
+        return new ToolSettings(
+            nbt != null && nbt.hasKey(TAG, 3) ? nbt.getInteger(TAG) : DEFAULT,
+            nbt != null && nbt.hasKey(RADIUS_TAG, 3) ? nbt.getInteger(RADIUS_TAG) : ConnectedScan.MIN_CHAIN_RADIUS);
     }
 
     public void write(ItemStack stack) {
         if (stack.getTagCompound() == null) stack.setTagCompound(new NBTTagCompound());
         stack.getTagCompound()
             .setInteger(TAG, flags);
+        stack.getTagCompound()
+            .setInteger(RADIUS_TAG, chainRadius);
     }
 
     public int flags() {
         return flags;
+    }
+
+    public int chainRadius() {
+        return chainRadius;
+    }
+
+    public ToolSettings withChainRadius(int radius) {
+        return new ToolSettings(flags, radius);
     }
 
     public boolean confirm() {
@@ -53,10 +74,10 @@ public final class ToolSettings {
 
     public ToolSettings toggle(int option) {
         if (option != CONFIRM && option != PREVIEW && option != DOWNGRADE) throw new IllegalArgumentException();
-        return new ToolSettings(flags ^ option);
+        return new ToolSettings(flags ^ option, chainRadius);
     }
 
     public ToolSettings withConnected(boolean connected) {
-        return new ToolSettings(connected ? flags | CONNECTED : flags & ~CONNECTED);
+        return new ToolSettings(connected ? flags | CONNECTED : flags & ~CONNECTED, chainRadius);
     }
 }

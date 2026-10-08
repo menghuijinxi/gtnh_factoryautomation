@@ -81,4 +81,64 @@ public class ToolSettingsTest {
             ToolSettings.read(tool)
                 .flags());
     }
+
+    @Test
+    public void legacyToolWithoutRadiusTagRetainsItsModeAndUsesFaceAdjacency() {
+        ItemStack tool = new ItemStack(new Item());
+        NBTTagCompound nbt = new NBTTagCompound();
+        nbt.setInteger("FactoryAutomationSettings", ToolSettings.DOWNGRADE);
+        tool.setTagCompound(nbt);
+        ToolSettings settings = ToolSettings.read(tool);
+        assertEquals(1, settings.chainRadius());
+        assertFalse(settings.connected());
+        assertEquals(UpgradeDirection.DOWNGRADE, settings.direction());
+    }
+
+    @Test
+    public void radiusPersistsOnItsOwnToolAndSurvivesAllSettingChanges() {
+        ItemStack tool = new ItemStack(new Item());
+        ToolSettings settings = new ToolSettings(ToolSettings.DEFAULT).withChainRadius(3)
+            .toggle(ToolSettings.CONFIRM)
+            .toggle(ToolSettings.PREVIEW)
+            .toggle(ToolSettings.DOWNGRADE)
+            .withConnected(false);
+        settings.write(tool);
+        assertEquals(
+            3,
+            ToolSettings.read(tool)
+                .chainRadius());
+        assertEquals(
+            settings.flags(),
+            ToolSettings.read(tool)
+                .flags());
+        assertEquals(
+            1,
+            ToolSettings.read(new ItemStack(new Item()))
+                .chainRadius());
+    }
+
+    @Test
+    public void corruptNbtAndOutOfRangeAdjustmentsAreClamped() {
+        ItemStack tool = new ItemStack(new Item());
+        NBTTagCompound nbt = new NBTTagCompound();
+        tool.setTagCompound(nbt);
+        nbt.setInteger("FactoryAutomationChainRadius", Integer.MAX_VALUE);
+        assertEquals(
+            8,
+            ToolSettings.read(tool)
+                .chainRadius());
+        nbt.setInteger("FactoryAutomationChainRadius", Integer.MIN_VALUE);
+        assertEquals(
+            1,
+            ToolSettings.read(tool)
+                .chainRadius());
+        assertEquals(
+            1,
+            new ToolSettings(ToolSettings.DEFAULT).withChainRadius(0)
+                .chainRadius());
+        assertEquals(
+            8,
+            new ToolSettings(ToolSettings.DEFAULT).withChainRadius(9)
+                .chainRadius());
+    }
 }

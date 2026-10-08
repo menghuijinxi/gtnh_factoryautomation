@@ -1,6 +1,15 @@
 // Add any additional repositories for your dependencies here.
 
 repositories {
+    // Optional verified mirror of the exact UniMixins compiler artifact for hosts with Java TLS issues.
+    if (file(".gradle/mixin-libraries/.complete").isFile()) {
+        exclusiveContent {
+            forRepository {
+                maven { name = "LocalMixinLibraries"; url = uri(".gradle/mixin-libraries") }
+            }
+            filter { includeVersion("io.github.legacymoddingmc", "unimixins", "0.3.1") }
+        }
+    }
     // Optional local cache of unmodified Mojang-hosted LWJGL 2 artifacts for Java TLS failures.
     // The cache is ignored by Git and populated only on hosts that need this fallback.
     if (file(".gradle/minecraft-libraries/.complete").isFile()) {

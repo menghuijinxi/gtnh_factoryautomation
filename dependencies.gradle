@@ -13,6 +13,8 @@ dependencies {
     compileOnly("it.unimi.dsi:fastutil:8.5.18")
 
     testImplementation("junit:junit:4.13.2")
+    // Construct the menu buttons for click-loop regression tests; no display or native GL calls.
+    testRuntimeOnly("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209") { transitive = false }
     // Exercise projector material APIs without loading the full modpack.
     testImplementation("com.github.GTNewHorizons:StructureLib:1.4.45:dev") { transitive = false }
 }

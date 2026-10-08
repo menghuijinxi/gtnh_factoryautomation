@@ -23,6 +23,7 @@ public class PreviewQueryTest {
         response.position = request.position;
         response.flags = request.flags;
         response.slot = request.slot;
+        response.chainRadius = request.chainRadius;
         response.failure = UpgradeFailure.READY;
         return response;
     }
@@ -73,7 +74,7 @@ public class PreviewQueryTest {
 
     @Test
     public void requestRoundTripPreservesNegativeCoordinatesAndToolSettings() {
-        PreviewRequest request = query.request(-1, target, 15, 8);
+        PreviewRequest request = query.request(-1, target, 15, 8, 8);
         ByteBuf buffer = Unpooled.buffer();
         try {
             request.toBytes(buffer);
@@ -84,6 +85,7 @@ public class PreviewQueryTest {
             assertEquals(target, restored.position);
             assertEquals(15, restored.flags);
             assertEquals(8, restored.slot);
+            assertEquals(8, restored.chainRadius);
             assertEquals(0, buffer.readableBytes());
         } finally {
             buffer.release();
@@ -92,7 +94,7 @@ public class PreviewQueryTest {
 
     @Test
     public void materialResponseRoundTripKeepsCountsAboveByteRangeAndFailure() {
-        PreviewResponse reply = response(query.request(0, target, 11, 2));
+        PreviewResponse reply = response(query.request(0, target, 11, 2, 3));
         reply.required = 512;
         reply.available = 300;
         reply.failure = UpgradeFailure.MATERIAL_ERROR;
@@ -104,10 +106,22 @@ public class PreviewQueryTest {
             assertEquals(512, restored.required);
             assertEquals(300, restored.available);
             assertEquals(UpgradeFailure.MATERIAL_ERROR, restored.failure);
-            assertTrue(query.accepts(restored, 0, target, 11, 2));
+            assertEquals(3, restored.chainRadius);
+            assertTrue(query.accepts(restored, 0, target, 11, 2, 3));
             assertEquals(0, buffer.readableBytes());
         } finally {
             buffer.release();
         }
+    }
+
+    @Test
+    public void changingRadiusRejectsOldAndSubstitutedMaterialResults() {
+        PreviewResponse old = response(query.request(0, target, 11, 2, 1));
+        assertFalse(query.accepts(old, 0, target, 11, 2, 2));
+        PreviewResponse current = response(query.request(0, target, 11, 2, 2));
+        assertFalse(query.accepts(old, 0, target, 11, 2, 2));
+        assertTrue(query.accepts(current, 0, target, 11, 2, 2));
+        current.chainRadius = 1;
+        assertFalse(query.accepts(current, 0, target, 11, 2, 2));
     }
 }

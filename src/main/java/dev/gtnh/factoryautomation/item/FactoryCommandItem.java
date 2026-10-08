@@ -80,5 +80,6 @@ public final class FactoryCommandItem extends Item {
                 StatCollector.translateToLocal(
                     settings.direction()
                         .translationKey())));
+        lines.add(StatCollector.translateToLocalFormatted("factoryautomation.settings.radius", settings.chainRadius()));
     }
 }

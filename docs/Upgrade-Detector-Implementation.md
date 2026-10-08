@@ -2,7 +2,7 @@
 
 实现日期：2026-10-04。目标固定为 GTNH 2.9.0-RC-1 / GregTech 5.09.54.183。
 
-本文记录 `0.1.0-dev` 只读检测版本（提交 `498c7b4`）。当前版本为 `0.4.2-dev`，道具与升级执行见[道具升级实现与测试](Upgrade-Execution-Implementation.md)。下文的主玻璃限制是首版历史规则；新的完整登记玻璃与库存替代行为见[玻璃等级替代与自动选料](Glass-Alternatives-and-Material-Selection.md)。CropsNH 工业农场分级组件已通过各自结构变体和等级接口接入，见[CropsNH 适配说明](CropsNH-Tiered-Components.md)。
+本文记录 `0.1.0-dev` 只读检测版本（提交 `498c7b4`）。当前版本为 `0.4.5-dev`，道具与升级执行见[道具升级实现与测试](Upgrade-Execution-Implementation.md)。下文的主玻璃限制是首版历史规则；新的完整登记玻璃与库存替代行为见[玻璃等级替代与自动选料](Glass-Alternatives-and-Material-Selection.md)。CropsNH 工业农场分级组件已通过各自结构变体和等级接口接入，见[CropsNH 适配说明](CropsNH-Tiered-Components.md)。普通及多安培无线能源仓已开放状态迁移，见[无线能源仓适配](Wireless-Energy-Hatch-Upgrades.md)。
 
 ## 当前入口
 
@@ -29,6 +29,8 @@
 标准机器的内部名称若中途变更前缀、或下一档采用不同实现类，首版会中断该自动系列，报告“没有更高登记等级”，并不声称它是整个 GTNH 的最高等级。这类系列后续增加专门适配；不放宽规则猜测转换。特殊控制器、导线/线缆的电压与电流升级尚未适配。
 
 核心排序、结果和系列识别类不依赖 MC，可以直接单元测试。GT 适配器只读已注册原型并复制目标 ItemStack，不调用注册构造函数，也不修改原型。
+
+当前 0.4.5 对 GT / NH Utilities 1.7.0 多安培无线能源仓增加专用规则：从实际原型读取等级和额定安培，自动衔接同安培的电压链，包括跨实现类的 UMV → UXV → MAX；不依赖 `.tier.NN` 名称格式或固定 ID。仅限已核对的具体实现，多个同级目标和等级空缺仍保留，详见[无线能源仓适配](Wireless-Energy-Hatch-Upgrades.md)。
 
 ## 构建与环境
 

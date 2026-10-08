@@ -26,7 +26,8 @@ public enum UpgradeFailure {
     ROLLBACK_FAILED,
     SUCCESS,
     NO_LOWER,
-    ENERGY_CAPACITY;
+    ENERGY_CAPACITY,
+    SCAN_LIMIT;
 
     public String translationKey() {
         return "factoryautomation.upgrade." + name().toLowerCase(java.util.Locale.ROOT);

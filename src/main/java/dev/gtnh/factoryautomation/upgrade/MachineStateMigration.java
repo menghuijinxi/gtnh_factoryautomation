@@ -1,0 +1,64 @@
+package dev.gtnh.factoryautomation.upgrade;
+
+import net.minecraft.nbt.NBTTagCompound;
+
+/** Copies reviewed persistent settings onto the new model's defaults, never its identity or runtime state. */
+final class MachineStateMigration {
+
+    enum Profile {
+        BASE,
+        BASIC,
+        HATCH,
+        WIRELESS_MULTI
+    }
+
+    private static final String[] BASE_SETTINGS = { "mFacing", "mOwnerName", "mOwnerUuid", "mLockUpgrade", "mColor",
+        "mMuffler", "mWorks", "mInputDisabled", "mOutputDisabled", "mStoredEnergy" };
+    private static final String[] BASIC_SETTINGS = { "mMainFacing", "mFluidTransfer", "mItemTransfer",
+        "mAllowInputFromOutputSide", "mDisableFilter", "mDisableMultiStack" };
+    private static final String[] HATCH_SETTINGS = { "texturePage", "textureIndex" };
+    private static final String[] WIRELESS_SETTINGS = { "amperes" };
+
+    private MachineStateMigration() {}
+
+    static NBTTagCompound migrate(NBTTagCompound original, NBTTagCompound defaults, Profile profile, long capacity)
+        throws UpgradeException {
+        NBTTagCompound migrated = (NBTTagCompound) defaults.copy();
+        copy(original, migrated, BASE_SETTINGS);
+        if (profile == Profile.BASIC) copy(original, migrated, BASIC_SETTINGS);
+        if (profile == Profile.HATCH || profile == Profile.WIRELESS_MULTI) copy(original, migrated, HATCH_SETTINGS);
+        if (profile == Profile.WIRELESS_MULTI) copy(original, migrated, WIRELESS_SETTINGS);
+        migrated.setLong("mStoredEnergy", retainedEnergy(original.getLong("mStoredEnergy"), capacity));
+        return migrated;
+    }
+
+    static long retainedEnergy(long energy, long capacity) throws UpgradeException {
+        if (energy < 0 || capacity <= 0) throw new UpgradeException(UpgradeFailure.SPECIAL_STATE);
+        return Math.min(energy, capacity);
+    }
+
+    static void verify(NBTTagCompound original, NBTTagCompound actual, Profile profile) throws UpgradeException {
+        verify(original, actual, BASE_SETTINGS);
+        if (profile == Profile.BASIC) verify(original, actual, BASIC_SETTINGS);
+        if (profile == Profile.HATCH || profile == Profile.WIRELESS_MULTI) verify(original, actual, HATCH_SETTINGS);
+        if (profile == Profile.WIRELESS_MULTI) verify(original, actual, WIRELESS_SETTINGS);
+    }
+
+    private static void copy(NBTTagCompound source, NBTTagCompound target, String[] keys) {
+        for (String key : keys) {
+            if (source.hasKey(key)) target.setTag(
+                key,
+                source.getTag(key)
+                    .copy());
+        }
+    }
+
+    private static void verify(NBTTagCompound source, NBTTagCompound actual, String[] keys) throws UpgradeException {
+        for (String key : keys) {
+            if (source.hasKey(key) && !source.getTag(key)
+                .equals(actual.getTag(key))) {
+                throw new UpgradeException(UpgradeFailure.PLACEMENT);
+            }
+        }
+    }
+}

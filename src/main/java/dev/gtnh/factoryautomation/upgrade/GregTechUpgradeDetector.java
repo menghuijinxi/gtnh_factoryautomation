@@ -29,6 +29,7 @@ import gregtech.api.util.CasingTier;
 import gregtech.api.util.GlassTier;
 import gregtech.common.blocks.BlockCasings5;
 import gregtech.common.blocks.ItemMachines;
+import tectech.thing.metaTileEntity.hatch.MTEHatchWirelessMulti;
 
 /** Version-specific adapters for GT 5.09.54.183. Reads prototypes; never constructs/registers machines. */
 public final class GregTechUpgradeDetector {
@@ -121,6 +122,23 @@ public final class GregTechUpgradeDetector {
                 machine.getMetaName(),
                 tier,
                 recipeName);
+            if (machine instanceof MTEHatchWirelessMulti && WirelessHatchFamily.supportsMulti(
+                machine.getClass()
+                    .getName(),
+                machine.getClass()
+                    .getSuperclass()
+                    .getName())) {
+                // Both reviewed implementations register prototypes in GT's table, including
+                // NHU's configurable ID offset. Their names use different tier conventions.
+                family = WirelessHatchFamily.identify(
+                    machine.getClass()
+                        .getName(),
+                    machine.getClass()
+                        .getSuperclass()
+                        .getName(),
+                    tier,
+                    ((MTEHatchWirelessMulti) machine).maxAmperes);
+            }
             if (!family.isPresent() || item == null || item.getItem() == null) {
                 unsupported.put(
                     key,

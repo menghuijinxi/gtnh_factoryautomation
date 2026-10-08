@@ -50,4 +50,22 @@ public class MachineFamilyTest {
             MachineFamily.identify("Machine", null, 1, "")
                 .isPresent());
     }
+
+    @Test
+    public void wirelessReceiverAndEachRatedAmperageHaveSeparateVoltageSeries() {
+        Optional<String> single = MachineFamily.identify("MTEWirelessEnergy", "hatch.wireless.receiver.tier.08", 8, "");
+        assertEquals(single, MachineFamily.identify("MTEWirelessEnergy", "hatch.wireless.receiver.tier.09", 9, ""));
+        Optional<String> multi = MachineFamily
+            .identify("MTEHatchWirelessMulti", "hatch.energywirelessmulti16.tier.08", 8, "");
+        assertEquals(
+            multi,
+            MachineFamily.identify("MTEHatchWirelessMulti", "hatch.energywirelessmulti16.tier.09", 9, ""));
+        assertNotEquals(single, multi);
+        assertNotEquals(
+            multi,
+            MachineFamily.identify("MTEHatchWirelessMulti", "hatch.energywirelessmulti64.tier.09", 9, ""));
+        assertNotEquals(
+            multi,
+            MachineFamily.identify("MTEHatchWirelessMulti", "hatch.energywirelesstunnel1.tier.09", 9, ""));
+    }
 }

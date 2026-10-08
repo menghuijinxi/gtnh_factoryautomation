@@ -9,11 +9,20 @@ public final class PreviewQuery {
     private PreviewRequest current;
 
     public PreviewRequest request(int dimension, BlockPos position, int flags, int slot) {
-        current = new PreviewRequest(++serial, dimension, position, flags, slot);
+        return request(dimension, position, flags, slot, 1);
+    }
+
+    public PreviewRequest request(int dimension, BlockPos position, int flags, int slot, int chainRadius) {
+        current = new PreviewRequest(++serial, dimension, position, flags, slot, chainRadius);
         return current;
     }
 
     public boolean accepts(PreviewResponse response, int dimension, BlockPos position, int flags, int slot) {
+        return accepts(response, dimension, position, flags, slot, 1);
+    }
+
+    public boolean accepts(PreviewResponse response, int dimension, BlockPos position, int flags, int slot,
+        int chainRadius) {
         return current != null && response != null
             && response.id == current.id
             && response.dimension == current.dimension
@@ -22,6 +31,8 @@ public final class PreviewQuery {
             && current.position.equals(position)
             && response.flags == current.flags
             && flags == current.flags
+            && response.chainRadius == current.chainRadius
+            && chainRadius == current.chainRadius
             && response.slot == current.slot
             && slot == current.slot;
     }
