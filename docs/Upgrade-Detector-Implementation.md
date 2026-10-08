@@ -2,7 +2,7 @@
 
 实现日期：2026-10-04。目标固定为 GTNH 2.9.0-RC-1 / GregTech 5.09.54.183。
 
-本文记录 `0.1.0-dev` 只读检测版本（提交 `498c7b4`）。当前版本为 `0.4.1-dev`，道具与升级执行见[道具升级实现与测试](Upgrade-Execution-Implementation.md)。下文的主玻璃限制是首版历史规则；新的完整登记玻璃与库存替代行为见[玻璃等级替代与自动选料](Glass-Alternatives-and-Material-Selection.md)。
+本文记录 `0.1.0-dev` 只读检测版本（提交 `498c7b4`）。当前版本为 `0.4.2-dev`，道具与升级执行见[道具升级实现与测试](Upgrade-Execution-Implementation.md)。下文的主玻璃限制是首版历史规则；新的完整登记玻璃与库存替代行为见[玻璃等级替代与自动选料](Glass-Alternatives-and-Material-Selection.md)。CropsNH 工业农场分级组件已通过各自结构变体和等级接口接入，见[CropsNH 适配说明](CropsNH-Tiered-Components.md)。
 
 ## 当前入口
 

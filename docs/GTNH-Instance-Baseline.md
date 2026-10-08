@@ -32,6 +32,8 @@
 
 2026-10-04 补充核对 StructureCompat 的 `mcmod.info`，确认 `0.7.5`；读取本地 `config/structurelib.cfg`，并用 `javap` 与对应 tag 源码交叉检查 AE 取料相关实现。取料顺序与访问条件见[升级材料规则](Upgrade-Detection-and-Test-Workflow.md#62-全息投影仪的实际取料逻辑)。
 
+2026-10-08 补充 CropsNH `2.0.129`：日常实例及 modTest 的 JAR 文件名一致，已读取 modTest 的 `mcmod.info` 并用本地 JAR 和对应 tag 源码核对分级农场组件 API，详见[CropsNH 适配说明](CropsNH-Tiered-Components.md)。
+
 | 项目 | 已安装版本 | `.minecraft/mods` 中的文件 |
 | --- | --- | --- |
 | GT5-Unofficial / GregTech | **5.09.54.183** | `gregtech-5.09.54.183.jar` |
@@ -39,6 +41,7 @@
 | GTNHLib | `0.11.51` | `gtnhlib-0.11.51.jar` |
 | StructureLib | `1.4.45` | `structurelib-1.4.45.jar` |
 | StructureCompat | `0.7.5` | `structurecompat-0.7.5.jar` |
+| CropsNH | `2.0.129` | `cropsnh-2.0.129.jar` |
 | ModularUI | `1.3.4` | `modularui-1.3.4.jar` |
 | ModularUI2 | `2.3.91-1.7.10` | `modularui2-2.3.91-1.7.10.jar` |
 | NotEnoughItems | `2.8.145-GTNH` | `NotEnoughItems-2.8.145-GTNH.jar` |

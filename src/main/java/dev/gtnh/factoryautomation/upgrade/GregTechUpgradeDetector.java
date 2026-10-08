@@ -15,6 +15,7 @@ import net.minecraft.world.World;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import cpw.mods.fml.common.Loader;
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.HeatingCoilLevel;
@@ -92,6 +93,10 @@ public final class GregTechUpgradeDetector {
             }
         }
         entries.addAll(glasses);
+
+        if (Loader.isModLoaded("cropsnh")) {
+            CropsNHUpgradeAdapter.append(entries, targets, GregTechUpgradeDetector::voltageName);
+        }
 
         for (int id = 0; id < GregTechAPI.METATILEENTITIES.length; id++) {
             IMetaTileEntity machine = GregTechAPI.METATILEENTITIES[id];
@@ -244,7 +249,7 @@ public final class GregTechUpgradeDetector {
     }
 
     private static String blockKey(Block block, int meta) {
-        return "block:" + Block.blockRegistry.getNameForObject(block) + "@" + meta;
+        return TieredBlockFamily.key(Block.blockRegistry.getNameForObject(block), meta);
     }
 
     private static String machineKey(int id) {

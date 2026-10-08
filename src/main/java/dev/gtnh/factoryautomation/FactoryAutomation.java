@@ -27,7 +27,7 @@ import dev.gtnh.factoryautomation.upgrade.UpgradeService;
     name = "Factory Automation",
     version = Tags.VERSION,
     acceptedMinecraftVersions = "[1.7.10]",
-    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45]")
+    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];after:cropsnh")
 public final class FactoryAutomation {
 
     public static final String MOD_ID = "factoryautomation";

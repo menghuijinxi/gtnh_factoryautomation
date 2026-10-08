@@ -9,6 +9,7 @@ dependencies {
     compileOnly("com.github.GTNewHorizons:waila:1.19.34:dev") { transitive = false }
     compileOnly("net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-1073-GTNH:dev") { transitive = false }
+    compileOnly("com.github.GTNewHorizons:CropsNH:2.0.129:dev") { transitive = false }
     compileOnly("it.unimi.dsi:fastutil:8.5.18")
 
     testImplementation("junit:junit:4.13.2")
