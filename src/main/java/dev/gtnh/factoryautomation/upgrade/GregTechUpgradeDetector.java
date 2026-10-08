@@ -29,20 +29,23 @@ import gregtech.api.util.CasingTier;
 import gregtech.api.util.GlassTier;
 import gregtech.common.blocks.BlockCasings5;
 import gregtech.common.blocks.ItemMachines;
-import tectech.thing.metaTileEntity.hatch.MTEHatchWirelessMulti;
+import tectech.thing.metaTileEntity.hatch.MTEHatchEnergyMulti;
 
 /** Version-specific adapters for GT 5.09.54.183. Reads prototypes; never constructs/registers machines. */
 public final class GregTechUpgradeDetector {
 
     private final UpgradeIndex index;
+    private final UpgradeIndex amperageIndex;
     private final int glassCount;
     private final Map<Integer, String> primaryGlasses;
     private final Map<String, ItemStack> targets;
     private final Map<String, DetectionResult> unsupportedMachines;
 
-    private GregTechUpgradeDetector(UpgradeIndex index, int glassCount, Map<Integer, String> primaryGlasses,
-        Map<String, ItemStack> targets, Map<String, DetectionResult> unsupportedMachines) {
+    private GregTechUpgradeDetector(UpgradeIndex index, UpgradeIndex amperageIndex, int glassCount,
+        Map<Integer, String> primaryGlasses, Map<String, ItemStack> targets,
+        Map<String, DetectionResult> unsupportedMachines) {
         this.index = index;
+        this.amperageIndex = amperageIndex;
         this.glassCount = glassCount;
         this.primaryGlasses = primaryGlasses;
         this.targets = targets;
@@ -51,6 +54,7 @@ public final class GregTechUpgradeDetector {
 
     public static GregTechUpgradeDetector create() {
         List<UpgradeEntry> entries = new ArrayList<>();
+        List<UpgradeEntry> amperageEntries = new ArrayList<>();
         List<UpgradeEntry> glasses = new ArrayList<>();
         Map<Integer, String> primaryGlasses = new HashMap<>();
         Map<String, ItemStack> targets = new HashMap<>();
@@ -65,6 +69,8 @@ public final class GregTechUpgradeDetector {
                 addBlock(entries, targets, coilBlock, meta, "coil:gregtech", level.getTier(), level.getHeat() + " K");
             }
         }
+
+        StructureChannelUpgradeAdapter.append(entries, targets, GregTechUpgradeDetector::voltageName);
 
         for (Pair<Block, Integer> casing : CasingTier.getCasingList()) {
             Integer tier = CasingTier.getCasingBlockTier(casing.getLeft(), casing.getRight());
@@ -111,6 +117,35 @@ public final class GregTechUpgradeDetector {
                 continue;
             }
             int tier = ((MTETieredMachineBlock) machine).mTier;
+            Optional<EnergyHatchFamily.Kind> energyKind = EnergyHatchFamily.kind(
+                machine.getClass()
+                    .getName(),
+                machine.getClass()
+                    .getSuperclass()
+                    .getName());
+            if (energyKind.isPresent() && tier >= 0 && item != null && item.getItem() != null) {
+                int ratedAmperes = machine instanceof MTEHatchEnergyMulti ? ((MTEHatchEnergyMulti) machine).maxAmperes
+                    : (int) ((gregtech.api.metatileentity.MetaTileEntity) machine).maxAmperesIn();
+                if (ratedAmperes > 0) {
+                    entries.add(
+                        EnergyHatchFamily.entry(
+                            key,
+                            energyKind.get(),
+                            tier,
+                            ratedAmperes,
+                            EnergyUpgradeAxis.VOLTAGE,
+                            voltageName(tier)));
+                    amperageEntries.add(
+                        EnergyHatchFamily.entry(
+                            key,
+                            energyKind.get(),
+                            tier,
+                            ratedAmperes,
+                            EnergyUpgradeAxis.AMPERAGE,
+                            voltageName(tier)));
+                    continue;
+                }
+            }
             String recipeName = "";
             if (machine instanceof MTEBasicMachine) {
                 RecipeMap<?> recipe = ((MTEBasicMachine) machine).getRecipeMap();
@@ -122,23 +157,6 @@ public final class GregTechUpgradeDetector {
                 machine.getMetaName(),
                 tier,
                 recipeName);
-            if (machine instanceof MTEHatchWirelessMulti && WirelessHatchFamily.supportsMulti(
-                machine.getClass()
-                    .getName(),
-                machine.getClass()
-                    .getSuperclass()
-                    .getName())) {
-                // Both reviewed implementations register prototypes in GT's table, including
-                // NHU's configurable ID offset. Their names use different tier conventions.
-                family = WirelessHatchFamily.identify(
-                    machine.getClass()
-                        .getName(),
-                    machine.getClass()
-                        .getSuperclass()
-                        .getName(),
-                    tier,
-                    ((MTEHatchWirelessMulti) machine).maxAmperes);
-            }
             if (!family.isPresent() || item == null || item.getItem() == null) {
                 unsupported.put(
                     key,
@@ -154,6 +172,7 @@ public final class GregTechUpgradeDetector {
         }
         return new GregTechUpgradeDetector(
             new UpgradeIndex(entries, Collections.singleton("glass:grade")),
+            new UpgradeIndex(amperageEntries),
             new UpgradeIndex(glasses).size(),
             primaryGlasses,
             targets,
@@ -173,6 +192,11 @@ public final class GregTechUpgradeDetector {
     }
 
     public DetectionResult detect(World world, int x, int y, int z, UpgradeDirection direction) {
+        return detect(world, x, y, z, direction, EnergyUpgradeAxis.VOLTAGE);
+    }
+
+    public DetectionResult detect(World world, int x, int y, int z, UpgradeDirection direction,
+        EnergyUpgradeAxis axis) {
         // blockExists does not load a missing chunk. Do this before getBlock/getTileEntity.
         if (!world.blockExists(x, y, z)) {
             return DetectionResult.unsupported(DetectionResult.Status.UNLOADED, "unloaded");
@@ -183,7 +207,7 @@ public final class GregTechUpgradeDetector {
             if (gt.getMetaTileEntity() == null) {
                 return DetectionResult.unsupported(DetectionResult.Status.UNSUPPORTED, "missing_machine");
             }
-            return detectMachine(gt.getMetaTileID(), direction);
+            return detectMachine(gt.getMetaTileID(), direction, axis);
         }
         return detectBlock(world.getBlock(x, y, z), world.getBlockMetadata(x, y, z), direction);
     }
@@ -196,12 +220,15 @@ public final class GregTechUpgradeDetector {
         if (stack == null || stack.getItem() == null) {
             return DetectionResult.unsupported(DetectionResult.Status.UNSUPPORTED, "empty_hand");
         }
-        if (stack.getItem() instanceof ItemMachines) return detectMachine(stack.getItemDamage(), direction);
+        if (stack.getItem() instanceof ItemMachines)
+            return detectMachine(stack.getItemDamage(), direction, EnergyUpgradeAxis.VOLTAGE);
         return detectBlock(Block.getBlockFromItem(stack.getItem()), stack.getItemDamage(), direction);
     }
 
-    private DetectionResult detectMachine(int id, UpgradeDirection direction) {
+    private DetectionResult detectMachine(int id, UpgradeDirection direction, EnergyUpgradeAxis axis) {
         String key = machineKey(id);
+        if (axis == EnergyUpgradeAxis.AMPERAGE && amperageIndex.contains(key))
+            return amperageIndex.detect(key, direction);
         if (index.contains(key)) return index.detect(key, direction);
         DetectionResult result = unsupportedMachines.get(key);
         return result == null ? DetectionResult.unsupported(DetectionResult.Status.UNSUPPORTED, "missing_machine")
@@ -252,6 +279,27 @@ public final class GregTechUpgradeDetector {
             options.add(stack);
         }
         return options;
+    }
+
+    public List<DetectionResult> getTargetGrades(DetectionResult result, UpgradeDirection direction) {
+        return getTargetGrades(result, direction, EnergyUpgradeAxis.VOLTAGE);
+    }
+
+    public List<DetectionResult> getTargetGrades(DetectionResult result, UpgradeDirection direction,
+        EnergyUpgradeAxis axis) {
+        if (axis == EnergyUpgradeAxis.AMPERAGE && result.getSource() != null
+            && amperageIndex.contains(
+                result.getSource()
+                    .getKey()))
+            return amperageIndex.targets(
+                result.getSource()
+                    .getKey(),
+                direction);
+        return result.getSource() == null ? Collections.emptyList()
+            : index.targets(
+                result.getSource()
+                    .getKey(),
+                direction);
     }
 
     public int variantCount() {

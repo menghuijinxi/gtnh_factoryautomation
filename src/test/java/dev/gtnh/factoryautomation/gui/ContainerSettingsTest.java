@@ -7,6 +7,7 @@ import org.junit.Test;
 
 import dev.gtnh.factoryautomation.item.ToolSettings;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import dev.gtnh.factoryautomation.upgrade.EnergyUpgradeAxis;
 
 public class ContainerSettingsTest {
 
@@ -56,5 +57,27 @@ public class ContainerSettingsTest {
         assertEquals(5, container.chainRadius());
         assertEquals(23, container.materialCount(31));
         assertEquals(12, container.materialCount(0));
+    }
+
+    @Test
+    public void axisSyncDoesNotOverwriteRadiusMaterialCountsOrOtherSettings() {
+        ContainerSettings settings = new ContainerSettings();
+        settings.updateProgressBar(1, 4);
+        settings.updateProgressBar(0, ToolSettings.DEFAULT | ToolSettings.AMPERAGE);
+        assertEquals(
+            EnergyUpgradeAxis.AMPERAGE,
+            settings.settings()
+                .energyAxis());
+        assertEquals(
+            4,
+            settings.settings()
+                .chainRadius());
+        ContainerUpgrade upgrade = new ContainerUpgrade(new BlockPos(0, 64, 0));
+        upgrade.updateProgressBar(40, 5);
+        upgrade.updateProgressBar(8, 23);
+        upgrade.updateProgressBar(41, 1);
+        assertEquals(EnergyUpgradeAxis.AMPERAGE, upgrade.energyAxis());
+        assertEquals(5, upgrade.chainRadius());
+        assertEquals(23, upgrade.materialCount(0));
     }
 }

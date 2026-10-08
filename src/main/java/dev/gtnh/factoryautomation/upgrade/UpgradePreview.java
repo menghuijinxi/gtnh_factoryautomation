@@ -12,6 +12,7 @@ public final class UpgradePreview {
     public final boolean connected;
     public final int chainRadius;
     public final UpgradeDirection direction;
+    public final EnergyUpgradeAxis energyAxis;
     public final DetectionResult detection;
     public final ItemStack source;
     public final ItemStack target;
@@ -23,10 +24,27 @@ public final class UpgradePreview {
     public UpgradePreview(BlockPos origin, boolean connected, int chainRadius, UpgradeDirection direction,
         DetectionResult detection, ItemStack source, UpgradeMaterials materials, List<BlockPos> positions,
         UpgradeFailure failure) {
+        this(
+            origin,
+            connected,
+            chainRadius,
+            direction,
+            EnergyUpgradeAxis.VOLTAGE,
+            detection,
+            source,
+            materials,
+            positions,
+            failure);
+    }
+
+    public UpgradePreview(BlockPos origin, boolean connected, int chainRadius, UpgradeDirection direction,
+        EnergyUpgradeAxis energyAxis, DetectionResult detection, ItemStack source, UpgradeMaterials materials,
+        List<BlockPos> positions, UpgradeFailure failure) {
         this.origin = origin;
         this.connected = connected;
         this.chainRadius = chainRadius;
         this.direction = direction;
+        this.energyAxis = energyAxis;
         this.detection = detection;
         this.source = source;
         this.materials = materials;
@@ -39,6 +57,7 @@ public final class UpgradePreview {
     public boolean sameSelection(UpgradePreview other) {
         return failure == UpgradeFailure.READY && other.failure == UpgradeFailure.READY
             && direction == other.direction
+            && energyAxis == other.energyAxis
             && connected == other.connected
             && chainRadius == other.chainRadius
             && origin.equals(other.origin)
@@ -47,5 +66,12 @@ public final class UpgradePreview {
             && materials != null
             && other.materials != null
             && materials.sameSelection(other.materials);
+    }
+
+    public boolean energyHatch() {
+        return detection != null && detection.getSource() != null
+            && detection.getSource()
+                .getFamily()
+                .startsWith(EnergyHatchFamily.PREFIX);
     }
 }

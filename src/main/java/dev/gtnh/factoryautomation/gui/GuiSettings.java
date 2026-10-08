@@ -16,6 +16,7 @@ public final class GuiSettings extends GuiContainer {
     private GuiButton confirmation;
     private GuiButton preview;
     private GuiButton mode;
+    private GuiButton energyAxis;
     private GuiButton radiusDecrease;
     private GuiButton radiusIncrease;
 
@@ -23,7 +24,7 @@ public final class GuiSettings extends GuiContainer {
         super(container);
         this.container = container;
         xSize = 320;
-        ySize = 238;
+        ySize = 266;
     }
 
     @Override
@@ -33,15 +34,16 @@ public final class GuiSettings extends GuiContainer {
         confirmation = button(ContainerSettings.CONFIRM, 37);
         preview = button(ContainerSettings.PREVIEW, 65);
         mode = button(ContainerSettings.MODE, 93);
-        radiusDecrease = new GuiButton(ContainerSettings.RADIUS_DECREASE, guiLeft + 20, guiTop + 121, 30, 20, "-");
-        radiusIncrease = new GuiButton(ContainerSettings.RADIUS_INCREASE, guiLeft + 270, guiTop + 121, 30, 20, "+");
+        energyAxis = button(ContainerSettings.ENERGY_AXIS, 121);
+        radiusDecrease = new GuiButton(ContainerSettings.RADIUS_DECREASE, guiLeft + 20, guiTop + 149, 30, 20, "-");
+        radiusIncrease = new GuiButton(ContainerSettings.RADIUS_INCREASE, guiLeft + 270, guiTop + 149, 30, 20, "+");
         buttonList.add(radiusDecrease);
         buttonList.add(radiusIncrease);
         buttonList.add(
             new GuiButton(
                 ContainerSettings.CLOSE,
                 guiLeft + 110,
-                guiTop + 212,
+                guiTop + 240,
                 100,
                 20,
                 StatCollector.translateToLocal("factoryautomation.settings.done")));
@@ -62,6 +64,11 @@ public final class GuiSettings extends GuiContainer {
             "factoryautomation.settings.mode",
             StatCollector.translateToLocal(
                 settings.direction()
+                    .translationKey()));
+        energyAxis.displayString = StatCollector.translateToLocalFormatted(
+            "factoryautomation.settings.energy_axis",
+            StatCollector.translateToLocal(
+                settings.energyAxis()
                     .translationKey()));
         radiusDecrease.enabled = settings.chainRadius() > ConnectedScan.MIN_CHAIN_RADIUS;
         radiusIncrease.enabled = settings.chainRadius() < ConnectedScan.MAX_CHAIN_RADIUS;
@@ -90,16 +97,16 @@ public final class GuiSettings extends GuiContainer {
         fontRendererObj
             .drawString(StatCollector.translateToLocal("factoryautomation.settings.title"), 20, 15, 0xE6F4FF);
         fontRendererObj
-            .drawSplitString(StatCollector.translateToLocal("factoryautomation.settings.help"), 20, 150, 280, 0xA6BECE);
+            .drawSplitString(StatCollector.translateToLocal("factoryautomation.settings.help"), 20, 178, 280, 0xA6BECE);
         String radius = StatCollector.translateToLocalFormatted(
             "factoryautomation.settings.radius",
             container.settings()
                 .chainRadius());
-        fontRendererObj.drawString(radius, (xSize - fontRendererObj.getStringWidth(radius)) / 2, 127, 0xE6F4FF);
+        fontRendererObj.drawString(radius, (xSize - fontRendererObj.getStringWidth(radius)) / 2, 155, 0xE6F4FF);
         fontRendererObj.drawSplitString(
             StatCollector.translateToLocal("factoryautomation.settings.radius_help"),
             20,
-            176,
+            204,
             280,
             0xA6BECE);
         fontRendererObj.drawString(
@@ -109,7 +116,7 @@ public final class GuiSettings extends GuiContainer {
                     "factoryautomation.gui." + (container.settings()
                         .connected() ? "connected" : "single"))),
             20,
-            198,
+            226,
             0x65D8BE);
     }
 }

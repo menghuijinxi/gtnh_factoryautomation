@@ -9,7 +9,9 @@ final class MachineStateMigration {
         BASE,
         BASIC,
         HATCH,
-        WIRELESS_MULTI
+        WIRELESS_MULTI,
+        ENERGY_MULTI,
+        LASER
     }
 
     private static final String[] BASE_SETTINGS = { "mFacing", "mOwnerName", "mOwnerUuid", "mLockUpgrade", "mColor",
@@ -26,8 +28,8 @@ final class MachineStateMigration {
         NBTTagCompound migrated = (NBTTagCompound) defaults.copy();
         copy(original, migrated, BASE_SETTINGS);
         if (profile == Profile.BASIC) copy(original, migrated, BASIC_SETTINGS);
-        if (profile == Profile.HATCH || profile == Profile.WIRELESS_MULTI) copy(original, migrated, HATCH_SETTINGS);
-        if (profile == Profile.WIRELESS_MULTI) copy(original, migrated, WIRELESS_SETTINGS);
+        if (hatchSettings(profile)) copy(original, migrated, HATCH_SETTINGS);
+        if (configuredAmperes(profile)) copy(original, migrated, WIRELESS_SETTINGS);
         migrated.setLong("mStoredEnergy", retainedEnergy(original.getLong("mStoredEnergy"), capacity));
         return migrated;
     }
@@ -40,8 +42,18 @@ final class MachineStateMigration {
     static void verify(NBTTagCompound original, NBTTagCompound actual, Profile profile) throws UpgradeException {
         verify(original, actual, BASE_SETTINGS);
         if (profile == Profile.BASIC) verify(original, actual, BASIC_SETTINGS);
-        if (profile == Profile.HATCH || profile == Profile.WIRELESS_MULTI) verify(original, actual, HATCH_SETTINGS);
-        if (profile == Profile.WIRELESS_MULTI) verify(original, actual, WIRELESS_SETTINGS);
+        if (hatchSettings(profile)) verify(original, actual, HATCH_SETTINGS);
+        if (configuredAmperes(profile)) verify(original, actual, WIRELESS_SETTINGS);
+    }
+
+    private static boolean hatchSettings(Profile profile) {
+        return profile == Profile.HATCH || profile == Profile.WIRELESS_MULTI
+            || profile == Profile.ENERGY_MULTI
+            || profile == Profile.LASER;
+    }
+
+    static boolean configuredAmperes(Profile profile) {
+        return profile == Profile.WIRELESS_MULTI || profile == Profile.LASER;
     }
 
     private static void copy(NBTTagCompound source, NBTTagCompound target, String[] keys) {

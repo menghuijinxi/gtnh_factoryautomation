@@ -15,6 +15,7 @@ import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.item.HeldToolSession;
 import dev.gtnh.factoryautomation.item.ToolSettings;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import dev.gtnh.factoryautomation.upgrade.EnergyUpgradeAxis;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
 import dev.gtnh.factoryautomation.upgrade.UpgradePreview;
@@ -31,6 +32,7 @@ public final class ContainerUpgrade extends Container {
     private final BlockPos origin;
     public static final int MAX_MATERIAL_TYPES = 32;
     private static final int RADIUS_PROPERTY = 8 + MAX_MATERIAL_TYPES;
+    private static final int AXIS_PROPERTY = RADIUS_PROPERTY + 1;
     private final InventoryBasic icons = new InventoryBasic("Upgrade preview", false, 2 + MAX_MATERIAL_TYPES);
     private final EntityPlayerMP owner;
     private final UpgradeService service;
@@ -40,6 +42,8 @@ public final class ContainerUpgrade extends Container {
     private boolean connected = true;
     private int chainRadius = 1;
     private int lastRadius = -1;
+    private EnergyUpgradeAxis energyAxis;
+    private int lastAxis = -2;
     private UpgradeDirection direction = UpgradeDirection.UPGRADE;
     private boolean creative;
     private int count;
@@ -76,6 +80,7 @@ public final class ContainerUpgrade extends Container {
             .direction();
         preview = service.preview(owner, origin, connected, direction);
         chainRadius = preview.chainRadius;
+        energyAxis = preview.energyHatch() ? preview.energyAxis : null;
         icons.setInventorySlotContents(0, preview.source);
         icons.setInventorySlotContents(1, preview.target);
         List<ItemStack> summary = preview.materials.summary();
@@ -160,6 +165,7 @@ public final class ContainerUpgrade extends Container {
         for (int i = 0; i < lastProperties.length; i++) crafter.sendProgressBarUpdate(this, i, property(i));
         for (int i = 0; i < MAX_MATERIAL_TYPES; i++) crafter.sendProgressBarUpdate(this, 8 + i, materialCounts[i]);
         crafter.sendProgressBarUpdate(this, RADIUS_PROPERTY, chainRadius);
+        crafter.sendProgressBarUpdate(this, AXIS_PROPERTY, axisProperty());
     }
 
     @Override
@@ -180,6 +186,11 @@ public final class ContainerUpgrade extends Container {
             for (Object crafter : crafters)
                 ((ICrafting) crafter).sendProgressBarUpdate(this, RADIUS_PROPERTY, chainRadius);
             lastRadius = chainRadius;
+        }
+        if (lastAxis != axisProperty()) {
+            for (Object crafter : crafters)
+                ((ICrafting) crafter).sendProgressBarUpdate(this, AXIS_PROPERTY, axisProperty());
+            lastAxis = axisProperty();
         }
     }
 
@@ -206,6 +217,10 @@ public final class ContainerUpgrade extends Container {
 
     @Override
     public void updateProgressBar(int id, int value) {
+        if (id == AXIS_PROPERTY) {
+            energyAxis = value == 0 ? EnergyUpgradeAxis.VOLTAGE : value == 1 ? EnergyUpgradeAxis.AMPERAGE : null;
+            return;
+        }
         if (id == RADIUS_PROPERTY) {
             chainRadius = value;
             return;
@@ -293,6 +308,14 @@ public final class ContainerUpgrade extends Container {
 
     public boolean glass() {
         return glass;
+    }
+
+    private int axisProperty() {
+        return energyAxis == null ? -1 : energyAxis.ordinal();
+    }
+
+    public EnergyUpgradeAxis energyAxis() {
+        return energyAxis;
     }
 
     public int materialCount(int index) {

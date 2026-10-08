@@ -10,6 +10,7 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import org.junit.Test;
 
+import dev.gtnh.factoryautomation.upgrade.EnergyUpgradeAxis;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 
 public class ToolSettingsTest {
@@ -21,6 +22,7 @@ public class ToolSettingsTest {
         assertTrue(settings.preview());
         assertTrue(settings.connected());
         assertEquals(UpgradeDirection.UPGRADE, settings.direction());
+        assertEquals(EnergyUpgradeAxis.VOLTAGE, settings.energyAxis());
     }
 
     @Test
@@ -140,5 +142,29 @@ public class ToolSettingsTest {
             8,
             new ToolSettings(ToolSettings.DEFAULT).withChainRadius(9)
                 .chainRadius());
+    }
+
+    @Test
+    public void energyAxisPersistsAndSurvivesRadiusScopeAndOtherFlags() {
+        ItemStack tool = new ItemStack(new Item());
+        ToolSettings settings = new ToolSettings(ToolSettings.DEFAULT).toggle(ToolSettings.AMPERAGE)
+            .withChainRadius(5)
+            .withConnected(false)
+            .toggle(ToolSettings.DOWNGRADE)
+            .toggle(ToolSettings.PREVIEW);
+        settings.write(tool);
+        ToolSettings loaded = ToolSettings.read(tool);
+        assertEquals(EnergyUpgradeAxis.AMPERAGE, loaded.energyAxis());
+        assertEquals(5, loaded.chainRadius());
+        assertEquals(UpgradeDirection.DOWNGRADE, loaded.direction());
+        assertFalse(loaded.connected());
+        assertEquals(
+            EnergyUpgradeAxis.VOLTAGE,
+            loaded.toggle(ToolSettings.AMPERAGE)
+                .energyAxis());
+        assertEquals(
+            EnergyUpgradeAxis.VOLTAGE,
+            ToolSettings.read(new ItemStack(new Item()))
+                .energyAxis());
     }
 }

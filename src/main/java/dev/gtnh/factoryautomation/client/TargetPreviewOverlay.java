@@ -1,7 +1,6 @@
 package dev.gtnh.factoryautomation.client;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -39,7 +38,7 @@ import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 import dev.gtnh.factoryautomation.upgrade.UpgradeException;
 import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
-import dev.gtnh.factoryautomation.upgrade.UpgradeMaterials;
+import dev.gtnh.factoryautomation.upgrade.UpgradeTargetSelection;
 import dev.gtnh.factoryautomation.upgrade.WorldUpgradeSelection;
 
 /** Advisory target HUD and selection wireframes. No target models or temporary machine instances. */
@@ -62,7 +61,6 @@ public final class TargetPreviewOverlay {
     private UpgradeFailure selectionStatus = UpgradeFailure.READY;
     private boolean iconFailed;
     private boolean outlineFailed;
-    private boolean glass;
     private final PreviewQuery query = new PreviewQuery();
     private PreviewResponse materials;
     private int queryTicks;
@@ -99,15 +97,20 @@ public final class TargetPreviewOverlay {
         }
         ToolSettings settings = ToolSettings.read(mc.thePlayer.getHeldItem());
         UpgradeDirection mode = settings.direction();
-        DetectionResult result = detector.detect(mc.theWorld, hit.blockX, hit.blockY, hit.blockZ, mode);
-        if (!result.hasUsableTargets() || result.skipsTier()) {
+        DetectionResult result = detector
+            .detect(mc.theWorld, hit.blockX, hit.blockY, hit.blockZ, mode, settings.energyAxis());
+        UpgradeTargetSelection initial = UpgradeTargetSelection.preview(
+            detector.getTargetGrades(result, mode, settings.energyAxis()),
+            detector::getTargetOptions,
+            0,
+            true,
+            () -> null);
+        if (initial == null) {
             clear();
             return;
         }
-        List<ItemStack> options = detector.getTargetOptions(result);
-        ItemStack target = mc.thePlayer.capabilities.isCreativeMode ? (options.isEmpty() ? null : options.get(0))
-            : UpgradeMaterials.fromInventory(options, Arrays.asList(mc.thePlayer.inventory.mainInventory), 1)
-                .displayTarget();
+        // This is only an initial example. Server stock selection uses the whole group and remote sources.
+        ItemStack target = initial.materials.displayTarget();
         if (target == null || !(target.getItem() instanceof ItemBlock)) {
             clear();
             return;
@@ -132,10 +135,8 @@ public final class TargetPreviewOverlay {
             targetItem = target;
             settingsFlags = settings.flags();
             selectedSlot = mc.thePlayer.inventory.currentItem;
-            glass = "glass:grade".equals(
-                result.getSource()
-                    .getFamily());
         }
+        if (materials == null) targetItem = target;
         if (queryTicks == 0) {
             PreviewNetwork
                 .request(query.request(mc.thePlayer.dimension, position, settingsFlags, selectedSlot, chainRadius));
@@ -286,7 +287,8 @@ public final class TargetPreviewOverlay {
 
     private void drawLabel(RenderGameOverlayEvent.Post event) {
         String name = StatCollector.translateToLocalFormatted(
-            glass && materials == null ? "factoryautomation.preview.glass_target" : "factoryautomation.preview.target",
+            materials == null && !mc.thePlayer.capabilities.isCreativeMode ? "factoryautomation.preview.target_example"
+                : "factoryautomation.preview.target",
             StatCollector.translateToLocal(direction.translationKey()),
             targetItem.getDisplayName());
         String count = selectionStatus == UpgradeFailure.READY ? StatCollector.translateToLocalFormatted(
@@ -376,7 +378,6 @@ public final class TargetPreviewOverlay {
         selectionStatus = UpgradeFailure.READY;
         iconFailed = false;
         outlineFailed = false;
-        glass = false;
         query.clear();
         materials = null;
         responseTicks = 0;

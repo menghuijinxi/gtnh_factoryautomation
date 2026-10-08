@@ -79,7 +79,24 @@ public final class UpgradeIndex {
                 Collections.emptyList(),
                 direction == UpgradeDirection.UPGRADE ? "no_higher" : "no_lower");
         }
-        List<UpgradeEntry> candidates = next.getValue();
+        return result(source, next.getValue());
+    }
+
+    /** Registered grades in the requested direction, nearest first; never includes peers or another family. */
+    public List<DetectionResult> targets(String key, UpgradeDirection direction) {
+        UpgradeEntry source = entries.get(key);
+        if (source == null) return Collections.emptyList();
+        NavigableMap<Integer, List<UpgradeEntry>> family = families.get(source.getFamily());
+        NavigableMap<Integer, List<UpgradeEntry>> ordered = direction == UpgradeDirection.UPGRADE
+            ? family.tailMap(source.getTier(), false)
+            : family.headMap(source.getTier(), false)
+                .descendingMap();
+        List<DetectionResult> targets = new ArrayList<>();
+        for (List<UpgradeEntry> variants : ordered.values()) targets.add(result(source, variants));
+        return Collections.unmodifiableList(targets);
+    }
+
+    private DetectionResult result(UpgradeEntry source, List<UpgradeEntry> candidates) {
         if (equivalentFamilies.contains(source.getFamily())) {
             return new DetectionResult(DetectionResult.Status.EQUIVALENT, source, candidates, "equivalent_grade");
         }

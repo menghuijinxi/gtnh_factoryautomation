@@ -1,6 +1,6 @@
 # AE 类别输出卡
 
-目标版本：GTNH 2.9.0-RC-1 / AE2 rv3-beta-1073-GTNH。随 Factory Automation `0.5.0-dev` 提供；当前开发版为 `0.5.4-dev`。
+目标版本：GTNH 2.9.0-RC-1 / AE2 rv3-beta-1073-GTNH。随 Factory Automation `0.5.0-dev` 提供；当前开发版为 `0.5.7-dev`。
 
 ## 使用
 
@@ -48,7 +48,7 @@ AE 的升级种类是固定枚举，没有供附属模组注册新过滤类型�
 
 最初安装的 `0.5.0-dev` SHA256 为 `039F8FFC519B78E2DACD875B1557A61E20CEF8395F9291BCC1AD4F07A67C7EAB`。现已替换为 `D:/Game/PrismLauncher/instances/modTest/.minecraft/mods/factoryautomation-0.5.1-dev.jar`，SHA256 为 `E59D572EEA97C3257600B6DA357AFD16118B6BB471A99DD82CBB7BA7604FE598`；修复加载后着色程序遗留导致的白屏，详见[白屏定位与修复](Startup-White-Screen.md)。旧 `0.4.5-dev` 和 `0.5.0-dev` 分别保存在测试实例的 `.minecraft/factoryautomation-mod-backups/ae-category-card-20261008-050/` 与 `white-screen-20261008-051/`；已核对安装包哈希，mods 中仅保留一份 Factory Automation。
 
-上述白屏修复版已备份至 `.minecraft/factoryautomation-mod-backups/category-card-dust-pages-20261008-052/`。随后安装的 `0.5.2-dev`（SHA256 `05816AAD81B93B85DA8952A95C1CD59674714EF2D9E0E4DC9283BAA8BE4C8B45`）已备份至 `.minecraft/factoryautomation-mod-backups/category-card-normal-dust-20261008-053/`。普通粉末版 `0.5.3-dev` 已备份至 `.minecraft/factoryautomation-mod-backups/chain-radius-20261008-054/`。当前安装 `mods/factoryautomation-0.5.4-dev.jar`，继续包含类别输出卡、白屏及循环翻页修复，并增加升级/降级连锁半径；本次只替换测试 mod，由用户进行游戏内验收。
+上述白屏修复版已备份至 `.minecraft/factoryautomation-mod-backups/category-card-dust-pages-20261008-052/`。随后安装的 `0.5.2-dev`（SHA256 `05816AAD81B93B85DA8952A95C1CD59674714EF2D9E0E4DC9283BAA8BE4C8B45`）已备份至 `.minecraft/factoryautomation-mod-backups/category-card-normal-dust-20261008-053/`。普通粉末版 `0.5.3-dev` 已备份至 `.minecraft/factoryautomation-mod-backups/chain-radius-20261008-054/`。`0.5.4-dev` 增加升级/降级连锁半径；`0.5.5-dev` 补齐结构管道与超导电磁线圈等级链；`0.5.6-dev` 支持按现有材料跨级升级；`0.5.7-dev` 增加能源仓电压/安数选择与激光靶仓适配，继续包含类别输出卡、白屏及循环翻页修复。当前安装记录见[能源仓维度与激光靶仓适配](Energy-Hatch-Axes-and-Laser-Targets.md)，游戏内验收由用户进行。
 
 游戏内由用户在 modTest 验收类别输出功能：放入不同材质/耐久/附魔的剑、四种盔甲和无关物品；多选后确认只输出所选类别；网络为空后再放入新装备应继续输出；容器装满后腾出空间应恢复；拆装卡片和重进存档应保留选择；加装速度/红石卡应按 AE 配置工作。白屏修复另进行实际主菜单启动验证，未修改测试存档。
 

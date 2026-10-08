@@ -40,13 +40,21 @@ public final class UpgradeService {
     public UpgradePreview preview(EntityPlayerMP player, BlockPos origin, boolean connected, UpgradeDirection direction,
         int chainRadius) {
         World world = player.worldObj;
-        DetectionResult detection = detector.detect(world, origin.x, origin.y, origin.z, direction);
+        EnergyUpgradeAxis energyAxis = ToolSettings.read(player.getHeldItem())
+            .energyAxis();
+        DetectionResult detection = detector.detect(world, origin.x, origin.y, origin.z, direction, energyAxis);
         ItemStack source = detection.getSource() == null ? null : detector.getTargetItem(detection.getSource());
-        List<ItemStack> options = detector.getTargetOptions(detection);
-        UpgradeMaterials materials = UpgradeMaterials.fromStock(options, Collections.emptyMap(), 0);
+        List<DetectionResult> grades = detector.getTargetGrades(detection, direction, energyAxis);
+        // Establish a display target before scanning; stock selection needs the complete group size.
+        UpgradeTargetSelection selection = UpgradeTargetSelection
+            .preview(grades, detector::getTargetOptions, 0, true, () -> null);
+        if (selection != null) detection = selection.detection;
+        UpgradeMaterials materials = selection == null
+            ? UpgradeMaterials.fromStock(detector.getTargetOptions(detection), Collections.emptyMap(), 0)
+            : selection.materials;
         List<BlockPos> positions = Collections.emptyList();
         UpgradeFailure failure = detectionFailure(detection);
-        if (failure == UpgradeFailure.READY && (source == null || options.isEmpty()))
+        if (failure == UpgradeFailure.READY && (source == null || selection == null))
             failure = UpgradeFailure.UNSUPPORTED;
         if (failure == UpgradeFailure.READY) {
             try {
@@ -58,12 +66,14 @@ public final class UpgradeService {
                         .getKey(),
                     connected,
                     chainRadius);
-                for (BlockPos p : positions) WorldUpgradeOperations.inspect(player, p, options.get(0));
-                materials = UpgradeMaterials.preview(
-                    options,
+                selection = UpgradeTargetSelection.preview(
+                    grades,
+                    detector::getTargetOptions,
                     positions.size(),
                     player.capabilities.isCreativeMode,
                     () -> IItemSource.fromPlayer(player));
+                detection = selection.detection;
+                materials = selection.materials;
                 for (int i = 0; i < positions.size(); i++) {
                     WorldUpgradeOperations.inspect(player, positions.get(i), materials.replacement(i));
                 }
@@ -79,6 +89,7 @@ public final class UpgradeService {
             connected,
             chainRadius,
             direction,
+            energyAxis,
             detection,
             source,
             materials,
@@ -104,11 +115,11 @@ public final class UpgradeService {
         }
     }
 
-    private static UpgradeFailure detectionFailure(DetectionResult detection) {
+    static UpgradeFailure detectionFailure(DetectionResult detection) {
         switch (detection.getStatus()) {
             case UNIQUE:
             case EQUIVALENT:
-                return detection.skipsTier() ? UpgradeFailure.TIER_GAP : UpgradeFailure.READY;
+                return UpgradeFailure.READY;
             case AMBIGUOUS:
                 return UpgradeFailure.AMBIGUOUS;
             case NO_HIGHER_REGISTERED:

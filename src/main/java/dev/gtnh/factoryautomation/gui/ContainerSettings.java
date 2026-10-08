@@ -19,6 +19,7 @@ public final class ContainerSettings extends Container {
     public static final int CLOSE = 3;
     public static final int RADIUS_DECREASE = 4;
     public static final int RADIUS_INCREASE = 5;
+    public static final int ENERGY_AXIS = 6;
     private final EntityPlayerMP owner;
     private final HeldToolSession tool;
     private ToolSettings settings;
@@ -56,6 +57,9 @@ public final class ContainerSettings extends Container {
                 break;
             case MODE:
                 settings = settings.toggle(ToolSettings.DOWNGRADE);
+                break;
+            case ENERGY_AXIS:
+                settings = settings.toggle(ToolSettings.AMPERAGE);
                 break;
             case RADIUS_DECREASE:
                 settings = settings.withChainRadius(settings.chainRadius() - 1);

@@ -95,10 +95,15 @@ public final class GuiUpgrade extends GuiContainer {
     protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
         fontRendererObj.drawString(
             StatCollector.translateToLocalFormatted(
-                "factoryautomation.gui.title_mode",
+                container.energyAxis() == null ? "factoryautomation.gui.title_mode"
+                    : "factoryautomation.gui.title_energy_axis",
                 StatCollector.translateToLocal(
                     container.direction()
-                        .translationKey())),
+                        .translationKey()),
+                container.energyAxis() == null ? ""
+                    : StatCollector.translateToLocal(
+                        container.energyAxis()
+                            .translationKey())),
             20,
             15,
             0xE6F4FF);

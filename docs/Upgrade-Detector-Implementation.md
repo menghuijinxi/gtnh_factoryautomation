@@ -2,7 +2,7 @@
 
 实现日期：2026-10-04。目标固定为 GTNH 2.9.0-RC-1 / GregTech 5.09.54.183。
 
-本文记录 `0.1.0-dev` 只读检测版本（提交 `498c7b4`）。当前版本为 `0.4.5-dev`，道具与升级执行见[道具升级实现与测试](Upgrade-Execution-Implementation.md)。下文的主玻璃限制是首版历史规则；新的完整登记玻璃与库存替代行为见[玻璃等级替代与自动选料](Glass-Alternatives-and-Material-Selection.md)。CropsNH 工业农场分级组件已通过各自结构变体和等级接口接入，见[CropsNH 适配说明](CropsNH-Tiered-Components.md)。普通及多安培无线能源仓已开放状态迁移，见[无线能源仓适配](Wireless-Energy-Hatch-Upgrades.md)。
+本文记录 `0.1.0-dev` 只读检测版本（提交 `498c7b4`）。当前版本为 `0.5.7-dev`，道具与升级执行见[道具升级实现与测试](Upgrade-Execution-Implementation.md)。当前道具支持[按现有材料跨级选料](Stock-Aware-Upgrade-Selection.md)，只读命令仍显示相邻登记等级。下文的主玻璃限制是首版历史规则；新的完整登记玻璃与库存替代行为见[玻璃等级替代与自动选料](Glass-Alternatives-and-Material-Selection.md)。CropsNH 工业农场分级组件已通过各自结构变体和等级接口接入，见[CropsNH 适配说明](CropsNH-Tiered-Components.md)。普通及多安培无线能源仓已开放状态迁移，见[无线能源仓适配](Wireless-Energy-Hatch-Upgrades.md)。结构管道、物品管道和超导电磁线圈读取投影仪登记通道与电压接口，见[结构方块适配](Structural-Pipes-and-Solenoid-Upgrades.md)。有线、无线与激光输入仓支持按电压或额定安数生成关系，具体规则见[能源仓维度与激光靶仓适配](Energy-Hatch-Axes-and-Laser-Targets.md)。
 
 ## 当前入口
 

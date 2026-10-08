@@ -4,6 +4,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import dev.gtnh.factoryautomation.upgrade.ConnectedScan;
+import dev.gtnh.factoryautomation.upgrade.EnergyUpgradeAxis;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 
 /** Per-tool settings. Absence of our tag preserves the defaults for tools from older versions. */
@@ -13,6 +14,7 @@ public final class ToolSettings {
     public static final int PREVIEW = 2;
     public static final int DOWNGRADE = 4;
     public static final int CONNECTED = 8;
+    public static final int AMPERAGE = 16;
     public static final int DEFAULT = CONFIRM | PREVIEW | CONNECTED;
     private static final String TAG = "FactoryAutomationSettings";
     private static final String RADIUS_TAG = "FactoryAutomationChainRadius";
@@ -24,7 +26,7 @@ public final class ToolSettings {
     }
 
     public ToolSettings(int flags, int chainRadius) {
-        this.flags = flags & (CONFIRM | PREVIEW | DOWNGRADE | CONNECTED);
+        this.flags = flags & (CONFIRM | PREVIEW | DOWNGRADE | CONNECTED | AMPERAGE);
         this.chainRadius = Math
             .max(ConnectedScan.MIN_CHAIN_RADIUS, Math.min(ConnectedScan.MAX_CHAIN_RADIUS, chainRadius));
     }
@@ -72,8 +74,13 @@ public final class ToolSettings {
         return (flags & DOWNGRADE) == 0 ? UpgradeDirection.UPGRADE : UpgradeDirection.DOWNGRADE;
     }
 
+    public EnergyUpgradeAxis energyAxis() {
+        return (flags & AMPERAGE) == 0 ? EnergyUpgradeAxis.VOLTAGE : EnergyUpgradeAxis.AMPERAGE;
+    }
+
     public ToolSettings toggle(int option) {
-        if (option != CONFIRM && option != PREVIEW && option != DOWNGRADE) throw new IllegalArgumentException();
+        if (option != CONFIRM && option != PREVIEW && option != DOWNGRADE && option != AMPERAGE)
+            throw new IllegalArgumentException();
         return new ToolSettings(flags ^ option, chainRadius);
     }
 

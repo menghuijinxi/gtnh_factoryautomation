@@ -2,6 +2,7 @@ package dev.gtnh.factoryautomation.upgrade;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -22,6 +23,8 @@ import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
 import gregtech.api.metatileentity.implementations.MTETransformer;
 import gregtech.api.metatileentity.implementations.MTEWirelessEnergy;
 import gregtech.common.misc.WirelessNetworkManager;
+import tectech.thing.metaTileEntity.hatch.MTEHatchEnergyMulti;
+import tectech.thing.metaTileEntity.hatch.MTEHatchEnergyTunnel;
 import tectech.thing.metaTileEntity.hatch.MTEHatchWirelessMulti;
 
 /** Explicit state adapters, not a list of machine IDs. Unknown subclasses must not inherit an unsafe migration. */
@@ -36,6 +39,8 @@ public final class MachineStateAdapter {
         PROFILES.put(MTETransformer.class, MachineStateMigration.Profile.BASE);
         PROFILES.put(MTEWirelessEnergy.class, MachineStateMigration.Profile.HATCH);
         PROFILES.put(MTEHatchWirelessMulti.class, MachineStateMigration.Profile.WIRELESS_MULTI);
+        PROFILES.put(MTEHatchEnergyMulti.class, MachineStateMigration.Profile.ENERGY_MULTI);
+        PROFILES.put(MTEHatchEnergyTunnel.class, MachineStateMigration.Profile.LASER);
     }
 
     private MachineStateAdapter() {}
@@ -62,12 +67,14 @@ public final class MachineStateAdapter {
         IMetaTileEntity next = id > 0 && id < GregTechAPI.METATILEENTITIES.length ? GregTechAPI.METATILEENTITIES[id]
             : null;
         MachineStateMigration.Profile profile = old == null ? null : profile(old.getClass());
-        // The reviewed NHU receiver inherits GT's saved state; its matching amperage may cross
-        // to/from the native UXV model. Every other profile still requires the exact same class.
+        boolean energyPair = old != null && next != null
+            && energyKind(old).isPresent()
+            && energyKind(old).equals(energyKind(next));
+        // Reviewed input hatches can cross the 2A/multi implementation boundary within one connection type.
         if (old == null || next == null
             || profile == null
-            || profile != profile(next.getClass())
-            || old.getClass() != next.getClass() && profile != MachineStateMigration.Profile.WIRELESS_MULTI) {
+            || profile(next.getClass()) == null
+            || !energyPair && (profile != profile(next.getClass()) || old.getClass() != next.getClass())) {
             throw new UpgradeException(UpgradeFailure.MACHINE_ADAPTER);
         }
         NBTTagCompound state = save(base);
@@ -95,18 +102,11 @@ public final class MachineStateAdapter {
             }
         }
         long energy = state.getLong("mStoredEnergy");
-        int targetAmperes = 0;
-        if (profile == MachineStateMigration.Profile.WIRELESS_MULTI) {
-            MTEHatchWirelessMulti oldHatch = (MTEHatchWirelessMulti) old;
-            MTEHatchWirelessMulti nextHatch = (MTEHatchWirelessMulti) next;
-            int amperes = oldHatch.getAmperes();
-            WirelessHatchState.validateAmperage(amperes, oldHatch.maxAmperes, nextHatch.maxAmperes);
-            int savedAmperes = state.hasKey("amperes") ? state.getInteger("amperes") : oldHatch.maxAmperes;
-            if (savedAmperes != amperes) throw new UpgradeException(UpgradeFailure.SPECIAL_STATE);
-            if (nextHatch.actualTicksBetweenEnergyAddition <= 0) {
+        int targetAmperes = energyPair ? plannedAmperes(old, next, state) : 0;
+        if (energyPair && old instanceof MTEHatchEnergyMulti) {
+            int savedAmperes = state.hasKey("amperes") ? state.getInteger("amperes") : ratedAmperes(old);
+            if (savedAmperes != ((MTEHatchEnergyMulti) old).getAmperes())
                 throw new UpgradeException(UpgradeFailure.SPECIAL_STATE);
-            }
-            targetAmperes = amperes;
         }
         // Replacing a machine may discard excess local EU; this is not a prerequisite to discharge it.
         MachineStateMigration.retainedEnergy(energy, targetCapacity(next, targetAmperes));
@@ -139,12 +139,19 @@ public final class MachineStateAdapter {
         // Begin with the NEW machine's defaults, then copy only reviewed, compatible settings.
         MachineStateMigration.Profile profile = profile(prototype.getClass());
         if (profile == null) throw new UpgradeException(UpgradeFailure.MACHINE_ADAPTER);
-        int targetAmperes = profile == MachineStateMigration.Profile.WIRELESS_MULTI
-            ? original.hasKey("amperes") ? original.getInteger("amperes")
-                : ((MTEHatchWirelessMulti) prototype).maxAmperes
-            : 0;
+        int oldId = original.getInteger("mID");
+        IMetaTileEntity oldPrototype = oldId > 0 && oldId < GregTechAPI.METATILEENTITIES.length
+            ? GregTechAPI.METATILEENTITIES[oldId]
+            : null;
+        boolean energy = energyKind(prototype).isPresent();
+        int targetAmperes = energy ? plannedAmperes(oldPrototype, prototype, original) : 0;
         NBTTagCompound migrated = MachineStateMigration
             .migrate(original, save(base), profile, targetCapacity(prototype, targetAmperes));
+        if (energy) EnergyHatchState.writeAmperes(
+            migrated,
+            targetAmperes,
+            ratedAmperes(prototype),
+            MachineStateMigration.configuredAmperes(profile));
         base.readFromNBT(migrated);
         if (base.getMetaTileID() != id || base.getMetaTileEntity() == null
             || base.getMetaTileEntity()
@@ -156,10 +163,9 @@ public final class MachineStateAdapter {
         NBTTagCompound actual = save(base);
         // Compare with the planned capped EU, while every other setting still matches the source.
         MachineStateMigration.verify(migrated, actual, profile);
-        if (profile == MachineStateMigration.Profile.WIRELESS_MULTI) {
-            MTEHatchWirelessMulti hatch = (MTEHatchWirelessMulti) base.getMetaTileEntity();
-            int amperes = original.hasKey("amperes") ? original.getInteger("amperes") : hatch.maxAmperes;
-            if (hatch.getAmperes() != amperes || hatch.maxAmperes != ((MTEHatchWirelessMulti) prototype).maxAmperes) {
+        if (energy && base.getMetaTileEntity() instanceof MTEHatchEnergyMulti) {
+            MTEHatchEnergyMulti hatch = (MTEHatchEnergyMulti) base.getMetaTileEntity();
+            if (hatch.getAmperes() != targetAmperes || hatch.maxAmperes != ratedAmperes(prototype)) {
                 throw new UpgradeException(UpgradeFailure.PLACEMENT);
             }
         }
@@ -176,6 +182,15 @@ public final class MachineStateAdapter {
     }
 
     private static long targetCapacity(IMetaTileEntity target, int amperes) throws UpgradeException {
+        if (target instanceof MTEHatchEnergyMulti) {
+            MTEHatchEnergyMulti hatch = (MTEHatchEnergyMulti) target;
+            if (hatch.mTier < 0 || hatch.mTier >= GTValues.V.length || amperes <= 0)
+                throw new UpgradeException(UpgradeFailure.SPECIAL_STATE);
+            if (profile(target.getClass()) == MachineStateMigration.Profile.LASER)
+                return EnergyHatchState.laserCapacity(GTValues.V[hatch.mTier], amperes);
+            if (profile(target.getClass()) == MachineStateMigration.Profile.ENERGY_MULTI)
+                return EnergyHatchState.wiredCapacity(GTValues.V[hatch.mTier], amperes);
+        }
         if (profile(target.getClass()) == MachineStateMigration.Profile.WIRELESS_MULTI) {
             MTEHatchWirelessMulti hatch = (MTEHatchWirelessMulti) target;
             if (hatch.mTier < 0 || hatch.mTier >= GTValues.V.length) {
@@ -185,5 +200,34 @@ public final class MachineStateAdapter {
                 .capacity(WirelessNetworkManager.totalStorage(GTValues.V[hatch.mTier]), hatch.overflowDivisor, amperes);
         }
         return ((MetaTileEntity) target).maxEUStore();
+    }
+
+    private static Optional<EnergyHatchFamily.Kind> energyKind(IMetaTileEntity target) {
+        return target == null ? Optional.empty()
+            : EnergyHatchFamily.kind(
+                target.getClass()
+                    .getName(),
+                target.getClass()
+                    .getSuperclass()
+                    .getName());
+    }
+
+    private static int ratedAmperes(IMetaTileEntity target) {
+        return target instanceof MTEHatchEnergyMulti ? ((MTEHatchEnergyMulti) target).maxAmperes
+            : (int) ((MetaTileEntity) target).maxAmperesIn();
+    }
+
+    private static int plannedAmperes(IMetaTileEntity old, IMetaTileEntity target, NBTTagCompound original)
+        throws UpgradeException {
+        if (!energyKind(old).isPresent() || !energyKind(old).equals(energyKind(target)))
+            throw new UpgradeException(UpgradeFailure.MACHINE_ADAPTER);
+        int oldMaximum = ratedAmperes(old);
+        int configured = original.hasKey("amperes") ? original.getInteger("amperes") : oldMaximum;
+        int planned = EnergyHatchState.targetAmperes(configured, oldMaximum, ratedAmperes(target));
+        if (!MachineStateMigration.configuredAmperes(profile(target.getClass()))) planned = ratedAmperes(target);
+        if (target instanceof MTEHatchWirelessMulti
+            && ((MTEHatchWirelessMulti) target).actualTicksBetweenEnergyAddition <= 0)
+            throw new UpgradeException(UpgradeFailure.SPECIAL_STATE);
+        return planned;
     }
 }

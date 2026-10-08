@@ -124,4 +124,23 @@ public class PreviewQueryTest {
         current.chainRadius = 1;
         assertFalse(query.accepts(current, 0, target, 11, 2, 2));
     }
+
+    @Test
+    public void axisFlagSurvivesPacketsAndRejectsResultsFromPreviousAxis() {
+        PreviewResponse old = response(query.request(0, target, 11, 2));
+        PreviewRequest request = query.request(0, target, 11 | 16, 2);
+        PreviewResponse current = response(request);
+        assertFalse(query.accepts(old, 0, target, 11 | 16, 2));
+        assertTrue(query.accepts(current, 0, target, 11 | 16, 2));
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            request.toBytes(buffer);
+            PreviewRequest decoded = new PreviewRequest();
+            decoded.fromBytes(buffer);
+            assertEquals(11 | 16, decoded.flags);
+            assertEquals(0, buffer.readableBytes());
+        } finally {
+            buffer.release();
+        }
+    }
 }
