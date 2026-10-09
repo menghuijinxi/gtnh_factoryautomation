@@ -37,17 +37,20 @@ public final class GregTechUpgradeDetector {
     private final UpgradeIndex index;
     private final UpgradeIndex amperageIndex;
     private final EnergyConnectionIndex connectionIndex;
+    private final EnergyVoltageIndex voltageIndex;
     private final int glassCount;
     private final Map<Integer, String> primaryGlasses;
     private final Map<String, ItemStack> targets;
     private final Map<String, DetectionResult> unsupportedMachines;
 
     private GregTechUpgradeDetector(UpgradeIndex index, UpgradeIndex amperageIndex,
-        EnergyConnectionIndex connectionIndex, int glassCount, Map<Integer, String> primaryGlasses,
-        Map<String, ItemStack> targets, Map<String, DetectionResult> unsupportedMachines) {
+        EnergyConnectionIndex connectionIndex, EnergyVoltageIndex voltageIndex, int glassCount,
+        Map<Integer, String> primaryGlasses, Map<String, ItemStack> targets,
+        Map<String, DetectionResult> unsupportedMachines) {
         this.index = index;
         this.amperageIndex = amperageIndex;
         this.connectionIndex = connectionIndex;
+        this.voltageIndex = voltageIndex;
         this.glassCount = glassCount;
         this.primaryGlasses = primaryGlasses;
         this.targets = targets;
@@ -179,6 +182,7 @@ public final class GregTechUpgradeDetector {
             new UpgradeIndex(entries, Collections.singleton("glass:grade")),
             new UpgradeIndex(amperageEntries),
             new EnergyConnectionIndex(energyRatings),
+            new EnergyVoltageIndex(energyRatings),
             new UpgradeIndex(glasses).size(),
             primaryGlasses,
             targets,
@@ -236,6 +240,7 @@ public final class GregTechUpgradeDetector {
         if (axis == EnergyUpgradeAxis.CONNECTION && connectionIndex.contains(key)) return connectionIndex.detect(key);
         if (axis == EnergyUpgradeAxis.AMPERAGE && amperageIndex.contains(key))
             return amperageIndex.detect(key, direction);
+        if (axis == EnergyUpgradeAxis.VOLTAGE && voltageIndex.contains(key)) return voltageIndex.detect(key, direction);
         if (index.contains(key)) return index.detect(key, direction);
         DetectionResult result = unsupportedMachines.get(key);
         return result == null ? DetectionResult.unsupported(DetectionResult.Status.UNSUPPORTED, "missing_machine")
@@ -294,6 +299,14 @@ public final class GregTechUpgradeDetector {
 
     public List<DetectionResult> getTargetGrades(DetectionResult result, UpgradeDirection direction,
         EnergyUpgradeAxis axis) {
+        if (axis == EnergyUpgradeAxis.VOLTAGE && result.getSource() != null
+            && voltageIndex.contains(
+                result.getSource()
+                    .getKey()))
+            return voltageIndex.targets(
+                result.getSource()
+                    .getKey(),
+                direction);
         if (axis == EnergyUpgradeAxis.CONNECTION && result.getSource() != null
             && connectionIndex.contains(
                 result.getSource()

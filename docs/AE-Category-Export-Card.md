@@ -1,6 +1,6 @@
 # AE 类别输出卡
 
-目标版本：GTNH 2.9.0-RC-1 / AE2 rv3-beta-1073-GTNH。随 Factory Automation `0.5.0-dev` 提供；当前开发版为 `0.5.8-dev`。
+目标版本：GTNH 2.9.0-RC-1 / AE2 rv3-beta-1073-GTNH。随 Factory Automation `0.5.0-dev` 提供；当前开发版为 `0.5.9-dev`。
 
 ## 使用
 
