@@ -6,6 +6,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 
 import appeng.api.implementations.items.IMemoryCard;
 import appeng.api.implementations.items.MemoryCardMessages;
@@ -13,7 +14,7 @@ import dev.gtnh.factoryautomation.gui.ContainerWireless;
 
 public final class WirelessMemoryCards {
 
-    private static final String SETTINGS = "factoryautomation.wireless.memory";
+    private static final String SETTINGS = WirelessCardData.SETTINGS;
 
     private WirelessMemoryCards() {}
 
@@ -37,12 +38,7 @@ public final class WirelessMemoryCards {
                 card.notifyUser(player, MemoryCardMessages.INVALID_MACHINE);
                 return;
             }
-            NBTTagCompound saved = new NBTTagCompound();
-            saved.setString("network", id.toString());
-            saved.setString(
-                "world",
-                data.worldId()
-                    .toString());
+            NBTTagCompound saved = WirelessCardData.save(data.worldId(), entry);
             card.setMemoryCardContents(stack, SETTINGS, saved);
             player.inventory.markDirty();
             player.inventoryContainer.detectAndSendChanges();
@@ -62,7 +58,38 @@ public final class WirelessMemoryCards {
         }
         boolean success = true;
         if (binding != null) binding.bind(id, player);
-        else success = ((TileNetworkAccessPoint) tile).restore(id, player);
+        else {
+            TileNetworkAccessPoint point = (TileNetworkAccessPoint) tile;
+            String error = point.mayJoin(id, player);
+            if (!error.isEmpty()) {
+                player.addChatMessage(new ChatComponentTranslation("factoryautomation.wireless.error." + error));
+                return;
+            }
+            success = point.restore(id, player);
+        }
         card.notifyUser(player, success ? MemoryCardMessages.SETTINGS_LOADED : MemoryCardMessages.INVALID_MACHINE);
+    }
+
+    /** Native item tooltips read only synchronized NBT; refresh descriptions on the server at most once a second. */
+    public static void refreshInventory(EntityPlayer player) {
+        WirelessNetworkData data = null;
+        boolean changed = false;
+        for (ItemStack stack : player.inventory.mainInventory) {
+            if (!isCard(stack)) continue;
+            IMemoryCard card = (IMemoryCard) stack.getItem();
+            if (!SETTINGS.equals(card.getSettingsName(stack))) continue;
+            if (data == null) data = WirelessNetworkData.get();
+            NBTTagCompound saved = card.getData(stack);
+            NetworkDirectory.Entry entry = data.directory()
+                .get(NetworkDirectory.parseId(saved.getString("network")));
+            if (entry == null || !WirelessRuntime.visible(entry, player)
+                || !WirelessCardData.refresh(saved, data.worldId(), entry)) continue;
+            card.setMemoryCardContents(stack, SETTINGS, saved);
+            changed = true;
+        }
+        if (changed) {
+            player.inventory.markDirty();
+            player.inventoryContainer.detectAndSendChanges();
+        }
     }
 }

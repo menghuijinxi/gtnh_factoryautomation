@@ -12,6 +12,8 @@ public final class WirelessRequest implements IMessage {
     public static final int UNBIND = 2;
     public static final int RENAME = 3;
     public static final int RETURN_HATCH = 4;
+    public static final int DELETE = 5;
+    public static final int JOIN = 6;
     public int window;
     public int action;
     public int page;

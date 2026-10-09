@@ -69,7 +69,19 @@ public class WirelessPacketsTest {
         original.status = "offline";
         original.total = 200;
         original.page = 15;
-        original.rows.add(new WirelessSnapshot.Row(65536, "main", original.network, "offline"));
+        original.accessPoints = 2;
+        original.loadedPoints = 1;
+        original.rows.add(new WirelessSnapshot.Row(65536, "main", original.network, "offline", 2, 1, false, true));
+        original.rows.add(
+            new WirelessSnapshot.Row(
+                70000,
+                "待删除",
+                java.util.UUID.randomUUID()
+                    .toString(),
+                "offline",
+                0,
+                0,
+                true));
         ByteBuf buffer = Unpooled.buffer();
         try {
             original.toBytes(buffer);
@@ -80,10 +92,41 @@ public class WirelessPacketsTest {
             assertEquals("offline", loaded.status);
             assertEquals(15, loaded.page);
             assertEquals(200, loaded.total);
-            assertEquals(1, loaded.rows.size());
+            assertEquals(2, loaded.rows.size());
             assertEquals("main", loaded.rows.get(0).name);
+            assertEquals(2, loaded.accessPoints);
+            assertEquals(1, loaded.loadedPoints);
+            assertEquals(2, loaded.rows.get(0).accessPoints);
+            assertEquals(1, loaded.rows.get(0).loadedPoints);
+            assertFalse(loaded.rows.get(0).canDelete);
+            assertTrue(loaded.rows.get(0).canJoin);
+            assertTrue(loaded.rows.get(1).canDelete);
+            assertFalse(loaded.rows.get(1).canJoin);
+            assertEquals("待删除", loaded.rows.get(1).name);
         } finally {
             buffer.release();
+        }
+    }
+
+    @Test
+    public void deletionAndSharedNumberJoinCarryUuidAndCannotBeOverwrittenByPeriodicRefresh() {
+        String id = java.util.UUID.randomUUID()
+            .toString();
+        for (int action : new int[] { WirelessRequest.DELETE, WirelessRequest.JOIN }) {
+            WirelessRequest mutation = new WirelessRequest(11, action, 0, "中文搜索", id, 0, "");
+            ByteBuf buffer = Unpooled.buffer();
+            try {
+                mutation.toBytes(buffer);
+                WirelessRequest loaded = new WirelessRequest();
+                loaded.fromBytes(buffer);
+                assertEquals(id, loaded.network);
+                assertEquals(action, loaded.action);
+                assertEquals(11, loaded.window);
+                assertEquals("中文搜索", loaded.search);
+                assertSame(mutation, WirelessRequest.coalesce(mutation, new WirelessRequest()));
+            } finally {
+                buffer.release();
+            }
         }
     }
 }

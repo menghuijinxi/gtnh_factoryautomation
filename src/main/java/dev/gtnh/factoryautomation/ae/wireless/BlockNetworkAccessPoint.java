@@ -2,6 +2,7 @@ package dev.gtnh.factoryautomation.ae.wireless;
 
 import java.util.ArrayList;
 
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
 import net.minecraft.creativetab.CreativeTabs;
@@ -27,6 +28,12 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
     @Override
     public TileEntity createNewTileEntity(World world, int metadata) {
         return new TileNetworkAccessPoint();
+    }
+
+    @Override
+    public void breakBlock(World world, int x, int y, int z, Block oldBlock, int metadata) {
+        if (!world.isRemote && world.getTileEntity(x, y, z) instanceof TileNetworkAccessPoint access) access.broken();
+        super.breakBlock(world, x, y, z, oldBlock, metadata);
     }
 
     @Override

@@ -68,11 +68,25 @@ public final class ContainerWireless extends Container {
             else binding.bind(id, owner);
         } else if (request.action == WirelessRequest.UNBIND && binding != null) {
             binding.bind(null, owner);
+        } else if (request.action == WirelessRequest.JOIN && tile instanceof TileNetworkAccessPoint access) {
+            UUID id = NetworkDirectory.parseId(request.network);
+            error = access.mayJoin(id, owner);
+            if (error.isEmpty() && !id.equals(access.network()) && !access.restore(id, owner)) error = "denied";
         } else if (request.action == WirelessRequest.RENAME && tile instanceof TileNetworkAccessPoint access) {
             if (data.directory()
                 .rename(access.network(), owner.getUniqueID(), request.number, request.name)) {
                 data.markDirty();
             } else error = "number_conflict";
+        } else if (request.action == WirelessRequest.DELETE) {
+            UUID id = NetworkDirectory.parseId(request.network);
+            NetworkDirectory.Entry entry = data.directory()
+                .get(id);
+            if (entry == null || !entry.owner.equals(owner.getUniqueID())) error = "denied";
+            else if (WirelessRuntime.pointCount(id) != 0 || !WirelessRuntime.accesses(id)
+                .isEmpty()) error = "network_in_use";
+            else if (data.directory()
+                .delete(id, owner.getUniqueID())) data.markDirty();
+            else error = "denied";
         } else if (request.action != WirelessRequest.LIST) error = "denied";
         return snapshot(request, error);
     }
@@ -89,6 +103,9 @@ public final class ContainerWireless extends Container {
         result.number = current == null ? 0 : current.number;
         result.name = current == null ? "" : current.name;
         result.status = binding == null ? ((TileNetworkAccessPoint) tile).status() : binding.status();
+        result.accessPoints = id == null ? 0 : WirelessRuntime.pointCount(id);
+        result.loadedPoints = WirelessRuntime.accesses(id)
+            .size();
         result.error = error;
         result.search = NetworkDirectory.cleanName(request.search);
         List<NetworkDirectory.Entry> entries = WirelessRuntime.visibleEntries(owner, result.search);
@@ -98,13 +115,21 @@ public final class ContainerWireless extends Container {
         int start = result.page * WirelessSnapshot.PAGE_SIZE;
         for (int i = start; i < Math.min(start + WirelessSnapshot.PAGE_SIZE, entries.size()); i++) {
             NetworkDirectory.Entry entry = entries.get(i);
-            TileNetworkAccessPoint access = WirelessRuntime.access(entry.id);
+            int points = WirelessRuntime.pointCount(entry.id);
+            int loaded = WirelessRuntime.accesses(entry.id)
+                .size();
             result.rows.add(
                 new WirelessSnapshot.Row(
                     entry.number,
                     entry.name,
                     entry.id.toString(),
-                    access == null ? "offline" : access.status()));
+                    WirelessRuntime.networkStatus(entry.id),
+                    points,
+                    loaded,
+                    entry.owner.equals(owner.getUniqueID()) && points == 0 && loaded == 0,
+                    tile instanceof TileNetworkAccessPoint access && !entry.id.equals(access.network())
+                        && access.mayJoin(entry.id, owner)
+                            .isEmpty()));
         }
         return result;
     }

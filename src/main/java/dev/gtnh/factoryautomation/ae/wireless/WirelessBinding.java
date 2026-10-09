@@ -1,5 +1,7 @@
 package dev.gtnh.factoryautomation.ae.wireless;
 
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -20,6 +22,9 @@ public final class WirelessBinding {
     private IGridConnection connection;
     private IGridNode source;
     private IGridNode target;
+    private TileNetworkAccessPoint targetPoint;
+    private final Map<TileNetworkAccessPoint, Long> failedPoints = new IdentityHashMap<>();
+    private long retryAt;
     private String status = "unbound";
 
     public WirelessBinding(MetaTileEntity hatch) {
@@ -44,6 +49,8 @@ public final class WirelessBinding {
 
     public void bind(UUID id, EntityPlayer player) {
         disconnect();
+        failedPoints.clear();
+        retryAt = 0;
         network = id;
         world = id == null ? null
             : WirelessNetworkData.get()
@@ -64,7 +71,7 @@ public final class WirelessBinding {
         status = id == null ? "unbound" : "offline";
     }
 
-    public void tick() {
+    public void tick(WirelessChannels channels, long now) {
         if (network == null) {
             disconnect();
             status = "unbound";
@@ -86,36 +93,96 @@ public final class WirelessBinding {
             status = "denied";
             return;
         }
-        TileNetworkAccessPoint access = WirelessRuntime.access(network);
         IGridNode currentSource = hatch.getProxy()
             .getNode();
-        IGridNode currentTarget = access == null ? null
-            : access.getProxy()
-                .getNode();
-        if (currentSource == null || currentTarget == null) {
+        if (currentSource == null) {
             disconnect();
             status = "offline";
             return;
         }
         if (currentSource.getPlayerID() != playerId) currentSource.setPlayerID(playerId);
-        if (!WirelessRuntime.permitted(access, currentSource.getPlayerID())) {
+        if (connection != null && (source != currentSource || !hasConnection(currentSource)
+            || !WirelessRuntime.loaded(targetPoint)
+            || !network.equals(targetPoint.network())
+            || target != targetPoint.getProxy()
+                .getNode()
+            || !WirelessRuntime.compatible(targetPoint)
+            || !WirelessRuntime.permitted(targetPoint, playerId))) {
             disconnect();
-            status = "denied";
-            return;
+            retryAt = 0;
         }
-        if (source != currentSource || target != currentTarget || !hasConnection(currentSource)) {
-            disconnect();
-            try {
-                connection = appeng.api.AEApi.instance()
-                    .createGridConnection(currentSource, currentTarget);
-                source = currentSource;
-                target = currentTarget;
-            } catch (appeng.api.exceptions.FailedConnection ignored) {
-                status = "denied";
+        if (connection != null) {
+            String gridStatus = channels.status(target);
+            if (!"online".equals(gridStatus)) {
+                status = gridStatus;
                 return;
             }
+            if (currentSource.meetsChannelRequirements()) {
+                status = currentSource.isActive() ? "online" : "inactive";
+                return;
+            }
+            // Recheck only after AE has settled. A failed assignment is not an invitation to reconnect every tick.
+            failedPoints.put(targetPoint, now + 100);
+            disconnect();
+            retryAt = now + 20;
+            status = "no_channels";
+            return;
         }
-        status = currentSource.isActive() ? "online" : "inactive";
+        if (now < retryAt) return;
+        failedPoints.entrySet()
+            .removeIf(entry -> entry.getValue() <= now || !WirelessRuntime.loaded(entry.getKey()));
+        TileNetworkAccessPoint selected = null;
+        int available = 0;
+        String blocked = "offline";
+        for (TileNetworkAccessPoint point : WirelessRuntime.accesses(network)) {
+            if (!WirelessRuntime.compatible(point)) {
+                if ("offline".equals(blocked)) blocked = "network_mismatch";
+                continue;
+            }
+            if (!WirelessRuntime.permitted(point, playerId)) {
+                if ("offline".equals(blocked) || "network_mismatch".equals(blocked)) blocked = "denied";
+                continue;
+            }
+            IGridNode node = point.getProxy()
+                .getNode();
+            String gridStatus = channels.status(node);
+            if (!"online".equals(gridStatus)) {
+                blocked = gridStatus;
+                continue;
+            }
+            if (failedPoints.containsKey(point)) {
+                blocked = "waiting";
+                continue;
+            }
+            int remaining = channels.available(node);
+            if (remaining > available) {
+                available = remaining;
+                selected = point;
+            }
+            if (!"waiting".equals(blocked)) blocked = "no_channels";
+        }
+        if (selected == null) {
+            status = blocked;
+            return;
+        }
+        IGridNode selectedNode = selected.getProxy()
+            .getNode();
+        if (!channels.reserve(selectedNode)) {
+            status = "waiting";
+            return;
+        }
+        try {
+            connection = appeng.api.AEApi.instance()
+                .createGridConnection(currentSource, selectedNode);
+            source = currentSource;
+            target = selectedNode;
+            targetPoint = selected;
+            status = "waiting";
+        } catch (appeng.api.exceptions.FailedConnection ignored) {
+            failedPoints.put(selected, now + 100);
+            retryAt = now + 20;
+            status = "denied";
+        }
     }
 
     private boolean hasConnection(IGridNode node) {
@@ -129,6 +196,7 @@ public final class WirelessBinding {
         connection = null;
         source = null;
         target = null;
+        targetPoint = null;
     }
 
     public void save(NBTTagCompound tag) {

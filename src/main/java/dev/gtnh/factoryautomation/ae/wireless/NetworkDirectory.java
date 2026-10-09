@@ -4,9 +4,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Persistent identities are independent of display numbers and transient AE grids. */
@@ -15,6 +17,8 @@ public final class NetworkDirectory {
     public static final int MAX_NAME = 48;
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
     private final Map<Integer, UUID> numbers = new LinkedHashMap<>();
+    private final Map<Location, UUID> points = new LinkedHashMap<>();
+    private final Map<UUID, Set<Location>> members = new LinkedHashMap<>();
     private int nextNumber = 1;
 
     public Entry create(UUID owner) {
@@ -59,6 +63,69 @@ public final class NetworkDirectory {
 
     public Collection<Entry> entries() {
         return new ArrayList<>(entries.values());
+    }
+
+    /** Membership survives chunk unloading; only breaking or rebinding a block removes its old membership. */
+    public boolean track(UUID id, Location location) {
+        if (get(id) == null || location == null || id.equals(points.get(location))) return false;
+        untrack(location);
+        points.put(location, id);
+        members.computeIfAbsent(id, ignored -> new LinkedHashSet<>())
+            .add(location);
+        return true;
+    }
+
+    public boolean untrack(Location location) {
+        UUID id = points.remove(location);
+        if (id == null) return false;
+        Set<Location> locations = members.get(id);
+        locations.remove(location);
+        if (locations.isEmpty()) members.remove(id);
+        return true;
+    }
+
+    public int pointCount(UUID id) {
+        Set<Location> locations = members.get(id);
+        return locations == null ? 0 : locations.size();
+    }
+
+    public Collection<Location> locations(UUID id) {
+        Set<Location> locations = members.get(id);
+        return locations == null ? new ArrayList<>() : new ArrayList<>(locations);
+    }
+
+    public boolean delete(UUID id, UUID owner) {
+        Entry entry = get(id);
+        if (entry == null || !entry.owner.equals(owner) || pointCount(id) != 0) return false;
+        entries.remove(id);
+        numbers.remove(entry.number);
+        return true;
+    }
+
+    public static final class Location {
+
+        public final int dimension;
+        public final int x;
+        public final int y;
+        public final int z;
+
+        public Location(int dimension, int x, int y, int z) {
+            this.dimension = dimension;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof Location location)) return false;
+            return dimension == location.dimension && x == location.x && y == location.y && z == location.z;
+        }
+
+        @Override
+        public int hashCode() {
+            return ((dimension * 31 + x) * 31 + y) * 31 + z;
+        }
     }
 
     public static List<Entry> search(Collection<Entry> entries, String query) {

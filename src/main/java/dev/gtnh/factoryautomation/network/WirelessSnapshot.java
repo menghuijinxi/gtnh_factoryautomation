@@ -14,6 +14,8 @@ public final class WirelessSnapshot implements IMessage {
     public int page;
     public int total;
     public int number;
+    public int accessPoints;
+    public int loadedPoints;
     public boolean accessPoint;
     public String name = "";
     public String status = "unbound";
@@ -28,6 +30,8 @@ public final class WirelessSnapshot implements IMessage {
         page = buffer.readInt();
         total = buffer.readInt();
         number = buffer.readInt();
+        accessPoints = buffer.readInt();
+        loadedPoints = buffer.readInt();
         accessPoint = buffer.readBoolean();
         name = ByteBufUtils.readUTF8String(buffer);
         status = ByteBufUtils.readUTF8String(buffer);
@@ -43,7 +47,11 @@ public final class WirelessSnapshot implements IMessage {
                     buffer.readInt(),
                     ByteBufUtils.readUTF8String(buffer),
                     ByteBufUtils.readUTF8String(buffer),
-                    ByteBufUtils.readUTF8String(buffer)));
+                    ByteBufUtils.readUTF8String(buffer),
+                    buffer.readInt(),
+                    buffer.readInt(),
+                    buffer.readBoolean(),
+                    buffer.readBoolean()));
         }
     }
 
@@ -53,6 +61,8 @@ public final class WirelessSnapshot implements IMessage {
         buffer.writeInt(page);
         buffer.writeInt(total);
         buffer.writeInt(number);
+        buffer.writeInt(accessPoints);
+        buffer.writeInt(loadedPoints);
         buffer.writeBoolean(accessPoint);
         ByteBufUtils.writeUTF8String(buffer, name);
         ByteBufUtils.writeUTF8String(buffer, status);
@@ -65,6 +75,10 @@ public final class WirelessSnapshot implements IMessage {
             ByteBufUtils.writeUTF8String(buffer, row.name);
             ByteBufUtils.writeUTF8String(buffer, row.network);
             ByteBufUtils.writeUTF8String(buffer, row.status);
+            buffer.writeInt(row.accessPoints);
+            buffer.writeInt(row.loadedPoints);
+            buffer.writeBoolean(row.canDelete);
+            buffer.writeBoolean(row.canJoin);
         }
     }
 
@@ -74,12 +88,30 @@ public final class WirelessSnapshot implements IMessage {
         public final String name;
         public final String network;
         public final String status;
+        public final int accessPoints;
+        public final int loadedPoints;
+        public final boolean canDelete;
+        public final boolean canJoin;
 
         public Row(int number, String name, String network, String status) {
+            this(number, name, network, status, 0, 0, false);
+        }
+
+        public Row(int number, String name, String network, String status, int accessPoints, int loadedPoints,
+            boolean canDelete) {
+            this(number, name, network, status, accessPoints, loadedPoints, canDelete, false);
+        }
+
+        public Row(int number, String name, String network, String status, int accessPoints, int loadedPoints,
+            boolean canDelete, boolean canJoin) {
             this.number = number;
             this.name = name;
             this.network = network;
             this.status = status;
+            this.accessPoints = accessPoints;
+            this.loadedPoints = loadedPoints;
+            this.canDelete = canDelete;
+            this.canJoin = canJoin;
         }
     }
 }

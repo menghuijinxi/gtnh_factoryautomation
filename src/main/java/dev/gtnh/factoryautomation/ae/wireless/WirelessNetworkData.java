@@ -46,12 +46,25 @@ public final class WirelessNetworkData extends WorldSavedData {
         NBTTagList list = tag.getTagList("networks", 10);
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound entry = list.getCompoundTagAt(i);
-            directory.restore(
+            if (!directory.restore(
                 new NetworkDirectory.Entry(
                     NetworkDirectory.parseId(entry.getString("id")),
                     NetworkDirectory.parseId(entry.getString("owner")),
                     entry.getInteger("number"),
-                    entry.getString("name")));
+                    entry.getString("name"))))
+                continue;
+            UUID id = NetworkDirectory.parseId(entry.getString("id"));
+            NBTTagList points = entry.getTagList("points", 10);
+            for (int p = 0; p < points.tagCount(); p++) {
+                NBTTagCompound point = points.getCompoundTagAt(p);
+                directory.track(
+                    id,
+                    new NetworkDirectory.Location(
+                        point.getInteger("dimension"),
+                        point.getInteger("x"),
+                        point.getInteger("y"),
+                        point.getInteger("z")));
+            }
         }
     }
 
@@ -65,9 +78,19 @@ public final class WirelessNetworkData extends WorldSavedData {
             saved.setString("owner", entry.owner.toString());
             saved.setInteger("number", entry.number);
             saved.setString("name", entry.name);
+            NBTTagList points = new NBTTagList();
+            for (NetworkDirectory.Location location : directory.locations(entry.id)) {
+                NBTTagCompound point = new NBTTagCompound();
+                point.setInteger("dimension", location.dimension);
+                point.setInteger("x", location.x);
+                point.setInteger("y", location.y);
+                point.setInteger("z", location.z);
+                points.appendTag(point);
+            }
+            saved.setTag("points", points);
             list.appendTag(saved);
         }
         tag.setTag("networks", list);
-        tag.setInteger("version", 1);
+        tag.setInteger("version", 2);
     }
 }

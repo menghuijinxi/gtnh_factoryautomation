@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +17,8 @@ import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 
 import appeng.api.config.SecurityPermissions;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridNode;
 import appeng.api.networking.security.ISecurityGrid;
 import appeng.me.GridAccessException;
 import cpw.mods.fml.common.eventhandler.EventPriority;
@@ -25,9 +28,11 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
 public final class WirelessRuntime {
 
-    private static final Map<UUID, TileNetworkAccessPoint> accessPoints = new HashMap<>();
+    private static final Map<UUID, Set<TileNetworkAccessPoint>> accessPoints = new HashMap<>();
+    private static final Map<UUID, TileNetworkAccessPoint> anchors = new HashMap<>();
+    private static final Map<UUID, IGrid> anchorGrids = new HashMap<>();
     private static final Set<WirelessBinding> hatches = new HashSet<>();
-    private int ticks;
+    private long ticks;
 
     public static boolean loaded(TileEntity tile) {
         if (tile == null || tile.isInvalid()) return false;
@@ -39,24 +44,79 @@ public final class WirelessRuntime {
     }
 
     public static TileNetworkAccessPoint access(UUID id) {
-        TileNetworkAccessPoint access = accessPoints.get(id);
-        if (!loaded(access)) {
-            accessPoints.remove(id);
-            return null;
+        List<TileNetworkAccessPoint> points = accesses(id);
+        TileNetworkAccessPoint anchor = anchors.get(id);
+        IGrid grid = anchorGrids.get(id);
+        if (grid != null && (anchor == null || anchor.getProxy()
+            .getNode() == null
+            || anchor.getProxy()
+                .getNode()
+                .getGrid() != grid)) {
+            for (TileNetworkAccessPoint point : points) {
+                IGridNode node = point.getProxy()
+                    .getNode();
+                if (node != null && node.getGrid() == grid) {
+                    anchor = point;
+                    break;
+                }
+            }
         }
-        return access;
+        if (!points.contains(anchor)) {
+            anchor = points.isEmpty() ? null : points.get(0);
+        }
+        if (anchor == null) {
+            anchors.remove(id);
+            anchorGrids.remove(id);
+        } else {
+            anchors.put(id, anchor);
+            IGridNode node = anchor.getProxy()
+                .getNode();
+            if (node != null) anchorGrids.put(id, node.getGrid());
+        }
+        return anchor;
+    }
+
+    public static List<TileNetworkAccessPoint> accesses(UUID id) {
+        Set<TileNetworkAccessPoint> points = accessPoints.get(id);
+        if (points == null) return new ArrayList<>();
+        points.removeIf(point -> !loaded(point));
+        if (points.isEmpty()) accessPoints.remove(id);
+        return new ArrayList<>(points);
+    }
+
+    public static boolean sameGrid(TileNetworkAccessPoint a, TileNetworkAccessPoint b) {
+        if (a == null || b == null) return false;
+        IGridNode first = a.getProxy()
+            .getNode();
+        IGridNode second = b.getProxy()
+            .getNode();
+        return first != null && second != null && first.getGrid() == second.getGrid();
+    }
+
+    public static boolean compatible(TileNetworkAccessPoint point) {
+        return sameGrid(point, access(point.network()));
     }
 
     public static boolean register(TileNetworkAccessPoint tile) {
         if (tile.network() == null) return false;
-        TileNetworkAccessPoint current = access(tile.network());
-        if (current != null && current != tile) return false;
-        accessPoints.put(tile.network(), tile);
+        accessPoints.computeIfAbsent(tile.network(), ignored -> new LinkedHashSet<>())
+            .add(tile);
+        WirelessNetworkData data = WirelessNetworkData.get();
+        if (data.directory()
+            .track(tile.network(), tile.location())) data.markDirty();
         return true;
     }
 
     public static void remove(TileNetworkAccessPoint tile) {
-        if (accessPoints.get(tile.network()) == tile) accessPoints.remove(tile.network());
+        Set<TileNetworkAccessPoint> points = accessPoints.get(tile.network());
+        if (points != null) {
+            points.remove(tile);
+            if (points.isEmpty()) {
+                accessPoints.remove(tile.network());
+                anchorGrids.remove(tile.network());
+            }
+        }
+        if (anchors.get(tile.network()) == tile) anchors.remove(tile.network());
     }
 
     public static void register(WirelessBinding binding) {
@@ -67,6 +127,8 @@ public final class WirelessRuntime {
         for (WirelessBinding binding : hatches) binding.disconnect();
         hatches.clear();
         accessPoints.clear();
+        anchors.clear();
+        anchorGrids.clear();
     }
 
     public static boolean permitted(TileNetworkAccessPoint access, int playerId) {
@@ -80,16 +142,43 @@ public final class WirelessRuntime {
     }
 
     public static boolean visible(NetworkDirectory.Entry entry, EntityPlayer player) {
-        TileNetworkAccessPoint access = access(entry.id);
-        if (access == null) return entry.owner.equals(player.getUniqueID());
-        try {
-            ISecurityGrid security = access.getProxy()
-                .getSecurity();
-            return security.hasPermission(player, SecurityPermissions.BUILD)
-                && (entry.owner.equals(player.getUniqueID()) || security.isAvailable());
-        } catch (GridAccessException ignored) {
-            return false;
+        if (entry.owner.equals(player.getUniqueID())) return true;
+        for (TileNetworkAccessPoint point : accesses(entry.id)) {
+            if (!compatible(point)) continue;
+            try {
+                ISecurityGrid security = point.getProxy()
+                    .getSecurity();
+                if (security.isAvailable() && security.hasPermission(player, SecurityPermissions.BUILD)) return true;
+            } catch (GridAccessException ignored) {}
         }
+        return false;
+    }
+
+    /** Prune only coordinates whose chunks are loaded; unloading is never evidence that a block was broken. */
+    public static int pointCount(UUID id) {
+        WirelessNetworkData data = WirelessNetworkData.get();
+        for (NetworkDirectory.Location location : data.directory()
+            .locations(id)) {
+            World world = DimensionManager.getWorld(location.dimension);
+            if (world == null || !world.blockExists(location.x, location.y, location.z)) continue;
+            TileEntity tile = world.getTileEntity(location.x, location.y, location.z);
+            if (!(tile instanceof TileNetworkAccessPoint point) || !id.equals(point.network())) {
+                if (data.directory()
+                    .untrack(location)) data.markDirty();
+            }
+        }
+        return data.directory()
+            .pointCount(id);
+    }
+
+    public static String networkStatus(UUID id) {
+        String status = "offline";
+        for (TileNetworkAccessPoint point : accesses(id)) {
+            if (!compatible(point)) continue;
+            status = point.status();
+            if ("online".equals(status)) return status;
+        }
+        return status;
     }
 
     public static List<NetworkDirectory.Entry> visibleEntries(EntityPlayer player, String search) {
@@ -111,6 +200,7 @@ public final class WirelessRuntime {
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || ++ticks % 20 != 0) return;
+        WirelessChannels channels = new WirelessChannels();
         Iterator<WirelessBinding> iterator = hatches.iterator();
         while (iterator.hasNext()) {
             WirelessBinding binding = iterator.next();
@@ -120,7 +210,7 @@ public final class WirelessRuntime {
                 || base.getMetaTileEntity() != binding.hatch()) {
                 binding.disconnect();
                 iterator.remove();
-            } else binding.tick();
+            } else binding.tick(channels, ticks);
         }
     }
 
@@ -137,5 +227,11 @@ public final class WirelessRuntime {
             event.setCanceled(true);
             WirelessMemoryCards.interact(player, tile, binding);
         }
+    }
+
+    @SubscribeEvent
+    public void refreshCards(TickEvent.PlayerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && !event.player.worldObj.isRemote
+            && event.player.ticksExisted % 20 == 0) WirelessMemoryCards.refreshInventory(event.player);
     }
 }

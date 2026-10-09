@@ -21,10 +21,14 @@ public final class GuiWireless extends GuiContainer {
     private GuiTextField number;
     private GuiTextField name;
     private final GuiButton[] rows = new GuiButton[WirelessSnapshot.PAGE_SIZE];
+    private final GuiButton[] deleteRows = new GuiButton[WirelessSnapshot.PAGE_SIZE];
+    private String deleteNetwork = "";
+    private String joinNetwork = "";
     private GuiButton previous;
     private GuiButton next;
     private GuiButton save;
     private GuiButton disconnect;
+    private GuiButton join;
     private GuiButton back;
     private WirelessSnapshot snapshot;
     private int page;
@@ -58,18 +62,22 @@ public final class GuiWireless extends GuiContainer {
         name.setMaxStringLength(NetworkDirectory.MAX_NAME);
         name.setText(editedName);
         for (int i = 0; i < rows.length; i++) {
-            rows[i] = new GuiButton(i, guiLeft + 12, guiTop + 78 + i * 20, 276, 19, "");
+            rows[i] = new GuiButton(i, guiLeft + 12, guiTop + 78 + i * 20, 234, 19, "");
             buttonList.add(rows[i]);
+            deleteRows[i] = new GuiButton(30 + i, guiLeft + 250, guiTop + 78 + i * 20, 38, 19, text("delete"));
+            buttonList.add(deleteRows[i]);
         }
         previous = new GuiButton(10, guiLeft + 12, guiTop + 229, 24, 18, "<");
         next = new GuiButton(11, guiLeft + 264, guiTop + 229, 24, 18, ">");
         save = new GuiButton(12, guiLeft + 231, guiTop + 207, 57, 18, text("save"));
         disconnect = new GuiButton(13, guiLeft + 194, guiTop + 28, 94, 18, text("disconnect"));
+        join = new GuiButton(15, guiLeft + 194, guiTop + 28, 94, 18, text("join_selected"));
         back = new GuiButton(14, guiLeft + 12, guiTop + 5, 20, 18, "<");
         buttonList.add(previous);
         buttonList.add(next);
         buttonList.add(save);
         buttonList.add(disconnect);
+        buttonList.add(join);
         buttonList.add(back);
         refreshButtons();
         ticks = 19;
@@ -77,12 +85,14 @@ public final class GuiWireless extends GuiContainer {
 
     public void receive(WirelessSnapshot message) {
         if (message.window != inventorySlots.windowId || !message.search.equals(search.getText())) return;
+        boolean networkChanged = snapshot != null && !message.network.equals(snapshot.network);
         snapshot = message;
         page = message.page;
-        if (!initializedFields) {
+        if (!initializedFields || networkChanged) {
             number.setText(Integer.toString(message.number));
             name.setText(message.name);
             initializedFields = true;
+            if (networkChanged) joinNetwork = "";
         }
         refreshButtons();
     }
@@ -94,21 +104,39 @@ public final class GuiWireless extends GuiContainer {
         save.enabled = accessPoint;
         disconnect.visible = snapshot != null && !accessPoint;
         disconnect.enabled = snapshot != null && !snapshot.network.isEmpty();
+        join.visible = accessPoint;
+        join.enabled = false;
         number.setVisible(accessPoint);
         name.setVisible(accessPoint);
         previous.enabled = page > 0;
         next.enabled = snapshot != null && (page + 1) * WirelessSnapshot.PAGE_SIZE < snapshot.total;
+        boolean deletionStillValid = false;
+        boolean selectionStillValid = false;
         for (int i = 0; i < rows.length; i++) {
             boolean present = snapshot != null && i < snapshot.rows.size();
             rows[i].visible = present;
-            rows[i].enabled = present && !accessPoint;
+            rows[i].enabled = present && (!accessPoint || snapshot.rows.get(i).canJoin);
+            deleteRows[i].visible = present && snapshot.rows.get(i).canDelete;
+            deleteRows[i].enabled = deleteRows[i].visible;
             if (present) {
                 WirelessSnapshot.Row row = snapshot.rows.get(i);
-                String label = "#" + row.number + " " + row.name;
+                boolean selected = accessPoint && row.canJoin && row.network.equals(joinNetwork);
+                selectionStillValid |= selected;
+                String label = (selected ? "> " : "") + "#" + row.number + " " + row.name;
                 String state = text("status." + row.status);
-                rows[i].displayString = fontRendererObj.trimStringToWidth(label, 186) + "  " + state;
+                String suffix = state + " [" + row.loadedPoints + "/" + row.accessPoints + "]";
+                int labelWidth = Math.max(0, rows[i].width - 12 - fontRendererObj.getStringWidth(suffix));
+                rows[i].displayString = fontRendererObj.trimStringToWidth(
+                    fontRendererObj.trimStringToWidth(label, labelWidth) + "  " + suffix,
+                    rows[i].width - 8);
+                boolean armed = row.canDelete && row.network.equals(deleteNetwork);
+                deletionStillValid |= armed;
+                deleteRows[i].displayString = text(armed ? "confirm_delete" : "delete");
             }
         }
+        if (!deletionStillValid) deleteNetwork = "";
+        if (!selectionStillValid) joinNetwork = "";
+        join.enabled = selectionStillValid;
     }
 
     private void send(int action, String network) {
@@ -141,13 +169,30 @@ public final class GuiWireless extends GuiContainer {
     @Override
     protected void actionPerformed(GuiButton button) {
         if (snapshot == null) return;
+        for (int i = 0; i < deleteRows.length; i++) {
+            if (button != deleteRows[i] || i >= snapshot.rows.size() || !snapshot.rows.get(i).canDelete) continue;
+            String id = snapshot.rows.get(i).network;
+            if (id.equals(deleteNetwork)) {
+                send(WirelessRequest.DELETE, id);
+                deleteNetwork = "";
+            } else deleteNetwork = id;
+            refreshButtons();
+            return;
+        }
+        deleteNetwork = "";
         if (button.id < rows.length && button.id >= 0 && button.id < snapshot.rows.size()) {
-            send(WirelessRequest.BIND, snapshot.rows.get(button.id).network);
+            WirelessSnapshot.Row row = snapshot.rows.get(button.id);
+            if (snapshot.accessPoint) {
+                if (row.canJoin) joinNetwork = row.network;
+                refreshButtons();
+            } else send(WirelessRequest.BIND, row.network);
         } else if (button == previous || button == next) {
             page += button == previous ? -1 : 1;
             send(WirelessRequest.LIST, "");
         } else if (button == save) {
             send(WirelessRequest.RENAME, "");
+        } else if (button == join && !joinNetwork.isEmpty()) {
+            send(WirelessRequest.JOIN, joinNetwork);
         } else if (button == disconnect) {
             send(WirelessRequest.UNBIND, "");
         } else if (button == back) {
@@ -201,6 +246,29 @@ public final class GuiWireless extends GuiContainer {
                 mouseY,
                 fontRendererObj);
         }
+        for (int i = 0; snapshot != null && i < snapshot.rows.size(); i++) {
+            GuiButton rowButton = rows[i];
+            GuiButton deleteButton = deleteRows[i];
+            boolean overRow = mouseX >= rowButton.xPosition && mouseX < rowButton.xPosition + rowButton.width;
+            boolean overDelete = deleteButton.visible && mouseX >= deleteButton.xPosition
+                && mouseX < deleteButton.xPosition + deleteButton.width;
+            if ((!overRow && !overDelete) || mouseY < rowButton.yPosition
+                || mouseY >= rowButton.yPosition + rowButton.height) continue;
+            WirelessSnapshot.Row row = snapshot.rows.get(i);
+            java.util.List<String> tooltip = new java.util.ArrayList<>();
+            tooltip.add("#" + row.number + " " + row.name);
+            tooltip.add(
+                StatCollector.translateToLocalFormatted(
+                    "factoryautomation.wireless.points",
+                    row.accessPoints,
+                    row.loadedPoints));
+            if (overDelete) tooltip.add(text("delete_warning"));
+            else if (snapshot.accessPoint) tooltip.add(
+                text(
+                    row.canJoin ? "join_hint"
+                        : row.network.equals(snapshot.network) ? "current_network" : "join_unavailable"));
+            drawHoveringText(tooltip, mouseX, mouseY, fontRendererObj);
+        }
     }
 
     @Override
@@ -217,7 +285,11 @@ public final class GuiWireless extends GuiContainer {
         if (snapshot == null) return;
         String current = snapshot.number == 0 ? text("status.unbound") : "#" + snapshot.number + " " + snapshot.name;
         fontRendererObj.drawString(fontRendererObj.trimStringToWidth(current, 173), 12, 28, 0xFFFFFF);
-        fontRendererObj.drawString(text("status." + snapshot.status), 12, 39, 0xB8DDB5);
+        fontRendererObj.drawString(
+            text("status." + snapshot.status) + " [" + snapshot.loadedPoints + "/" + snapshot.accessPoints + "]",
+            12,
+            39,
+            0xB8DDB5);
         if (snapshot.accessPoint) fontRendererObj.drawString(text("number"), 12, 212, 0xFFFFFF);
         else if (!snapshot.error.isEmpty()) {
             fontRendererObj.drawString(text("error." + snapshot.error), 12, 212, 0xF0AAAA);
@@ -226,6 +298,13 @@ public final class GuiWireless extends GuiContainer {
             fontRendererObj.drawString(text("error." + snapshot.error), 45, 198, 0xF0AAAA);
         }
         int pages = Math.max(1, (snapshot.total + WirelessSnapshot.PAGE_SIZE - 1) / WirelessSnapshot.PAGE_SIZE);
+        if (!deleteNetwork.isEmpty()) fontRendererObj.drawString(text("delete_confirm"), 12, 198, 0xF0C58B);
+        else if (snapshot.accessPoint && snapshot.error.isEmpty()) fontRendererObj.drawString(
+            fontRendererObj
+                .trimStringToWidth(text(joinNetwork.isEmpty() ? "join_hint" : "join_selected_hint"), xSize - 24),
+            12,
+            198,
+            0xB8DDB5);
         String count = (page + 1) + " / " + pages + "  (" + snapshot.total + ")";
         fontRendererObj.drawString(count, (xSize - fontRendererObj.getStringWidth(count)) / 2, 234, 0xFFFFFF);
     }

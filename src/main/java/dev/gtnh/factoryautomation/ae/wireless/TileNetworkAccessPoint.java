@@ -26,6 +26,7 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
     private UUID world;
     private UUID owner;
     private boolean ready;
+    private int ticks;
     private String status = "offline";
 
     public TileNetworkAccessPoint() {
@@ -60,15 +61,27 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         return status;
     }
 
+    public NetworkDirectory.Location location() {
+        return new NetworkDirectory.Location(worldObj.provider.dimensionId, xCoord, yCoord, zCoord);
+    }
+
+    public void broken() {
+        WirelessRuntime.remove(this);
+        WirelessNetworkData data = WirelessNetworkData.get();
+        if (data.directory()
+            .untrack(location())) data.markDirty();
+    }
+
     @Override
     public void updateEntity() {
         if (worldObj.isRemote || owner == null) return;
+        if (ready && ++ticks % 20 != 0) return;
         if (!ready) {
             WirelessNetworkData data = WirelessNetworkData.get();
             NetworkDirectory.Entry entry = data.directory()
                 .get(network);
-            if (!data.worldId()
-                .equals(world) || entry == null || !entry.owner.equals(owner)) {
+            if (network == null || !data.worldId()
+                .equals(world)) {
                 entry = data.directory()
                     .create(owner);
                 network = entry.id;
@@ -76,25 +89,36 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
                 data.markDirty();
                 markDirty();
             }
-            if (!WirelessRuntime.register(this)) {
-                status = "duplicate";
-                return;
-            }
             proxy.onReady();
             ready = true;
         }
+        NetworkDirectory.Entry entry = WirelessNetworkData.get()
+            .directory()
+            .get(network);
+        if (entry == null || !entry.owner.equals(owner)) {
+            WirelessRuntime.remove(this);
+            status = entry == null ? "missing" : "denied";
+            return;
+        }
         WirelessRuntime.register(this);
-        status = proxy.isPowered() ? "online" : "inactive";
+        status = !WirelessRuntime.compatible(this) ? "network_mismatch"
+            : proxy.getNode() != null && proxy.getNode()
+                .isActive() ? "online" : proxy.isPowered() ? "waiting" : "no_power";
+    }
+
+    public String mayJoin(UUID id, EntityPlayer player) {
+        NetworkDirectory.Entry entry = WirelessNetworkData.get()
+            .directory()
+            .get(id);
+        if (!ready || !player.getUniqueID()
+            .equals(owner) || entry == null || !owner.equals(entry.owner)) return "denied";
+        TileNetworkAccessPoint existing = WirelessRuntime.access(id);
+        return existing != null && !WirelessRuntime.sameGrid(existing, this) ? "network_mismatch" : "";
     }
 
     public boolean restore(UUID id, EntityPlayer player) {
         WirelessNetworkData data = WirelessNetworkData.get();
-        NetworkDirectory.Entry entry = data.directory()
-            .get(id);
-        TileNetworkAccessPoint existing = WirelessRuntime.access(id);
-        if (!ready || !player.getUniqueID()
-            .equals(owner) || entry == null || !owner.equals(entry.owner) || existing != null && existing != this)
-            return false;
+        if (!mayJoin(id, player).isEmpty()) return false;
         WirelessRuntime.remove(this);
         network = id;
         world = data.worldId();
