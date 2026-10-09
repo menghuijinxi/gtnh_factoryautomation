@@ -194,6 +194,29 @@ public class EnergyVoltageIndexTest {
     }
 
     @Test
+    public void oneUvAndOneUhvCannotPayForTwoHatchesOfOneVoltage() {
+        add("source", EnergyHatchFamily.Kind.WIRED, 7, 16);
+        add("uv", EnergyHatchFamily.Kind.WIRED, 8, 16);
+        add("uhv", EnergyHatchFamily.Kind.WIRED, 9, 16);
+        // GT machine variants share an Item and are distinguished by their metadata.
+        Map<String, Integer> stock = new LinkedHashMap<>();
+        stock.put("uv", 1);
+        stock.put("uhv", 1);
+        UpgradeTargetSelection selected = select("source", UpgradeDirection.UPGRADE, 2, stock);
+        assertEquals("uv", target(selected));
+        assertEquals(1, selected.materials.available);
+        assertEquals(
+            0,
+            selected.materials.take(
+                stock(stock),
+                stack -> { throw new AssertionError("Different voltages must not pay for an incomplete group"); }));
+        stock.put("uhv", 2);
+        selected = select("source", UpgradeDirection.UPGRADE, 2, stock);
+        assertEquals("uhv", target(selected));
+        assertEquals(2, selected.materials.available);
+    }
+
+    @Test
     public void creativeKeepsSameAmperagePriorityWithoutQueryingMaterials() {
         add("source", EnergyHatchFamily.Kind.WIRELESS, 6, 16);
         add("near-different", EnergyHatchFamily.Kind.WIRELESS, 7, 64);

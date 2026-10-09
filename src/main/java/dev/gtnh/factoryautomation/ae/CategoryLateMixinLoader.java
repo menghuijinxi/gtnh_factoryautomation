@@ -1,7 +1,6 @@
 package dev.gtnh.factoryautomation.ae;
 
-import java.util.Arrays;
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -21,10 +20,18 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
 
     @Override
     public List<String> getMixins(Set<String> loadedMods) {
-        if (!loadedMods.contains("appliedenergistics2")) return Collections.emptyList();
-        return FMLCommonHandler.instance()
-            .getSide()
-            .isClient() ? Arrays.asList("MixinPartExportBus", "MixinUpgradeInventory", "MixinGuiUpgradeable")
-                : Arrays.asList("MixinPartExportBus", "MixinUpgradeInventory");
+        List<String> mixins = new ArrayList<>();
+        if (loadedMods.contains("appliedenergistics2")) {
+            mixins.add("MixinPartExportBus");
+            mixins.add("MixinUpgradeInventory");
+            if (FMLCommonHandler.instance()
+                .getSide()
+                .isClient()) mixins.add("MixinGuiUpgradeable");
+            if (loadedMods.contains("structurecompat")) {
+                mixins.add("MixinMEInventoryStackExtractor");
+                mixins.add("MixinFilteredMEInventory");
+            }
+        }
+        return mixins;
     }
 }

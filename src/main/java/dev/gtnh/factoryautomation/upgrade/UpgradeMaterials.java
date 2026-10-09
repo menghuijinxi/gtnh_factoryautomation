@@ -44,11 +44,7 @@ public final class UpgradeMaterials {
             return new UpgradeMaterials(normalized, replacements, required);
         }
         if (normalized.isEmpty() || required == 0) return fromStock(normalized, Collections.emptyMap(), required);
-        return fromStock(
-            normalized,
-            source.get()
-                .take(filter(normalized), true, required),
-            required);
+        return fromStock(normalized, MaterialSimulation.query(source.get(), filter(normalized), required), required);
     }
 
     /** Client HUD can inspect the synchronized inventory; remote material sources are resolved by the server. */
@@ -84,7 +80,7 @@ public final class UpgradeMaterials {
             ItemStack unit = stack.copy();
             unit.stackSize = 1;
             if (normalized.stream()
-                .noneMatch(existing -> ItemStack.areItemStacksEqual(existing, unit))) {
+                .noneMatch(existing -> materialFilter(existing).test(unit))) {
                 normalized.add(unit);
             }
         }
@@ -142,7 +138,7 @@ public final class UpgradeMaterials {
         if (available != required) return 0;
         for (ItemStack material : summary()) {
             Predicate<ItemStack> predicate = materialFilter(material);
-            Map<ItemStack, Integer> simulated = source.take(predicate, true, material.stackSize);
+            Map<ItemStack, Integer> simulated = MaterialSimulation.query(source, predicate, material.stackSize);
             if (matchingCount(simulated, predicate) < material.stackSize) return 0;
         }
         int taken = 0;

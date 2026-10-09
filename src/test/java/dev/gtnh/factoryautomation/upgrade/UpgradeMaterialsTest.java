@@ -190,6 +190,17 @@ public class UpgradeMaterialsTest {
         assertEquals(1, plan.available);
     }
 
+    @Test
+    public void emptyAndAbsentNbtRepresentativesCannotCountStockTwice() {
+        ItemStack emptyTag = new ItemStack(elf);
+        emptyTag.setTagCompound(new NBTTagCompound());
+        UpgradeMaterials plan = UpgradeMaterials.fromInventory(
+            Arrays.asList(new ItemStack(elf), emptyTag),
+            Collections.singletonList(new ItemStack(elf, 50)),
+            72);
+        assertEquals(50, plan.available);
+    }
+
     private static final class Source implements IItemSource {
 
         final List<ItemStack> stock = new ArrayList<>();
