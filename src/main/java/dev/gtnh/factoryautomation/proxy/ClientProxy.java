@@ -31,6 +31,17 @@ public final class ClientProxy extends CommonProxy {
     private boolean initializationFailed;
     private boolean mainMenuRenderStarted;
     private final AtomicReference<PreviewResponse> pendingResponse = new AtomicReference<>();
+    private final AtomicReference<dev.gtnh.factoryautomation.network.WirelessSnapshot> pendingWireless = new AtomicReference<>();
+
+    @Override
+    public void receiveWireless(dev.gtnh.factoryautomation.network.WirelessSnapshot response) {
+        pendingWireless.set(response);
+    }
+
+    @Override
+    public Object createWirelessScreen() {
+        return new dev.gtnh.factoryautomation.gui.GuiWireless();
+    }
 
     @Override
     public void receivePreview(PreviewResponse response) {
@@ -63,6 +74,11 @@ public final class ClientProxy extends CommonProxy {
     @SubscribeEvent
     public void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        dev.gtnh.factoryautomation.network.WirelessSnapshot wireless = pendingWireless.getAndSet(null);
+        if (wireless != null
+            && Minecraft.getMinecraft().currentScreen instanceof dev.gtnh.factoryautomation.gui.GuiWireless gui) {
+            gui.receive(wireless);
+        }
         PreviewResponse response = pendingResponse.getAndSet(null);
         if (preview == null) {
             Minecraft mc = Minecraft.getMinecraft();

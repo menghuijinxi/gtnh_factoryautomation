@@ -24,7 +24,9 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
         if (!loadedMods.contains("appliedenergistics2")) return Collections.emptyList();
         return FMLCommonHandler.instance()
             .getSide()
-            .isClient() ? Arrays.asList("MixinPartExportBus", "MixinUpgradeInventory", "MixinGuiUpgradeable")
-                : Arrays.asList("MixinPartExportBus", "MixinUpgradeInventory");
+            .isClient()
+                ? Arrays
+                    .asList("MixinPartExportBus", "MixinUpgradeInventory", "MixinGuiUpgradeable", "MixinWirelessProxy")
+                : Arrays.asList("MixinPartExportBus", "MixinUpgradeInventory", "MixinWirelessProxy");
     }
 }

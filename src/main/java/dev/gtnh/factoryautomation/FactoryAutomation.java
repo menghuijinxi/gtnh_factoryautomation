@@ -15,11 +15,14 @@ import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.common.network.NetworkRegistry;
 import cpw.mods.fml.common.registry.GameRegistry;
 import dev.gtnh.factoryautomation.ae.CategoryNetworkIndex;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessContent;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessRuntime;
 import dev.gtnh.factoryautomation.command.UpgradeCommand;
 import dev.gtnh.factoryautomation.gui.UpgradeGuiHandler;
 import dev.gtnh.factoryautomation.item.CategoryFilterCardItem;
 import dev.gtnh.factoryautomation.item.FactoryCommandItem;
 import dev.gtnh.factoryautomation.network.PreviewNetwork;
+import dev.gtnh.factoryautomation.network.WirelessNetwork;
 import dev.gtnh.factoryautomation.proxy.CommonProxy;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 import dev.gtnh.factoryautomation.upgrade.UpgradeService;
@@ -50,6 +53,8 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         PreviewNetwork.init();
+        WirelessNetwork.init();
+        WirelessContent.preInit(event.getModConfigurationDirectory());
         commandItem = new FactoryCommandItem();
         GameRegistry.registerItem(commandItem, "command");
         categoryCard = new CategoryFilterCardItem();
@@ -63,6 +68,12 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        WirelessContent.init();
+        WirelessRuntime wireless = new WirelessRuntime();
+        cpw.mods.fml.common.FMLCommonHandler.instance()
+            .bus()
+            .register(wireless);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(wireless);
         // Accessible starter recipe; the eventual GT progression recipe is still being designed.
         GameRegistry.addShapelessRecipe(new ItemStack(commandItem), Items.paper, Items.redstone, Items.stick);
         for (ItemStack blankCard : appeng.api.AEApi.instance()
@@ -79,6 +90,8 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
         CategoryNetworkIndex.clearNetworks();
+        WirelessRuntime.clear();
+        WirelessNetwork.clear();
         PreviewNetwork.clearServer();
         // Server startup follows every mod's init/postInit and rebuilds the snapshot for each server session.
         GregTechUpgradeDetector detector = GregTechUpgradeDetector.create();
@@ -94,6 +107,8 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
         CategoryNetworkIndex.clearNetworks();
+        WirelessRuntime.clear();
+        WirelessNetwork.clear();
         upgrades = null;
         PreviewNetwork.clearServer();
     }

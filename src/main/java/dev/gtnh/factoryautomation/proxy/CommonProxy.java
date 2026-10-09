@@ -5,6 +5,12 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
 public class CommonProxy {
 
+    public void receiveWireless(dev.gtnh.factoryautomation.network.WirelessSnapshot response) {}
+
+    public Object createWirelessScreen() {
+        return null;
+    }
+
     public void init() {}
 
     public void receivePreview(PreviewResponse response) {}
