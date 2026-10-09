@@ -1,0 +1,37 @@
+package dev.gtnh.factoryautomation.gui;
+
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.tileentity.TileEntity;
+
+import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.drawable.GuiTextures;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.value.sync.InteractionSyncHandler;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.widgets.ButtonWidget;
+
+import dev.gtnh.factoryautomation.network.WirelessNetwork;
+import gregtech.api.metatileentity.MetaTileEntity;
+
+/** All wireless hatch variants expose the same selector without changing their GT inventory controls. */
+public final class WirelessHatchGui {
+
+    private WirelessHatchGui() {}
+
+    public static ModularPanel attach(ModularPanel panel, PanelSyncManager syncManager, MetaTileEntity hatch) {
+        InteractionSyncHandler open = new InteractionSyncHandler().setOnMousePressed(mouse -> {
+            if (mouse.mouseButton != 0 || syncManager.isClient()
+                || !(syncManager.getPlayer() instanceof EntityPlayerMP)) return;
+            TileEntity tile = (TileEntity) hatch.getBaseMetaTileEntity();
+            WirelessNetwork.openSelector((EntityPlayerMP) syncManager.getPlayer(), tile);
+        });
+        return panel.child(
+            new ButtonWidget<>().size(24)
+                .leftRel(1)
+                .top(24)
+                .background(GuiTextures.TAB_RIGHT.get(0, false))
+                .overlay(GuiTextures.SERVER)
+                .tooltip(t -> t.addLine(IKey.lang("factoryautomation.wireless.select_network")))
+                .syncHandler(open));
+    }
+}

@@ -1,0 +1,111 @@
+package dev.gtnh.factoryautomation.gui;
+
+import java.util.List;
+import java.util.UUID;
+
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.inventory.Container;
+import net.minecraft.tileentity.TileEntity;
+
+import dev.gtnh.factoryautomation.ae.wireless.NetworkDirectory;
+import dev.gtnh.factoryautomation.ae.wireless.TileNetworkAccessPoint;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessBinding;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessNetworkData;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessRuntime;
+import dev.gtnh.factoryautomation.network.WirelessRequest;
+import dev.gtnh.factoryautomation.network.WirelessSnapshot;
+
+public final class ContainerWireless extends Container {
+
+    private final EntityPlayerMP owner;
+    private final TileEntity tile;
+    private final WirelessBinding binding;
+
+    public ContainerWireless() {
+        this(null, null);
+    }
+
+    public ContainerWireless(EntityPlayerMP owner, TileEntity tile) {
+        this.owner = owner;
+        this.tile = tile;
+        binding = WirelessRuntime.binding(tile);
+    }
+
+    public static boolean mayConfigure(EntityPlayer player, TileEntity tile) {
+        if (!WirelessRuntime.loaded(tile) || player.worldObj != tile.getWorldObj()
+            || player.getDistanceSq(tile.xCoord + 0.5, tile.yCoord + 0.5, tile.zCoord + 0.5) > 64) return false;
+        if (tile instanceof TileNetworkAccessPoint access) return player.getUniqueID()
+            .equals(access.owner());
+        WirelessBinding binding = WirelessRuntime.binding(tile);
+        return binding != null && player.getUniqueID()
+            .equals(
+                binding.hatch()
+                    .getBaseMetaTileEntity()
+                    .getOwnerUuid());
+    }
+
+    @Override
+    public boolean canInteractWith(EntityPlayer player) {
+        return owner == null
+            || player == owner && mayConfigure(player, tile) && binding == WirelessRuntime.binding(tile);
+    }
+
+    public WirelessSnapshot handle(WirelessRequest request) {
+        if (owner == null || request.window != windowId || !canInteractWith(owner)) return null;
+        if (request.action == WirelessRequest.RETURN_HATCH && binding != null) {
+            binding.hatch()
+                .openGui(owner);
+            return null;
+        }
+        WirelessNetworkData data = WirelessNetworkData.get();
+        String error = "";
+        if (request.action == WirelessRequest.BIND && binding != null) {
+            UUID id = NetworkDirectory.parseId(request.network);
+            NetworkDirectory.Entry entry = data.directory()
+                .get(id);
+            if (entry == null || !WirelessRuntime.visible(entry, owner)) error = "denied";
+            else binding.bind(id, owner);
+        } else if (request.action == WirelessRequest.UNBIND && binding != null) {
+            binding.bind(null, owner);
+        } else if (request.action == WirelessRequest.RENAME && tile instanceof TileNetworkAccessPoint access) {
+            if (data.directory()
+                .rename(access.network(), owner.getUniqueID(), request.number, request.name)) {
+                data.markDirty();
+            } else error = "number_conflict";
+        } else if (request.action != WirelessRequest.LIST) error = "denied";
+        return snapshot(request, error);
+    }
+
+    private WirelessSnapshot snapshot(WirelessRequest request, String error) {
+        WirelessSnapshot result = new WirelessSnapshot();
+        result.window = windowId;
+        result.accessPoint = tile instanceof TileNetworkAccessPoint;
+        UUID id = binding == null ? ((TileNetworkAccessPoint) tile).network() : binding.network();
+        NetworkDirectory.Entry current = WirelessNetworkData.get()
+            .directory()
+            .get(id);
+        result.network = id == null ? "" : id.toString();
+        result.number = current == null ? 0 : current.number;
+        result.name = current == null ? "" : current.name;
+        result.status = binding == null ? ((TileNetworkAccessPoint) tile).status() : binding.status();
+        result.error = error;
+        result.search = NetworkDirectory.cleanName(request.search);
+        List<NetworkDirectory.Entry> entries = WirelessRuntime.visibleEntries(owner, result.search);
+        result.total = entries.size();
+        int lastPage = Math.max(0, (entries.size() - 1) / WirelessSnapshot.PAGE_SIZE);
+        result.page = Math.max(0, Math.min(request.page, lastPage));
+        int start = result.page * WirelessSnapshot.PAGE_SIZE;
+        for (int i = start; i < Math.min(start + WirelessSnapshot.PAGE_SIZE, entries.size()); i++) {
+            NetworkDirectory.Entry entry = entries.get(i);
+            TileNetworkAccessPoint access = WirelessRuntime.access(entry.id);
+            result.rows.add(
+                new WirelessSnapshot.Row(
+                    entry.number,
+                    entry.name,
+                    entry.id.toString(),
+                    access == null ? "offline" : access.status()));
+        }
+        return result;
+    }
+}

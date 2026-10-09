@@ -14,6 +14,7 @@
 - [GTNH 目标实例与开发基线](docs/GTNH-Instance-Baseline.md)：目标整合包、本地实例路径、核心 mod 与启动组件版本。
 - [GTNH 附属 Mod 开发调研与实践指南](docs/GTNH-Mod-Development-Guide.md)：环境搭建、API、开发与测试流程及官方来源。
 - [升级自动检测与测试流程](docs/Upgrade-Detection-and-Test-Workflow.md)：对应版本的等级接口、自动推导边界、HotSwap 与自动搭建测试场景的方案。
+- [无线 ME 总线与编号网络](docs/Wireless-ME-Networks.md)：编号接入点、六种 GT 无线仓室、搜索、内存卡、断线恢复和验收边界。
 
 调研日期：2026-09-30，Asia/Hong_Kong。
 
@@ -41,9 +42,13 @@
 ./scripts/build.ps1
 ```
 
-脚本仅为本次构建设置指定的 Java 25 和开发版本号 `0.5.10-dev`，运行 `test build` 后恢复环境变量。模板保留 `jabel` 模式：编译工具链 Java 17、Java 8 API 和字节码；自动测试使用 Java 25。首次构建需要网络下载 Gradle、编译工具链和依赖。
+脚本仅为本次构建设置指定的 Java 25 和开发版本号 `0.6.0-dev`，运行 `test build` 后恢复环境变量。模板保留 `jabel` 模式：编译工具链 Java 17、Java 8 API 和字节码；自动测试使用 Java 25。首次构建需要网络下载 Gradle、编译工具链和依赖。
 
-将 `build/libs/factoryautomation-0.5.10-dev.jar` 安装到 **GTNH 2.9.0-RC-1 独立测试副本** 的 `.minecraft/mods`，替换旧版 Factory Automation JAR 后重新启动游戏。`-dev-dev.jar` 是开发制品，`-sources.jar` 是源码，不放入游戏。多人游戏需要客户端和服务端安装相同版本；类别输出卡使用实例已安装的 UniMixins 0.3.1。`0.5.1-dev` 在首次主菜单渲染前恢复默认着色程序，修复加载结束后仍白屏/黑屏的渲染状态遗留问题。`0.5.2-dev` 增加小撮/小堆粉末独立选项（保留所有尺寸）、修复并改为双向循环翻页，删除盔甲/装备全选按钮。`0.5.3-dev` 补充普通粉末独立选项。`0.5.4-dev` 增加升级/降级连锁半径，可跨间隙选择同型号方块。
+将 `build/libs/factoryautomation-0.6.0-dev.jar` 安装到 **GTNH 2.9.0-RC-1 独立测试副本** 的 `.minecraft/mods`，替换旧版 Factory Automation JAR 后重新启动游戏。`-dev-dev.jar` 是开发制品，`-sources.jar` 是源码，不放入游戏。多人游戏需要客户端和服务端安装相同版本；类别输出卡使用实例已安装的 UniMixins 0.3.1。`0.5.1-dev` 在首次主菜单渲染前恢复默认着色程序，修复加载结束后仍白屏/黑屏的渲染状态遗留问题。`0.5.2-dev` 增加小撮/小堆粉末独立选项（保留所有尺寸）、修复并改为双向循环翻页，删除盔甲/装备全选按钮。`0.5.3-dev` 补充普通粉末独立选项。`0.5.4-dev` 增加升级/降级连锁半径，可跨间隙选择同型号方块。
+
+`0.6.0-dev` 增加编号 ME 网络接入点和六种 GT 无线 ME 总线／仓室。接入点自动编号，可修改编号与名称；直接右击无线仓室，在原有界面点击“编号网络”图标，进入统一搜索、绑定与断开页面，无需指令道具。支持原生 AE 内存卡复制绑定，并可从网络页返回原仓室配置。保留原 GT 取料、缓存、过滤逻辑及 AE 电力、频道与权限检查；接入点离线不清除绑定，恢复后自动重连。当前范围不是 AE 贴在容器上的原生输入／输出部件，详见[使用与验收说明](docs/Wireless-ME-Networks.md)。
+
+合并版本同时包含 `0.5.10-dev` 的材料数量预览修复；无线仓室代理与 StructureCompat 库存记账的 Mixin 均保留。
 
 `0.5.5-dev` 补齐多方块结构中的管道方块、物品管道方块和超导电磁线圈：读取投影仪登记通道与线圈电压接口，自动生成双向等级链，并沿用连锁半径、预览及取料功能。具体系列与验证步骤见[结构管道和超导电磁线圈适配](docs/Structural-Pipes-and-Solenoid-Upgrades.md)。框架按用户要求不纳入升级范围。
 

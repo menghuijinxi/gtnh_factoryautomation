@@ -24,6 +24,7 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
         if (loadedMods.contains("appliedenergistics2")) {
             mixins.add("MixinPartExportBus");
             mixins.add("MixinUpgradeInventory");
+            mixins.add("MixinWirelessProxy");
             if (FMLCommonHandler.instance()
                 .getSide()
                 .isClient()) mixins.add("MixinGuiUpgradeable");
