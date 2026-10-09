@@ -55,9 +55,7 @@ public final class GuiUpgrade extends GuiContainer {
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         confirm.displayString = StatCollector.translateToLocalFormatted(
             "factoryautomation.gui.confirm_mode",
-            StatCollector.translateToLocal(
-                container.direction()
-                    .translationKey()));
+            StatCollector.translateToLocal(operationKey()));
         confirm.enabled = container.status() == UpgradeFailure.READY && container.count() > 0
             && (container.creative() || container.available() >= container.count());
         single.enabled = container.connected();
@@ -97,9 +95,7 @@ public final class GuiUpgrade extends GuiContainer {
             StatCollector.translateToLocalFormatted(
                 container.energyAxis() == null ? "factoryautomation.gui.title_mode"
                     : "factoryautomation.gui.title_energy_axis",
-                StatCollector.translateToLocal(
-                    container.direction()
-                        .translationKey()),
+                StatCollector.translateToLocal(operationKey()),
                 container.energyAxis() == null ? ""
                     : StatCollector.translateToLocal(
                         container.energyAxis()
@@ -156,5 +152,12 @@ public final class GuiUpgrade extends GuiContainer {
 
     private static String text(String key) {
         return StatCollector.translateToLocal("factoryautomation.gui." + key);
+    }
+
+    private String operationKey() {
+        return container.energyAxis() == null ? container.direction()
+            .translationKey()
+            : container.energyAxis()
+                .operationKey(container.direction());
     }
 }

@@ -143,4 +143,23 @@ public class PreviewQueryTest {
             buffer.release();
         }
     }
+
+    @Test
+    public void connectionFlagSurvivesPacketsAndInvalidatesVoltageOrAmperageReplies() {
+        PreviewResponse old = response(query.request(0, target, 11 | 16, 2));
+        PreviewRequest request = query.request(0, target, 11 | 32, 2);
+        PreviewResponse current = response(request);
+        assertFalse(query.accepts(old, 0, target, 11 | 32, 2));
+        assertTrue(query.accepts(current, 0, target, 11 | 32, 2));
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            current.toBytes(buffer);
+            PreviewResponse decoded = new PreviewResponse();
+            decoded.fromBytes(buffer);
+            assertEquals(11 | 32, decoded.flags);
+            assertTrue(query.accepts(decoded, 0, target, 11 | 32, 2));
+        } finally {
+            buffer.release();
+        }
+    }
 }

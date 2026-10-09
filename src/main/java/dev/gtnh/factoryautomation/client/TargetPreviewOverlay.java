@@ -34,6 +34,7 @@ import dev.gtnh.factoryautomation.network.PreviewQuery;
 import dev.gtnh.factoryautomation.network.PreviewResponse;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 import dev.gtnh.factoryautomation.upgrade.DetectionResult;
+import dev.gtnh.factoryautomation.upgrade.EnergyUpgradeAxis;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 import dev.gtnh.factoryautomation.upgrade.UpgradeException;
@@ -53,6 +54,7 @@ public final class TargetPreviewOverlay {
     private String signature;
     private ItemStack targetItem;
     private UpgradeDirection direction;
+    private EnergyUpgradeAxis energyAxis;
     private boolean connected;
     private int chainRadius;
     private List<AxisAlignedBB> outlines = Collections.emptyList();
@@ -130,6 +132,7 @@ public final class TargetPreviewOverlay {
             position = p;
             signature = nextSignature;
             direction = mode;
+            energyAxis = detector.isEnergyHatch(result) ? settings.energyAxis() : null;
             connected = settings.connected();
             chainRadius = settings.chainRadius();
             targetItem = target;
@@ -207,6 +210,8 @@ public final class TargetPreviewOverlay {
             && position.z == hit.blockZ
             && direction == ToolSettings.read(mc.thePlayer.getHeldItem())
                 .direction()
+            && settingsFlags == ToolSettings.read(mc.thePlayer.getHeldItem())
+                .flags()
             && connected == ToolSettings.read(mc.thePlayer.getHeldItem())
                 .connected()
             && chainRadius == ToolSettings.read(mc.thePlayer.getHeldItem())
@@ -289,7 +294,8 @@ public final class TargetPreviewOverlay {
         String name = StatCollector.translateToLocalFormatted(
             materials == null && !mc.thePlayer.capabilities.isCreativeMode ? "factoryautomation.preview.target_example"
                 : "factoryautomation.preview.target",
-            StatCollector.translateToLocal(direction.translationKey()),
+            StatCollector
+                .translateToLocal(energyAxis == null ? direction.translationKey() : energyAxis.operationKey(direction)),
             targetItem.getDisplayName());
         String count = selectionStatus == UpgradeFailure.READY ? StatCollector.translateToLocalFormatted(
             "factoryautomation.preview.count",
@@ -371,6 +377,7 @@ public final class TargetPreviewOverlay {
         signature = null;
         targetItem = null;
         direction = null;
+        energyAxis = null;
         connected = false;
         outlines = Collections.emptyList();
         selectedCount = 0;

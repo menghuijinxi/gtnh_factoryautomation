@@ -11,6 +11,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import dev.gtnh.factoryautomation.item.ToolSettings;
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.GTValues;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
@@ -68,9 +69,12 @@ public final class MachineStateAdapter {
             : null;
         MachineStateMigration.Profile profile = old == null ? null : profile(old.getClass());
         boolean energyPair = old != null && next != null
-            && energyKind(old).isPresent()
-            && energyKind(old).equals(energyKind(next));
-        // Reviewed input hatches can cross the 2A/multi implementation boundary within one connection type.
+            && EnergyHatchFamily.canMigrate(energyKind(old).orElse(null), energyKind(next).orElse(null));
+        if (energyPair && !energyKind(old).equals(energyKind(next))
+            && ToolSettings.read(player.getHeldItem())
+                .energyAxis() != EnergyUpgradeAxis.CONNECTION)
+            throw new UpgradeException(UpgradeFailure.MACHINE_ADAPTER);
+        // Only reviewed receivers can cross implementation and wired/wireless connection boundaries.
         if (old == null || next == null
             || profile == null
             || profile(next.getClass()) == null
@@ -78,8 +82,8 @@ public final class MachineStateAdapter {
             throw new UpgradeException(UpgradeFailure.MACHINE_ADAPTER);
         }
         NBTTagCompound state = save(base);
-        boolean wireless = old.getClass() == MTEWirelessEnergy.class
-            || profile == MachineStateMigration.Profile.WIRELESS_MULTI;
+        boolean wireless = energyKind(old).orElse(null) == EnergyHatchFamily.Kind.WIRELESS
+            || energyKind(next).orElse(null) == EnergyHatchFamily.Kind.WIRELESS;
         if (wireless) WirelessHatchState.validateOwner(state.getString("mOwnerUuid"), base.getOwnerUuid());
         if (state.getBoolean("mLockUpgrade") && !player.getUniqueID()
             .equals(base.getOwnerUuid())) {
@@ -219,7 +223,7 @@ public final class MachineStateAdapter {
 
     private static int plannedAmperes(IMetaTileEntity old, IMetaTileEntity target, NBTTagCompound original)
         throws UpgradeException {
-        if (!energyKind(old).isPresent() || !energyKind(old).equals(energyKind(target)))
+        if (!EnergyHatchFamily.canMigrate(energyKind(old).orElse(null), energyKind(target).orElse(null)))
             throw new UpgradeException(UpgradeFailure.MACHINE_ADAPTER);
         int oldMaximum = ratedAmperes(old);
         int configured = original.hasKey("amperes") ? original.getInteger("amperes") : oldMaximum;

@@ -74,4 +74,13 @@ public final class UpgradePreview {
                 .getFamily()
                 .startsWith(EnergyHatchFamily.PREFIX);
     }
+
+    public String operationKey() {
+        return energyHatch() ? energyAxis.operationKey(direction) : direction.translationKey();
+    }
+
+    public String completedKey() {
+        return energyHatch() && energyAxis == EnergyUpgradeAxis.CONNECTION ? "factoryautomation.switch.completed"
+            : direction.completedKey();
+    }
 }

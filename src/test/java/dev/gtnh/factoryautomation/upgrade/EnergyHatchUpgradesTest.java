@@ -88,7 +88,8 @@ public class EnergyHatchUpgradesTest {
     @Test
     public void actualTriangularLaserRegistrationsSupportBothAxesAndAllBoundaries() {
         int[] amperages = { 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216 };
-        for (EnergyUpgradeAxis axis : EnergyUpgradeAxis.values()) {
+        for (EnergyUpgradeAxis axis : new EnergyUpgradeAxis[] { EnergyUpgradeAxis.VOLTAGE,
+            EnergyUpgradeAxis.AMPERAGE }) {
             List<UpgradeEntry> entries = new ArrayList<>();
             for (int i = 0; i < amperages.length; i++) {
                 for (int voltage = 5 + i; voltage <= 13; voltage++)

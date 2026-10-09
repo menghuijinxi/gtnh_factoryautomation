@@ -36,16 +36,18 @@ public final class GregTechUpgradeDetector {
 
     private final UpgradeIndex index;
     private final UpgradeIndex amperageIndex;
+    private final EnergyConnectionIndex connectionIndex;
     private final int glassCount;
     private final Map<Integer, String> primaryGlasses;
     private final Map<String, ItemStack> targets;
     private final Map<String, DetectionResult> unsupportedMachines;
 
-    private GregTechUpgradeDetector(UpgradeIndex index, UpgradeIndex amperageIndex, int glassCount,
-        Map<Integer, String> primaryGlasses, Map<String, ItemStack> targets,
-        Map<String, DetectionResult> unsupportedMachines) {
+    private GregTechUpgradeDetector(UpgradeIndex index, UpgradeIndex amperageIndex,
+        EnergyConnectionIndex connectionIndex, int glassCount, Map<Integer, String> primaryGlasses,
+        Map<String, ItemStack> targets, Map<String, DetectionResult> unsupportedMachines) {
         this.index = index;
         this.amperageIndex = amperageIndex;
+        this.connectionIndex = connectionIndex;
         this.glassCount = glassCount;
         this.primaryGlasses = primaryGlasses;
         this.targets = targets;
@@ -55,6 +57,7 @@ public final class GregTechUpgradeDetector {
     public static GregTechUpgradeDetector create() {
         List<UpgradeEntry> entries = new ArrayList<>();
         List<UpgradeEntry> amperageEntries = new ArrayList<>();
+        List<EnergyConnectionIndex.Rating> energyRatings = new ArrayList<>();
         List<UpgradeEntry> glasses = new ArrayList<>();
         Map<Integer, String> primaryGlasses = new HashMap<>();
         Map<String, ItemStack> targets = new HashMap<>();
@@ -127,6 +130,8 @@ public final class GregTechUpgradeDetector {
                 int ratedAmperes = machine instanceof MTEHatchEnergyMulti ? ((MTEHatchEnergyMulti) machine).maxAmperes
                     : (int) ((gregtech.api.metatileentity.MetaTileEntity) machine).maxAmperesIn();
                 if (ratedAmperes > 0) {
+                    energyRatings.add(
+                        new EnergyConnectionIndex.Rating(key, energyKind.get(), tier, ratedAmperes, voltageName(tier)));
                     entries.add(
                         EnergyHatchFamily.entry(
                             key,
@@ -173,6 +178,7 @@ public final class GregTechUpgradeDetector {
         return new GregTechUpgradeDetector(
             new UpgradeIndex(entries, Collections.singleton("glass:grade")),
             new UpgradeIndex(amperageEntries),
+            new EnergyConnectionIndex(energyRatings),
             new UpgradeIndex(glasses).size(),
             primaryGlasses,
             targets,
@@ -227,6 +233,7 @@ public final class GregTechUpgradeDetector {
 
     private DetectionResult detectMachine(int id, UpgradeDirection direction, EnergyUpgradeAxis axis) {
         String key = machineKey(id);
+        if (axis == EnergyUpgradeAxis.CONNECTION && connectionIndex.contains(key)) return connectionIndex.detect(key);
         if (axis == EnergyUpgradeAxis.AMPERAGE && amperageIndex.contains(key))
             return amperageIndex.detect(key, direction);
         if (index.contains(key)) return index.detect(key, direction);
@@ -287,6 +294,13 @@ public final class GregTechUpgradeDetector {
 
     public List<DetectionResult> getTargetGrades(DetectionResult result, UpgradeDirection direction,
         EnergyUpgradeAxis axis) {
+        if (axis == EnergyUpgradeAxis.CONNECTION && result.getSource() != null
+            && connectionIndex.contains(
+                result.getSource()
+                    .getKey()))
+            return connectionIndex.targets(
+                result.getSource()
+                    .getKey());
         if (axis == EnergyUpgradeAxis.AMPERAGE && result.getSource() != null
             && amperageIndex.contains(
                 result.getSource()
@@ -304,6 +318,12 @@ public final class GregTechUpgradeDetector {
 
     public int variantCount() {
         return index.size();
+    }
+
+    public boolean isEnergyHatch(DetectionResult result) {
+        return result.getSource() != null && connectionIndex.contains(
+            result.getSource()
+                .getKey());
     }
 
     public int familyCount() {

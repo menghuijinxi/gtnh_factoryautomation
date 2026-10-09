@@ -45,10 +45,9 @@ public final class FactoryCommandItem extends Item {
                 UpgradeFailure result = plan.failure == UpgradeFailure.READY ? service.confirm(serverPlayer, plan)
                     : plan.failure;
                 player.addChatMessage(
-                    result == UpgradeFailure.SUCCESS ? new ChatComponentTranslation(
-                        settings.direction()
-                            .completedKey(),
-                        plan.positions.size()) : new ChatComponentTranslation(result.translationKey()));
+                    result == UpgradeFailure.SUCCESS
+                        ? new ChatComponentTranslation(plan.completedKey(), plan.positions.size())
+                        : new ChatComponentTranslation(result.translationKey()));
             }
         }
         return true;

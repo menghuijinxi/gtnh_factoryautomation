@@ -126,6 +126,8 @@ public final class UpgradeService {
                 return UpgradeFailure.NO_HIGHER;
             case NO_LOWER_REGISTERED:
                 return UpgradeFailure.NO_LOWER;
+            case NO_CONNECTION_REGISTERED:
+                return UpgradeFailure.NO_CONNECTION;
             case UNKNOWN_FAMILY:
                 return UpgradeFailure.UNKNOWN_FAMILY;
             case UNLOADED:

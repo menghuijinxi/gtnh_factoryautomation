@@ -80,4 +80,31 @@ public class ContainerSettingsTest {
         assertEquals(5, upgrade.chainRadius());
         assertEquals(23, upgrade.materialCount(0));
     }
+
+    @Test
+    public void connectionActionSyncIsSeparateFromDirectionRadiusAndCounts() {
+        ContainerSettings settings = new ContainerSettings();
+        settings.updateProgressBar(0, ToolSettings.DEFAULT | ToolSettings.CONNECTION);
+        settings.updateProgressBar(1, 3);
+        assertEquals(
+            EnergyUpgradeAxis.CONNECTION,
+            settings.settings()
+                .energyAxis());
+        assertEquals(
+            3,
+            settings.settings()
+                .chainRadius());
+        ContainerUpgrade upgrade = new ContainerUpgrade(new BlockPos(0, 64, 0));
+        upgrade.updateProgressBar(41, 2);
+        upgrade.updateProgressBar(5, 1);
+        upgrade.updateProgressBar(40, 3);
+        upgrade.updateProgressBar(8, 4);
+        assertEquals(EnergyUpgradeAxis.CONNECTION, upgrade.energyAxis());
+        assertEquals(
+            "factoryautomation.mode.switch",
+            upgrade.energyAxis()
+                .operationKey(upgrade.direction()));
+        assertEquals(3, upgrade.chainRadius());
+        assertEquals(4, upgrade.materialCount(0));
+    }
 }

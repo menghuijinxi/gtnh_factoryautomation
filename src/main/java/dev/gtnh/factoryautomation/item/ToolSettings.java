@@ -15,6 +15,7 @@ public final class ToolSettings {
     public static final int DOWNGRADE = 4;
     public static final int CONNECTED = 8;
     public static final int AMPERAGE = 16;
+    public static final int CONNECTION = 32;
     public static final int DEFAULT = CONFIRM | PREVIEW | CONNECTED;
     private static final String TAG = "FactoryAutomationSettings";
     private static final String RADIUS_TAG = "FactoryAutomationChainRadius";
@@ -26,7 +27,8 @@ public final class ToolSettings {
     }
 
     public ToolSettings(int flags, int chainRadius) {
-        this.flags = flags & (CONFIRM | PREVIEW | DOWNGRADE | CONNECTED | AMPERAGE);
+        int recognized = flags & (CONFIRM | PREVIEW | DOWNGRADE | CONNECTED | AMPERAGE | CONNECTION);
+        this.flags = (recognized & CONNECTION) == 0 ? recognized : recognized & ~AMPERAGE;
         this.chainRadius = Math
             .max(ConnectedScan.MIN_CHAIN_RADIUS, Math.min(ConnectedScan.MAX_CHAIN_RADIUS, chainRadius));
     }
@@ -75,7 +77,15 @@ public final class ToolSettings {
     }
 
     public EnergyUpgradeAxis energyAxis() {
+        if ((flags & CONNECTION) != 0) return EnergyUpgradeAxis.CONNECTION;
         return (flags & AMPERAGE) == 0 ? EnergyUpgradeAxis.VOLTAGE : EnergyUpgradeAxis.AMPERAGE;
+    }
+
+    public ToolSettings cycleEnergyAxis() {
+        int cleared = flags & ~(AMPERAGE | CONNECTION);
+        int next = energyAxis() == EnergyUpgradeAxis.VOLTAGE ? AMPERAGE
+            : energyAxis() == EnergyUpgradeAxis.AMPERAGE ? CONNECTION : 0;
+        return new ToolSettings(cleared | next, chainRadius);
     }
 
     public ToolSettings toggle(int option) {

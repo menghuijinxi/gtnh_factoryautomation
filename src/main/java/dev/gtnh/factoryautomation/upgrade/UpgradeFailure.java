@@ -27,7 +27,8 @@ public enum UpgradeFailure {
     SUCCESS,
     NO_LOWER,
     ENERGY_CAPACITY,
-    SCAN_LIMIT;
+    SCAN_LIMIT,
+    NO_CONNECTION;
 
     public String translationKey() {
         return "factoryautomation.upgrade." + name().toLowerCase(java.util.Locale.ROOT);

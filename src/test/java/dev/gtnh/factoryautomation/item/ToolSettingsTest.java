@@ -167,4 +167,41 @@ public class ToolSettingsTest {
             ToolSettings.read(new ItemStack(new Item()))
                 .energyAxis());
     }
+
+    @Test
+    public void energyActionCyclesThreeWaysAndOldAmperageToolsKeepTheirMeaning() {
+        ToolSettings original = new ToolSettings(ToolSettings.DEFAULT).withChainRadius(4)
+            .withConnected(false)
+            .toggle(ToolSettings.DOWNGRADE);
+        ToolSettings amperage = original.cycleEnergyAxis();
+        assertEquals(EnergyUpgradeAxis.AMPERAGE, amperage.energyAxis());
+        ToolSettings connection = amperage.cycleEnergyAxis();
+        assertEquals(EnergyUpgradeAxis.CONNECTION, connection.energyAxis());
+        assertEquals(0, connection.flags() & ToolSettings.AMPERAGE);
+        ItemStack tool = new ItemStack(new Item());
+        connection.write(tool);
+        assertEquals(
+            EnergyUpgradeAxis.CONNECTION,
+            ToolSettings.read(tool)
+                .energyAxis());
+        assertEquals(
+            4,
+            ToolSettings.read(tool)
+                .chainRadius());
+        assertEquals(
+            UpgradeDirection.DOWNGRADE,
+            ToolSettings.read(tool)
+                .direction());
+        assertFalse(
+            ToolSettings.read(tool)
+                .connected());
+        assertEquals(
+            original.flags(),
+            connection.cycleEnergyAxis()
+                .flags());
+        assertEquals(EnergyUpgradeAxis.AMPERAGE, new ToolSettings(ToolSettings.AMPERAGE).energyAxis());
+        assertEquals(
+            ToolSettings.CONNECTION,
+            new ToolSettings(ToolSettings.CONNECTION | ToolSettings.AMPERAGE).flags());
+    }
 }

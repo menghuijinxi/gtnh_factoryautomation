@@ -59,7 +59,7 @@ public final class ContainerSettings extends Container {
                 settings = settings.toggle(ToolSettings.DOWNGRADE);
                 break;
             case ENERGY_AXIS:
-                settings = settings.toggle(ToolSettings.AMPERAGE);
+                settings = settings.cycleEnergyAxis();
                 break;
             case RADIUS_DECREASE:
                 settings = settings.withChainRadius(settings.chainRadius() - 1);

@@ -122,7 +122,7 @@ public final class ContainerUpgrade extends Container {
                 if (status != UpgradeFailure.READY) return false;
                 status = service.confirm(owner, preview);
                 if (status == UpgradeFailure.SUCCESS) {
-                    owner.addChatMessage(new ChatComponentTranslation(direction.completedKey(), count));
+                    owner.addChatMessage(new ChatComponentTranslation(preview.completedKey(), count));
                     owner.closeScreen();
                     return true;
                 }
@@ -218,7 +218,8 @@ public final class ContainerUpgrade extends Container {
     @Override
     public void updateProgressBar(int id, int value) {
         if (id == AXIS_PROPERTY) {
-            energyAxis = value == 0 ? EnergyUpgradeAxis.VOLTAGE : value == 1 ? EnergyUpgradeAxis.AMPERAGE : null;
+            energyAxis = value >= 0 && value < EnergyUpgradeAxis.values().length ? EnergyUpgradeAxis.values()[value]
+                : null;
             return;
         }
         if (id == RADIUS_PROPERTY) {

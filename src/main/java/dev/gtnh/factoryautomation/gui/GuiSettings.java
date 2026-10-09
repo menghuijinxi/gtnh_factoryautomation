@@ -96,8 +96,16 @@ public final class GuiSettings extends GuiContainer {
     protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
         fontRendererObj
             .drawString(StatCollector.translateToLocal("factoryautomation.settings.title"), 20, 15, 0xE6F4FF);
-        fontRendererObj
-            .drawSplitString(StatCollector.translateToLocal("factoryautomation.settings.help"), 20, 178, 280, 0xA6BECE);
+        fontRendererObj.drawSplitString(
+            StatCollector.translateToLocal(
+                container.settings()
+                    .energyAxis() == dev.gtnh.factoryautomation.upgrade.EnergyUpgradeAxis.CONNECTION
+                        ? "factoryautomation.settings.help_connection"
+                        : "factoryautomation.settings.help"),
+            20,
+            178,
+            280,
+            0xA6BECE);
         String radius = StatCollector.translateToLocalFormatted(
             "factoryautomation.settings.radius",
             container.settings()

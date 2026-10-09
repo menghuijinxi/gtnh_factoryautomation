@@ -15,7 +15,8 @@ public final class DetectionResult {
         UNSUPPORTED,
         UNLOADED,
         NO_LOWER_REGISTERED,
-        EQUIVALENT
+        EQUIVALENT,
+        NO_CONNECTION_REGISTERED
     }
 
     private final Status status;

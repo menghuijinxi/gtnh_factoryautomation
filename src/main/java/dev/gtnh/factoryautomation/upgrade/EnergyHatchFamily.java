@@ -20,6 +20,14 @@ final class EnergyHatchFamily {
 
     private EnergyHatchFamily() {}
 
+    static boolean oppositeConnection(Kind source, Kind target) {
+        return source != null && target != null && ((source == Kind.WIRELESS) != (target == Kind.WIRELESS));
+    }
+
+    static boolean canMigrate(Kind source, Kind target) {
+        return source != null && target != null && (source == target || oppositeConnection(source, target));
+    }
+
     static Optional<Kind> kind(String className, String superclassName) {
         if (STANDARD.equals(className) && HATCH.equals(superclassName)
             || MULTI.equals(className) && HATCH.equals(superclassName)) return Optional.of(Kind.WIRED);
@@ -31,7 +39,10 @@ final class EnergyHatchFamily {
 
     static UpgradeEntry entry(String key, Kind kind, int voltageTier, int ratedAmperes, EnergyUpgradeAxis axis,
         String voltageName) {
-        if (kind == null || voltageTier < 0 || ratedAmperes <= 0) throw new IllegalArgumentException("Invalid rating");
+        if (kind == null || voltageTier < 0
+            || ratedAmperes <= 0
+            || axis == null
+            || axis == EnergyUpgradeAxis.CONNECTION) throw new IllegalArgumentException("Invalid rating or axis");
         String family = PREFIX + kind
             + (axis == EnergyUpgradeAxis.VOLTAGE ? "|amperes:" + ratedAmperes : "|voltage:" + voltageTier);
         return new UpgradeEntry(
