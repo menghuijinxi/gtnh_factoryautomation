@@ -7,8 +7,10 @@ import java.util.UUID;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 
+import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridConnection;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.energy.IEnergyGrid;
 import appeng.core.worlddata.WorldData;
 
 public final class WirelessBinding {
@@ -22,6 +24,7 @@ public final class WirelessBinding {
     private IGridNode source;
     private IGridNode target;
     private TileNetworkAccessPoint targetPoint;
+    private IGrid energyGrid;
     private final Map<TileNetworkAccessPoint, Long> failedPoints = new IdentityHashMap<>();
     private long retryAt;
     private String status = "unbound";
@@ -43,11 +46,13 @@ public final class WirelessBinding {
     }
 
     public String status() {
+        if (endpoint != null && endpoint.energyOnly() && targetPoint != null) energySource();
         return status;
     }
 
     public void bind(UUID id, EntityPlayer player) {
         disconnect();
+        if (endpoint.tile() instanceof TileWirelessEnergyReceiver receiver) receiver.resetMeter();
         failedPoints.clear();
         retryAt = 0;
         network = id;
@@ -103,6 +108,10 @@ public final class WirelessBinding {
             return;
         }
         if (currentSource.getPlayerID() != playerId) currentSource.setPlayerID(playerId);
+        if (endpoint.energyOnly()) {
+            tickEnergy(currentSource);
+            return;
+        }
         if (connection != null && (source != currentSource || !hasConnection(currentSource)
             || !WirelessRuntime.loaded(targetPoint)
             || !network.equals(targetPoint.network())
@@ -187,6 +196,81 @@ public final class WirelessBinding {
         }
     }
 
+    /** Resolved once per scheduler pass. Energy-only bindings neither reserve channels nor create grid connections. */
+    private void tickEnergy(IGridNode currentSource) {
+        if (energySource() != null && WirelessRuntime.compatible(targetPoint)) return;
+        disconnect();
+        String blocked = "offline";
+        for (TileNetworkAccessPoint point : WirelessRuntime.accesses(network)) {
+            if (!WirelessRuntime.compatible(point)) {
+                if ("offline".equals(blocked)) blocked = "network_mismatch";
+                continue;
+            }
+            if (!WirelessRuntime.permitted(point, playerId)) {
+                blocked = "denied";
+                continue;
+            }
+            IGridNode node = point.getProxy()
+                .getNode();
+            if (node == null || node.getGrid() == null) continue;
+            if (node.getGrid() == currentSource.getGrid()) {
+                blocked = "same_network";
+                continue;
+            }
+            source = currentSource;
+            target = node;
+            targetPoint = point;
+            energyGrid = node.getGrid();
+            if (energySource() != null) return;
+        }
+        status = blocked;
+    }
+
+    /**
+     * Constant-time validation at each draw: no network scans, chunk loading or dependence on child power/ channels.
+     */
+    public IEnergyGrid energySource() {
+        if (!endpoint.energyOnly()) return null;
+        if (network == null || !endpoint.loaded()) {
+            disconnect();
+            status = network == null ? "unbound" : "offline";
+            return null;
+        }
+        String unavailable = null;
+        WirelessNetworkData data = WirelessNetworkData.get();
+        if (!data.worldId()
+            .equals(world)
+            || data.directory()
+                .get(network) == null)
+            unavailable = "missing";
+        else if (boundBy == null || !boundBy.equals(endpoint.owner())) unavailable = "denied";
+        else if (targetPoint == null) return null;
+        else if (!WirelessRuntime.loaded(targetPoint) || !network.equals(targetPoint.network())
+            || endpoint.proxy()
+                .getNode() != source
+            || source == null
+            || targetPoint.getProxy()
+                .getNode() != target
+            || target == null
+            || target.getGrid() != energyGrid) unavailable = "offline";
+        else if (source.getGrid() == energyGrid) unavailable = "same_network";
+        else if (!WirelessRuntime.permitted(targetPoint, playerId)) unavailable = "denied";
+        if (unavailable != null) {
+            disconnect();
+            status = unavailable;
+            return null;
+        }
+        IEnergyGrid energy = energyGrid.getCache(IEnergyGrid.class);
+        if (energy == null) {
+            disconnect();
+            status = "offline";
+            return null;
+        }
+        // The source's power flag is delayed by AE. Querying its actual storage also permits cold startup.
+        status = energy.isNetworkPowered() ? "online" : "no_power";
+        return energy;
+    }
+
     private boolean hasConnection(IGridNode node) {
         if (connection == null) return false;
         for (IGridConnection current : node.getConnections()) if (current == connection) return true;
@@ -199,6 +283,7 @@ public final class WirelessBinding {
         source = null;
         target = null;
         targetPoint = null;
+        energyGrid = null;
     }
 
     public void save(NBTTagCompound tag) {

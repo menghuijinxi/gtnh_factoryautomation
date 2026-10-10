@@ -89,7 +89,9 @@ public final class BlockWirelessDevice extends BlockContainer {
     }
 
     public void openNativeGui(EntityPlayer player, TileEntity tile) {
-        if (tile instanceof TileWirelessBus bus && bus.part() != null) {
+        if (type == WirelessAEType.ENERGY_RECEIVER) {
+            player.openGui(FactoryAutomation.instance, 3, tile.getWorldObj(), tile.xCoord, tile.yCoord, tile.zCoord);
+        } else if (tile instanceof TileWirelessBus bus && bus.part() != null) {
             Platform.openGUI(
                 player,
                 tile,
@@ -118,7 +120,8 @@ public final class BlockWirelessDevice extends BlockContainer {
             return true;
         }
         if (world.isRemote) return true;
-        if (tile instanceof TileWirelessBus bus && bus.part() != null) bus.part()
+        if (type == WirelessAEType.ENERGY_RECEIVER) openNativeGui(player, tile);
+        else if (tile instanceof TileWirelessBus bus && bus.part() != null) bus.part()
             .onActivate(player, Vec3.createVectorHelper(hitX, hitY, hitZ));
         else type.originalBlock()
             .onBlockActivated(world, x, y, z, player, side, hitX, hitY, hitZ);

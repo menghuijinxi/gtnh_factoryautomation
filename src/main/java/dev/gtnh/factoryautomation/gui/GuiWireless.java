@@ -102,7 +102,7 @@ public final class GuiWireless extends GuiContainer {
 
     private void refreshButtons() {
         boolean accessPoint = snapshot != null && snapshot.accessPoint;
-        back.visible = snapshot != null && !accessPoint;
+        back.visible = snapshot != null && !accessPoint && !snapshot.energyReceiver;
         save.visible = accessPoint;
         save.enabled = accessPoint && !snapshot.network.isEmpty();
         disconnect.visible = snapshot != null && !accessPoint;
@@ -302,9 +302,15 @@ public final class GuiWireless extends GuiContainer {
 
     @Override
     protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
-        fontRendererObj.drawString(text("title"), back.visible ? 38 : 12, 9, 0xFFFFFF);
+        fontRendererObj.drawString(
+            text(snapshot != null && snapshot.energyReceiver ? "energy_title" : "title"),
+            back.visible ? 38 : 12,
+            9,
+            0xFFFFFF);
         if (snapshot == null) return;
         String current = snapshot.number == 0 ? text("status.unbound") : "#" + snapshot.number + " " + snapshot.name;
+        if (snapshot.energyReceiver)
+            current = StatCollector.translateToLocalFormatted("factoryautomation.wireless.energy_source", current);
         fontRendererObj.drawString(fontRendererObj.trimStringToWidth(current, 173), 12, 28, 0xFFFFFF);
         fontRendererObj.drawString(
             fontRendererObj.trimStringToWidth(
@@ -323,6 +329,15 @@ public final class GuiWireless extends GuiContainer {
         if (snapshot.accessPoint) fontRendererObj.drawString(text("number"), 12, 212, 0xFFFFFF);
         else if (!snapshot.error.isEmpty()) {
             fontRendererObj.drawString(text("error." + snapshot.error), 12, 212, 0xF0AAAA);
+        } else if (snapshot.energyReceiver) {
+            fontRendererObj.drawString(text("energy_hint"), 12, 198, 0xB8DDB5);
+            fontRendererObj.drawString(
+                StatCollector.translateToLocalFormatted(
+                    "factoryautomation.wireless.energy_rate",
+                    String.format(java.util.Locale.ROOT, "%.2f", snapshot.transferRate)),
+                12,
+                212,
+                0xB8DDB5);
         }
         if (snapshot.accessPoint && !snapshot.error.isEmpty()) {
             fontRendererObj.drawString(text("error." + snapshot.error), 45, 198, 0xF0AAAA);

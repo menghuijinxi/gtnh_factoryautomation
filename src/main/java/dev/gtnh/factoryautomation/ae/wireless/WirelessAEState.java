@@ -48,6 +48,11 @@ public final class WirelessAEState implements WirelessEndpoint {
     }
 
     @Override
+    public boolean energyOnly() {
+        return tile instanceof TileWirelessEnergyReceiver;
+    }
+
+    @Override
     public void openGui(EntityPlayer player) {
         if (tile.getBlockType() instanceof BlockWirelessDevice block) block.openNativeGui(player, tile);
     }

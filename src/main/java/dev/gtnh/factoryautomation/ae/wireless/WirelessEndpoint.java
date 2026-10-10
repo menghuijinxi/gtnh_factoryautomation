@@ -18,5 +18,9 @@ public interface WirelessEndpoint {
 
     boolean loaded();
 
+    default boolean energyOnly() {
+        return false;
+    }
+
     void openGui(EntityPlayer player);
 }

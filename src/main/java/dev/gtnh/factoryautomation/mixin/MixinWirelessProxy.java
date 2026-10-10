@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 import appeng.me.helpers.AENetworkProxy;
 import appeng.me.helpers.IGridProxyable;
+import dev.gtnh.factoryautomation.ae.wireless.TileWirelessEnergyReceiver;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessDevice;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessHatch;
 
@@ -24,7 +25,9 @@ public abstract class MixinWirelessProxy {
 
     @ModifyVariable(method = "setValidSides", at = @At("HEAD"), argsOnly = true, remap = false)
     private EnumSet<ForgeDirection> factoryautomation$wirelessSides(EnumSet<ForgeDirection> sides) {
-        return gp instanceof WirelessHatch || gp instanceof WirelessDevice ? EnumSet.noneOf(ForgeDirection.class)
-            : sides;
+        return gp instanceof WirelessHatch
+            || gp instanceof WirelessDevice && !(gp instanceof TileWirelessEnergyReceiver)
+                ? EnumSet.noneOf(ForgeDirection.class)
+                : sides;
     }
 }

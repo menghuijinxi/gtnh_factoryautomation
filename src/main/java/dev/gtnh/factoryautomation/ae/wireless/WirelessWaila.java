@@ -45,6 +45,11 @@ public final class WirelessWaila implements IWailaDataProvider {
         tag.setInteger("totalChannels", usage.total);
     }
 
+    public static void describeEnergy(NBTTagCompound tag, double rate) {
+        tag.setBoolean("energyReceiver", true);
+        tag.setDouble("transferRate", rate);
+    }
+
     @Override
     public NBTTagCompound getNBTData(EntityPlayerMP player, TileEntity tile, NBTTagCompound tag, World world, int x,
         int y, int z) {
@@ -64,6 +69,7 @@ public final class WirelessWaila implements IWailaDataProvider {
                 java.util.Collections.singletonList(
                     point.getProxy()
                         .getNode())));
+        if (tile instanceof TileWirelessEnergyReceiver receiver) describeEnergy(info, receiver.transferRate());
         tag.setTag(TAG, info);
         return tag;
     }
@@ -80,8 +86,10 @@ public final class WirelessWaila implements IWailaDataProvider {
                     + (info.getString("name")
                         .isEmpty() ? "" : "  " + info.getString("name"));
         lines.add(
-            EnumChatFormatting.AQUA
-                + StatCollector.translateToLocalFormatted("factoryautomation.wireless.waila_network", network));
+            EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
+                info.getBoolean("energyReceiver") ? "factoryautomation.wireless.energy_source"
+                    : "factoryautomation.wireless.waila_network",
+                network));
         lines.add(
             EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
                 "factoryautomation.wireless.waila_status",
@@ -91,6 +99,10 @@ public final class WirelessWaila implements IWailaDataProvider {
                 "factoryautomation.wireless.channels",
                 new WirelessChannels.Usage(info.getInteger("usedChannels"), info.getInteger("totalChannels"))
                     .format()));
+        if (info.getBoolean("energyReceiver")) lines.add(
+            EnumChatFormatting.GREEN + StatCollector.translateToLocalFormatted(
+                "factoryautomation.wireless.energy_rate",
+                String.format(java.util.Locale.ROOT, "%.2f", info.getDouble("transferRate"))));
         return lines;
     }
 

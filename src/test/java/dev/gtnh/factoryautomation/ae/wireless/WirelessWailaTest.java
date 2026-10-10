@@ -11,6 +11,16 @@ import org.junit.Test;
 public class WirelessWailaTest {
 
     @Test
+    public void energyReceiverDescriptionUsesActualRateWithoutImplyingChannelConsumption() {
+        NBTTagCompound tag = WirelessWaila.describe(UUID.randomUUID(), null, "offline");
+        WirelessWaila.describeEnergy(tag, 22.5);
+        assertTrue(tag.getBoolean("energyReceiver"));
+        assertEquals(22.5, tag.getDouble("transferRate"), 0);
+        assertFalse(tag.getBoolean("channels"));
+        assertFalse(tag.hasKey("owner"));
+    }
+
+    @Test
     public void accessPointDescriptionCarriesChannelCountsWithoutChangingOtherWirelessDevices() {
         NBTTagCompound tag = WirelessWaila.describe(null, null, "unconnected");
         assertFalse(tag.getBoolean("channels"));

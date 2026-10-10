@@ -76,6 +76,8 @@ public class WirelessPacketsTest {
         original.loadedPoints = 1;
         original.usedChannels = 12;
         original.totalChannels = 32;
+        original.energyReceiver = true;
+        original.transferRate = 512.25;
         original.rows
             .add(new WirelessSnapshot.Row(65536, "main", original.network, "offline", 2, 1, false, true, 12, 64));
         original.rows.add(
@@ -104,6 +106,8 @@ public class WirelessPacketsTest {
             assertEquals(1, loaded.loadedPoints);
             assertEquals(12, loaded.usedChannels);
             assertEquals(32, loaded.totalChannels);
+            assertTrue(loaded.energyReceiver);
+            assertEquals(512.25, loaded.transferRate, 0);
             assertEquals(12, loaded.rows.get(0).usedChannels);
             assertEquals(64, loaded.rows.get(0).totalChannels);
             assertEquals(0, loaded.rows.get(1).usedChannels);

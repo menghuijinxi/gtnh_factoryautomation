@@ -21,7 +21,8 @@ public enum WirelessAEType {
     CHEST("wireless_chest", "", WirelessNativeTiles.Chest.class),
     FLUID_STORAGE_BUS("wireless_fluid_storage_bus", "ae2fc:fluid_storage_bus", TileWirelessBus.class),
     FLUID_EXPORT_BUS("wireless_fluid_export_bus", "ae2fc:fluid_export_face", TileWirelessBus.class),
-    IO_PORT("wireless_io_port", "", WirelessNativeTiles.IOPort.class);
+    IO_PORT("wireless_io_port", "", WirelessNativeTiles.IOPort.class),
+    ENERGY_RECEIVER("wireless_energy_receiver", "", TileWirelessEnergyReceiver.class);
 
     public final String registryName;
     public final String busTexture;
@@ -90,6 +91,10 @@ public enum WirelessAEType {
                 .definitions()
                 .blocks()
                 .iOPort();
+            case ENERGY_RECEIVER -> AEApi.instance()
+                .definitions()
+                .blocks()
+                .energyAcceptor();
             default -> throw new IllegalStateException();
         };
         return definition.maybeStack(1)

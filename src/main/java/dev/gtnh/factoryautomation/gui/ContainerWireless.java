@@ -10,6 +10,7 @@ import net.minecraft.tileentity.TileEntity;
 
 import dev.gtnh.factoryautomation.ae.wireless.NetworkDirectory;
 import dev.gtnh.factoryautomation.ae.wireless.TileNetworkAccessPoint;
+import dev.gtnh.factoryautomation.ae.wireless.TileWirelessEnergyReceiver;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessBinding;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessChannels;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessNetworkData;
@@ -95,6 +96,10 @@ public final class ContainerWireless extends Container {
         WirelessSnapshot result = new WirelessSnapshot();
         result.window = windowId;
         result.accessPoint = tile instanceof TileNetworkAccessPoint;
+        if (tile instanceof TileWirelessEnergyReceiver receiver) {
+            result.energyReceiver = true;
+            result.transferRate = receiver.transferRate();
+        }
         UUID id = binding == null ? ((TileNetworkAccessPoint) tile).network() : binding.network();
         NetworkDirectory.Entry current = WirelessNetworkData.get()
             .directory()
