@@ -1,6 +1,6 @@
 # 无线 AE 设备与编号信息框
 
-日期：2026-10-10。当前开发版本：`0.7.6-dev`。
+日期：2026-10-10。当前开发版本：`0.7.7-dev`。
 基线仍为 GTNH 2.9.0-RC-1，AE2 rv3-beta-1073-GTNH、AE2 Fluid Crafting 1.5.110-gtnh、Waila 1.19.34。
 
 ## 设备与使用
@@ -95,6 +95,27 @@ Waila 信息框为所有新设备、原有六种无线 GT 仓室、编号接入�
 本次未启动游戏或修改存档，以上游戏内验收尚待用户完成。
 
 ## 源码依据
+
+### 扳手拆卸返还无线总线（2026-10-10，0.7.7-dev）
+
+AE `PartPlacement` 在客户端的右键事件中先调用 `wrenchLogic`，再通过 `PacketPartInteraction`
+在服务端执行同一处理。原实现把宿主中的部件当作普通线缆部件，使用
+`getItemStack(PartItemStack.Wrench)` 生成原版总线掉落并调用 `removePart`，绕过无线方块自身拆卸逻辑。
+
+新增晚期 mixin，仅对 `TileWirelessBus` 拦截该扳手路径；客户端继续发送原生扳手请求，
+服务端统一调用无线方块的整机拆卸方法。普通 AE 线缆部件仍走原处理。
+在移除前生成无线方块掉落并保存原生过滤、优先级、名称和无线所有者／编号；
+原升级卡继续由方块销毁时的原生部件掉落逻辑返还，避免原版总线或升级卡重复掉落。
+保留 Forge `BreakEvent` 和 `canMineBlock` 检查，只在成功移除后放入背包，背包满则掉到地上。
+
+280 项测试及完整构建、Spotless、Checkstyle 通过。新增测试覆盖五种总线的无线掉落身份、
+原生配置和绑定数据、真实升级卡与配置分离，并检查 AE 扳手拦截调用和服务端保护／掉落顺序。
+没有启动游戏，实际扳手交互仍待用户验证。
+
+确认游戏已关闭后，已安装 `D:/Game/PrismLauncher/instances/modTest/.minecraft/mods/factoryautomation-0.7.7-dev.jar`。
+大小 312213 字节，SHA-256：`290176EDFF57B1AF354D527B57BA82DB5245B749E441D43E1BCBDC5075E41DD8`。
+旧 `0.7.6-dev` 备份至 `factoryautomation-mod-backups/wireless-bus-wrench-20261010-122325/`，
+新旧包均核对哈希，mods 目录只保留一个版本。未修改存档。
 
 ### 薄片总线、流体总线与 IO 端口（2026-10-10，0.7.6-dev）
 

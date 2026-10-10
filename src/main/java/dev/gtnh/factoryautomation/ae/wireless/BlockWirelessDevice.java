@@ -113,20 +113,7 @@ public final class BlockWirelessDevice extends BlockContainer {
         if (!(tile instanceof WirelessDevice)) return false;
         if (player.isSneaking()) {
             if (!world.isRemote && Platform.isWrench(player, player.getHeldItem(), x, y, z)) {
-                BlockEvent.BreakEvent event = new BlockEvent.BreakEvent(
-                    x,
-                    y,
-                    z,
-                    world,
-                    this,
-                    world.getBlockMetadata(x, y, z),
-                    player);
-                MinecraftForge.EVENT_BUS.post(event);
-                if (!event.isCanceled() && world.canMineBlock(player, x, y, z)) {
-                    ItemStack drop = getDrops(world, x, y, z, 0, 0).get(0);
-                    if (world.setBlockToAir(x, y, z) && !player.inventory.addItemStackToInventory(drop))
-                        player.entityDropItem(drop, 0);
-                }
+                dismantle(world, x, y, z, player);
             } else if (!world.isRemote) player.openGui(FactoryAutomation.instance, 3, world, x, y, z);
             return true;
         }
@@ -135,6 +122,25 @@ public final class BlockWirelessDevice extends BlockContainer {
             .onActivate(player, Vec3.createVectorHelper(hitX, hitY, hitZ));
         else type.originalBlock()
             .onBlockActivated(world, x, y, z, player, side, hitX, hitY, hitZ);
+        return true;
+    }
+
+    /** Both vanilla block activation and AE's earlier part-wrench packet must remove the same wireless device. */
+    public boolean dismantle(World world, int x, int y, int z, EntityPlayer player) {
+        if (world.isRemote || !(world.getTileEntity(x, y, z) instanceof WirelessDevice)) return false;
+        BlockEvent.BreakEvent event = new BlockEvent.BreakEvent(
+            x,
+            y,
+            z,
+            world,
+            this,
+            world.getBlockMetadata(x, y, z),
+            player);
+        MinecraftForge.EVENT_BUS.post(event);
+        if (event.isCanceled() || !world.canMineBlock(player, x, y, z)) return false;
+        ItemStack drop = getDrops(world, x, y, z, 0, 0).get(0);
+        if (!world.setBlockToAir(x, y, z)) return false;
+        if (!player.inventory.addItemStackToInventory(drop)) player.entityDropItem(drop, 0);
         return true;
     }
 

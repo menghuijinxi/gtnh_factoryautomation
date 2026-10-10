@@ -5,11 +5,14 @@ import java.util.List;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import appeng.api.networking.IGridNode;
 import appeng.api.util.AECableType;
+import appeng.core.sync.network.NetworkHandler;
+import appeng.core.sync.packets.PacketPartInteraction;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.parts.AEBasePart;
 import appeng.tile.TileEvent;
@@ -36,6 +39,29 @@ public final class TileWirelessBus extends TileCableBus implements WirelessDevic
 
     public AENetworkProxy partProxy() {
         return part() == null ? null : part().getProxy();
+    }
+
+    /** Keep the native wrench request, but replace its part-only teardown with a whole wireless block teardown. */
+    public boolean dismantle(EntityPlayer player, ForgeDirection side) {
+        AEBasePart part = part();
+        World world = getWorldObj();
+        if (world == null || world.getTileEntity(xCoord, yCoord, zCoord) != this
+            || part == null
+            || part.getSide() != side
+            || !(getBlockType() instanceof BlockWirelessDevice block)) return false;
+        if (world.isRemote) {
+            NetworkHandler.instance.sendToServer(
+                new PacketPartInteraction(
+                    xCoord,
+                    yCoord,
+                    zCoord,
+                    side,
+                    true,
+                    true,
+                    Vec3.createVectorHelper(0.5, 0.5, 0.5)));
+        } else if (!block.dismantle(world, xCoord, yCoord, zCoord, player)) return false;
+        player.swingItem();
+        return true;
     }
 
     public boolean face(ForgeDirection side) {
