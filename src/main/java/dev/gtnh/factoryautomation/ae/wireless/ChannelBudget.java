@@ -18,10 +18,14 @@ public final class ChannelBudget {
     }
 
     public boolean reserve(List<Limit> path) {
-        if (available(path) == 0) return false;
+        return reserve(path, 1);
+    }
+
+    public boolean reserve(List<Limit> path, int amount) {
+        if (amount <= 0 || available(path) < amount) return false;
         Set<Object> visited = new HashSet<>();
         for (Limit limit : path) {
-            if (visited.add(limit.key)) reserved.merge(limit.key, 1, Integer::sum);
+            if (visited.add(limit.key)) reserved.merge(limit.key, amount, Integer::sum);
         }
         return true;
     }

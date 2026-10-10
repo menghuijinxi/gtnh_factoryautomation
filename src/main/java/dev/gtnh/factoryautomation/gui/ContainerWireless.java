@@ -11,6 +11,7 @@ import net.minecraft.tileentity.TileEntity;
 import dev.gtnh.factoryautomation.ae.wireless.NetworkDirectory;
 import dev.gtnh.factoryautomation.ae.wireless.TileNetworkAccessPoint;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessBinding;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessChannels;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessNetworkData;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessRuntime;
 import dev.gtnh.factoryautomation.network.WirelessRequest;
@@ -105,6 +106,14 @@ public final class ContainerWireless extends Container {
         result.accessPoints = id == null ? 0 : WirelessRuntime.pointCount(id);
         result.loadedPoints = WirelessRuntime.accesses(id)
             .size();
+        WirelessChannels channels = new WirelessChannels();
+        WirelessChannels.Usage usage = tile instanceof TileNetworkAccessPoint point ? channels.usage(
+            java.util.Collections.singletonList(
+                point.getProxy()
+                    .getNode()))
+            : WirelessRuntime.channelUsage(id, channels);
+        result.usedChannels = usage.used;
+        result.totalChannels = usage.total;
         result.error = error;
         result.search = NetworkDirectory.cleanName(request.search);
         List<NetworkDirectory.Entry> entries = WirelessRuntime.visibleEntries(owner, result.search);
@@ -117,6 +126,7 @@ public final class ContainerWireless extends Container {
             int points = WirelessRuntime.pointCount(entry.id);
             int loaded = WirelessRuntime.accesses(entry.id)
                 .size();
+            WirelessChannels.Usage rowUsage = WirelessRuntime.channelUsage(entry.id, channels);
             result.rows.add(
                 new WirelessSnapshot.Row(
                     entry.number,
@@ -128,7 +138,9 @@ public final class ContainerWireless extends Container {
                     entry.owner.equals(owner.getUniqueID()) && points == 0 && loaded == 0,
                     tile instanceof TileNetworkAccessPoint access && !entry.id.equals(access.network())
                         && access.mayJoin(entry.id, owner)
-                            .isEmpty()));
+                            .isEmpty(),
+                    rowUsage.used,
+                    rowUsage.total));
         }
         return result;
     }

@@ -11,6 +11,31 @@ import org.junit.Test;
 public class WirelessNetworkDataTest {
 
     @Test
+    public void automaticSelectionKeepsCreationOrderAfterRenamingAndReloading() {
+        WirelessNetworkData data = new WirelessNetworkData("test");
+        UUID owner = UUID.randomUUID();
+        NetworkDirectory.Entry first = data.directory()
+            .create(owner);
+        data.directory()
+            .create(owner);
+        data.directory()
+            .rename(first.id, owner, 99, "最早网络");
+        NBTTagCompound tag = new NBTTagCompound();
+        data.writeToNBT(tag);
+        WirelessNetworkData loaded = new WirelessNetworkData("test");
+        loaded.readFromNBT(tag);
+        assertEquals(
+            first.id,
+            loaded.directory()
+                .automatic(owner, true, entry -> true).id);
+        assertEquals(
+            2,
+            loaded.directory()
+                .entries()
+                .size());
+    }
+
+    @Test
     public void worldIdentityNumbersNamesAndOwnersSurviveNbtRoundTrip() {
         WirelessNetworkData data = new WirelessNetworkData("test");
         UUID owner = UUID.randomUUID();

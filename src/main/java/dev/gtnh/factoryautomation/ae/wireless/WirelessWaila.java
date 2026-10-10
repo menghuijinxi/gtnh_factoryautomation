@@ -39,6 +39,12 @@ public final class WirelessWaila implements IWailaDataProvider {
         return tag;
     }
 
+    public static void describeChannels(NBTTagCompound tag, WirelessChannels.Usage usage) {
+        tag.setBoolean("channels", true);
+        tag.setInteger("usedChannels", usage.used);
+        tag.setInteger("totalChannels", usage.total);
+    }
+
     @Override
     public NBTTagCompound getNBTData(EntityPlayerMP player, TileEntity tile, NBTTagCompound tag, World world, int x,
         int y, int z) {
@@ -51,7 +57,14 @@ public final class WirelessWaila implements IWailaDataProvider {
             .equals(binding.world()) ? null
                 : data.directory()
                     .get(id);
-        tag.setTag(TAG, describe(id, entry, status));
+        NBTTagCompound info = describe(id, entry, status);
+        if (tile instanceof TileNetworkAccessPoint point) describeChannels(
+            info,
+            new WirelessChannels().usage(
+                java.util.Collections.singletonList(
+                    point.getProxy()
+                        .getNode())));
+        tag.setTag(TAG, info);
         return tag;
     }
 
@@ -73,6 +86,11 @@ public final class WirelessWaila implements IWailaDataProvider {
             EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
                 "factoryautomation.wireless.waila_status",
                 text("status." + info.getString("status"))));
+        if (info.getBoolean("channels")) lines.add(
+            EnumChatFormatting.GREEN + StatCollector.translateToLocalFormatted(
+                "factoryautomation.wireless.channels",
+                new WirelessChannels.Usage(info.getInteger("usedChannels"), info.getInteger("totalChannels"))
+                    .format()));
         return lines;
     }
 

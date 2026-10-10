@@ -181,6 +181,16 @@ public final class WirelessRuntime {
         return status;
     }
 
+    public static WirelessChannels.Usage channelUsage(UUID id, WirelessChannels channels) {
+        List<IGridNode> nodes = new ArrayList<>();
+        for (TileNetworkAccessPoint point : accesses(id)) {
+            if (compatible(point)) nodes.add(
+                point.getProxy()
+                    .getNode());
+        }
+        return channels.usage(nodes);
+    }
+
     public static List<NetworkDirectory.Entry> visibleEntries(EntityPlayer player, String search) {
         List<NetworkDirectory.Entry> entries = new ArrayList<>();
         for (NetworkDirectory.Entry entry : WirelessNetworkData.get()

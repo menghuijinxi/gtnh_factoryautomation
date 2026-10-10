@@ -1,5 +1,7 @@
 # 共享编号与自动频道分配实现
 
+`0.7.3-dev` 补充了[接入点染色、频道显示与接入后自动选择编号](Access-Point-Color-Channels-and-Automatic-Numbers.md)。
+
 日期：2026-10-09。开发版本：`0.6.4-dev`。
 基线：GTNH 2.9.0-RC-1、GregTech 5.09.54.183、AE2 rv3-beta-1073-GTNH。
 

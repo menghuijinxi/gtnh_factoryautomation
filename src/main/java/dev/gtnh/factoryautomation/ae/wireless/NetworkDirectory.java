@@ -10,9 +10,19 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Persistent identities are independent of display numbers and transient AE grids. */
 public final class NetworkDirectory {
+
+    /** Called only for an unbound point after AE has finished joining its physical network. */
+    public Entry automatic(UUID owner, boolean connected, Predicate<Entry> onSameGrid) {
+        if (!connected) return null;
+        for (Entry entry : entries.values()) {
+            if (entry.owner.equals(owner) && onSameGrid.test(entry)) return entry;
+        }
+        return create(owner);
+    }
 
     public static final int MAX_NAME = 48;
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();

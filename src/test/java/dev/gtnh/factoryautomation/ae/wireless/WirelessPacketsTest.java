@@ -74,7 +74,10 @@ public class WirelessPacketsTest {
         original.page = 15;
         original.accessPoints = 2;
         original.loadedPoints = 1;
-        original.rows.add(new WirelessSnapshot.Row(65536, "main", original.network, "offline", 2, 1, false, true));
+        original.usedChannels = 12;
+        original.totalChannels = 32;
+        original.rows
+            .add(new WirelessSnapshot.Row(65536, "main", original.network, "offline", 2, 1, false, true, 12, 64));
         original.rows.add(
             new WirelessSnapshot.Row(
                 70000,
@@ -99,6 +102,13 @@ public class WirelessPacketsTest {
             assertEquals("main", loaded.rows.get(0).name);
             assertEquals(2, loaded.accessPoints);
             assertEquals(1, loaded.loadedPoints);
+            assertEquals(12, loaded.usedChannels);
+            assertEquals(32, loaded.totalChannels);
+            assertEquals(12, loaded.rows.get(0).usedChannels);
+            assertEquals(64, loaded.rows.get(0).totalChannels);
+            assertEquals(0, loaded.rows.get(1).usedChannels);
+            assertEquals(0, loaded.rows.get(1).totalChannels);
+            assertFalse(buffer.isReadable());
             assertEquals(2, loaded.rows.get(0).accessPoints);
             assertEquals(1, loaded.rows.get(0).loadedPoints);
             assertFalse(loaded.rows.get(0).canDelete);

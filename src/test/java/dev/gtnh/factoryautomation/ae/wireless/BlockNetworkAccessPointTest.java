@@ -3,11 +3,20 @@ package dev.gtnh.factoryautomation.ae.wireless;
 import static org.junit.Assert.*;
 
 import java.lang.reflect.Field;
+import java.util.UUID;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.entity.player.PlayerCapabilities;
+import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemDye;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.profiler.Profiler;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
@@ -16,10 +25,120 @@ import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.storage.ISaveHandler;
+import net.minecraftforge.common.util.ForgeDirection;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 
+import appeng.api.util.AEColor;
+
 public class BlockNetworkAccessPointTest {
+
+    private static final UUID OWNER = UUID.randomUUID();
+
+    @BeforeClass
+    public static void registerTestTile() {
+        TileEntity.addMapping(TileNetworkAccessPoint.class, "factoryautomation_test_access_point");
+    }
+
+    @Test
+    public void allColorsSurviveSaveDropAndClientSyncWithoutSendingOwnerOrNetwork() {
+        for (AEColor color : AEColor.values()) {
+            TileNetworkAccessPoint point = new TileNetworkAccessPoint();
+            NBTTagCompound tag = new NBTTagCompound();
+            tag.setInteger("factoryAccessColor", color.ordinal());
+            tag.setString("owner", OWNER.toString());
+            point.readFromNBT(tag);
+            assertEquals(color, point.getColor());
+            assertEquals(
+                color,
+                point.getProxy()
+                    .getColor());
+            NBTTagCompound saved = new NBTTagCompound();
+            point.writeToNBT(saved);
+            TileNetworkAccessPoint loaded = new TileNetworkAccessPoint();
+            loaded.readFromNBT(saved);
+            assertEquals(color, loaded.getColor());
+            assertEquals(
+                color.ordinal(),
+                point.drop()
+                    .getTagCompound()
+                    .getInteger("factoryAccessColor"));
+            S35PacketUpdateTileEntity packet = (S35PacketUpdateTileEntity) point.getDescriptionPacket();
+            assertFalse(
+                packet.func_148857_g()
+                    .hasKey("owner"));
+            assertFalse(
+                packet.func_148857_g()
+                    .hasKey("network"));
+            TileNetworkAccessPoint client = new TileNetworkAccessPoint();
+            client.setWorldObj(new RemovalWorld(true));
+            client.onDataPacket(null, packet);
+            assertEquals(color, client.getColor());
+        }
+    }
+
+    @Test
+    public void legacyAndInvalidColorTagsUseTransparentColor() {
+        TileNetworkAccessPoint point = new TileNetworkAccessPoint();
+        for (int value : new int[] { -1, 17, Integer.MAX_VALUE }) {
+            NBTTagCompound tag = new NBTTagCompound();
+            tag.setInteger("factoryAccessColor", value);
+            point.readFromNBT(tag);
+            assertEquals(AEColor.Transparent, point.getColor());
+        }
+        point.readFromNBT(new NBTTagCompound());
+        assertEquals(AEColor.Transparent, point.getColor());
+    }
+
+    @Test
+    public void dyeChangesColorAndConsumesOnlySuccessfulSurvivalUses() throws ReflectiveOperationException {
+        for (boolean creative : new boolean[] { false, true }) {
+            RemovalWorld world = new RemovalWorld(false);
+            world.point = new TileNetworkAccessPoint();
+            world.point.setWorldObj(world);
+            NBTTagCompound tag = new NBTTagCompound();
+            tag.setString("owner", OWNER.toString());
+            world.point.readFromNBT(tag);
+            EntityPlayer player = player(world, creative);
+            ItemStack dye = new ItemStack(new ItemDye(), 3, 1); // Red dye -> AE red, not orange.
+            player.inventory.setInventorySlotContents(0, dye);
+            BlockNetworkAccessPoint block = new BlockNetworkAccessPoint();
+            assertTrue(block.onBlockActivated(world, 0, 64, 0, player, 1, 0, 0, 0));
+            assertEquals(AEColor.Red, world.point.getColor());
+            assertEquals(creative ? 3 : 2, dye.stackSize);
+            block.onBlockActivated(world, 0, 64, 0, player, 1, 0, 0, 0);
+            assertEquals(creative ? 3 : 2, dye.stackSize);
+            assertTrue(world.point.recolourBlock(ForgeDirection.UP, AEColor.Transparent, player));
+            assertEquals(
+                AEColor.Transparent,
+                world.point.getProxy()
+                    .getColor());
+            assertTrue(block.recolourBlock(world, 0, 64, 0, ForgeDirection.UP, AEColor.Blue.ordinal()));
+            assertEquals(AEColor.Blue, world.point.getColor());
+        }
+    }
+
+    @Test
+    public void otherPlayerCannotRecolorOrSpendDyeAndClientCannotMutateColor() throws ReflectiveOperationException {
+        RemovalWorld world = new RemovalWorld(false);
+        world.point = new TileNetworkAccessPoint();
+        world.point.setWorldObj(world);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString(
+            "owner",
+            UUID.randomUUID()
+                .toString());
+        world.point.readFromNBT(tag);
+        EntityPlayer player = player(world, false);
+        ItemStack dye = new ItemStack(new ItemDye(), 3, 1);
+        player.inventory.setInventorySlotContents(0, dye);
+        new BlockNetworkAccessPoint().onBlockActivated(world, 0, 64, 0, player, 1, 0, 0, 0);
+        assertEquals(3, dye.stackSize);
+        assertEquals(AEColor.Transparent, world.point.getColor());
+        world.isRemote = true;
+        assertFalse(world.point.recolourBlock(ForgeDirection.UP, AEColor.Red, null));
+    }
 
     @Test
     public void creativeRemovalIsImmediateEvenWhenCallerRequestsHarvesting() throws ReflectiveOperationException {
@@ -59,6 +178,7 @@ public class BlockNetworkAccessPointTest {
         player.worldObj = world;
         player.capabilities = new PlayerCapabilities();
         player.capabilities.isCreativeMode = creative;
+        player.inventory = new InventoryPlayer(player);
         return player;
     }
 
@@ -66,6 +186,11 @@ public class BlockNetworkAccessPointTest {
 
         private RemovalPlayer() {
             super(null, null);
+        }
+
+        @Override
+        public UUID getUniqueID() {
+            return OWNER;
         }
 
         @Override
@@ -88,6 +213,7 @@ public class BlockNetworkAccessPointTest {
         private int removals;
         private int[] removedPosition;
         private boolean result = true;
+        private TileNetworkAccessPoint point;
 
         private RemovalWorld(boolean remote) {
             super(
@@ -104,6 +230,24 @@ public class BlockNetworkAccessPointTest {
             removals++;
             removedPosition = new int[] { x, y, z };
             return result;
+        }
+
+        @Override
+        public TileEntity getTileEntity(int x, int y, int z) {
+            return point;
+        }
+
+        @Override
+        public int getBlockMetadata(int x, int y, int z) {
+            return 0;
+        }
+
+        @Override
+        public void markTileEntityChunkModified(int x, int y, int z, TileEntity tile) {}
+
+        @Override
+        public Block getBlock(int x, int y, int z) {
+            return Blocks.air;
         }
 
         @Override

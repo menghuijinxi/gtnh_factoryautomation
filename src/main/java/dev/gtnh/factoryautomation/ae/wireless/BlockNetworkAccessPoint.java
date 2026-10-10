@@ -5,16 +5,27 @@ import java.util.ArrayList;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
+import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemDye;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IIcon;
+import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
 
+import appeng.api.util.AEColor;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 
 public final class BlockNetworkAccessPoint extends BlockContainer {
+
+    @SideOnly(Side.CLIENT)
+    private IIcon[] colorIcons;
 
     public BlockNetworkAccessPoint() {
         super(Material.iron);
@@ -28,6 +39,33 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
     @Override
     public TileEntity createNewTileEntity(World world, int metadata) {
         return new TileNetworkAccessPoint();
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void registerBlockIcons(IIconRegister register) {
+        colorIcons = new IIcon[AEColor.values().length];
+        for (AEColor color : AEColor.values()) {
+            colorIcons[color.ordinal()] = register.registerIcon(
+                "appliedenergistics2:Wireless/BlockWirelessConnectorOff" + color.name()
+                    .replace("Gray", "Grey"));
+        }
+        blockIcon = colorIcons[AEColor.Transparent.ordinal()];
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public IIcon getIcon(IBlockAccess world, int x, int y, int z, int side) {
+        TileEntity tile = world.getTileEntity(x, y, z);
+        return tile instanceof TileNetworkAccessPoint point ? colorIcons[point.getColor()
+            .ordinal()] : blockIcon;
+    }
+
+    @Override
+    public boolean recolourBlock(World world, int x, int y, int z, ForgeDirection side, int colour) {
+        return colour >= 0 && colour < AEColor.values().length
+            && world.getTileEntity(x, y, z) instanceof TileNetworkAccessPoint point
+            && point.recolourBlock(side, AEColor.values()[colour], null);
     }
 
     @Override
@@ -47,6 +85,20 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
     @Override
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX,
         float hitY, float hitZ) {
+        ItemStack held = player.getHeldItem();
+        if (held != null && held.getItem() instanceof ItemDye) {
+            if (!world.isRemote && world.getTileEntity(x, y, z) instanceof TileNetworkAccessPoint point
+                && point.recolourBlock(
+                    ForgeDirection.getOrientation(side),
+                    AEColor.values()[15 - (held.getItemDamage() & 15)],
+                    player)
+                && !player.capabilities.isCreativeMode) {
+                if (--held.stackSize == 0)
+                    player.inventory.setInventorySlotContents(player.inventory.currentItem, null);
+                player.inventory.markDirty();
+            }
+            return true;
+        }
         if (!world.isRemote) player.openGui(FactoryAutomation.instance, 3, world, x, y, z);
         return true;
     }

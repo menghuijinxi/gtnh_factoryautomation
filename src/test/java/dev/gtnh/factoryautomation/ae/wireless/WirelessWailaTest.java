@@ -11,6 +11,17 @@ import org.junit.Test;
 public class WirelessWailaTest {
 
     @Test
+    public void accessPointDescriptionCarriesChannelCountsWithoutChangingOtherWirelessDevices() {
+        NBTTagCompound tag = WirelessWaila.describe(null, null, "unconnected");
+        assertFalse(tag.getBoolean("channels"));
+        WirelessWaila.describeChannels(tag, new WirelessChannels.Usage(15, 32));
+        assertTrue(tag.getBoolean("channels"));
+        assertEquals(15, tag.getInteger("usedChannels"));
+        assertEquals(32, tag.getInteger("totalChannels"));
+        assertFalse(tag.hasKey("owner"));
+    }
+
+    @Test
     public void serverDescriptionUpdatesNumberAndChineseNameWithoutIncludingPrivateBindingData() {
         UUID id = UUID.randomUUID(), owner = UUID.randomUUID();
         NBTTagCompound first = WirelessWaila

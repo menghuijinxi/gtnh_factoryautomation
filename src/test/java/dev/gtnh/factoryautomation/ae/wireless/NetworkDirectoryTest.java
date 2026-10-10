@@ -12,6 +12,50 @@ public class NetworkDirectoryTest {
     private final UUID owner = UUID.randomUUID();
 
     @Test
+    public void unconnectedOrStillPathingPointsDoNotAllocateNumbers() {
+        NetworkDirectory directory = new NetworkDirectory();
+        for (int i = 0; i < 50; i++) assertNull(directory.automatic(owner, false, entry -> {
+            fail("An unsettled point must not look up or allocate a number");
+            return true;
+        }));
+        assertTrue(
+            directory.entries()
+                .isEmpty());
+        assertEquals(1, directory.automatic(owner, true, entry -> false).number);
+    }
+
+    @Test
+    public void automaticBindingSelectsFirstOwnedNumberOnSameGridAndDoesNotCreateAnExtraEntry() {
+        NetworkDirectory directory = new NetworkDirectory();
+        directory.create(UUID.randomUUID());
+        NetworkDirectory.Entry elsewhere = directory.create(owner);
+        NetworkDirectory.Entry first = directory.create(owner);
+        directory.create(owner);
+        directory.rename(first.id, owner, 99, "农场");
+        NetworkDirectory.Entry selected = directory.automatic(owner, true, entry -> !entry.id.equals(elsewhere.id));
+        assertEquals(first.id, selected.id);
+        assertEquals("农场", selected.name);
+        assertEquals(
+            4,
+            directory.entries()
+                .size());
+    }
+
+    @Test
+    public void offlineNumbersAndOtherOwnersDoNotPreventNewNumberOnAnotherNetwork() {
+        NetworkDirectory directory = new NetworkDirectory();
+        NetworkDirectory.Entry foreign = directory.create(UUID.randomUUID());
+        NetworkDirectory.Entry offline = directory.create(owner);
+        NetworkDirectory.Entry created = directory.automatic(owner, true, entry -> entry.id.equals(foreign.id));
+        assertEquals(owner, created.owner);
+        assertNotEquals(offline.id, created.id);
+        assertEquals(
+            3,
+            directory.entries()
+                .size());
+    }
+
+    @Test
     public void automaticNumbersAreUniqueAndSkipManualNumbers() {
         NetworkDirectory directory = new NetworkDirectory();
         NetworkDirectory.Entry first = directory.create(owner);

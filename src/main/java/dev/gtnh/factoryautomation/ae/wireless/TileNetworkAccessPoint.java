@@ -5,17 +5,25 @@ import java.util.UUID;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.NetworkManager;
+import net.minecraft.network.Packet;
+import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import appeng.api.implementations.tiles.IColorableTile;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.pathing.IPathingGrid;
 import appeng.api.util.AECableType;
+import appeng.api.util.AEColor;
 import appeng.api.util.DimensionalCoord;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.me.helpers.IGridProxyable;
 
-public final class TileNetworkAccessPoint extends TileEntity implements IGridProxyable {
+public final class TileNetworkAccessPoint extends TileEntity implements IGridProxyable, IColorableTile {
+
+    private static final String COLOR_TAG = "factoryAccessColor";
 
     private final AENetworkProxy proxy = new AENetworkProxy(
         this,
@@ -28,6 +36,7 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
     private boolean ready;
     private int ticks;
     private String status = "offline";
+    private AEColor color = AEColor.Transparent;
 
     public TileNetworkAccessPoint() {
         proxy.setFlags(GridFlags.DENSE_CAPACITY);
@@ -38,6 +47,7 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         owner = player.getUniqueID();
         proxy.setOwner(player);
         if (stack.hasTagCompound()) {
+            readColor(stack.getTagCompound());
             NBTTagCompound tag = stack.getTagCompound()
                 .getCompoundTag("factoryWireless");
             UUID itemOwner = NetworkDirectory.parseId(tag.getString("owner"));
@@ -47,6 +57,7 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
             }
         }
         markDirty();
+        worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
     }
 
     public UUID network() {
@@ -78,19 +89,34 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         if (ready && ++ticks % 20 != 0) return;
         if (!ready) {
             WirelessNetworkData data = WirelessNetworkData.get();
-            NetworkDirectory.Entry entry = data.directory()
-                .get(network);
-            if (network == null || !data.worldId()
-                .equals(world)) {
-                entry = data.directory()
-                    .create(owner);
-                network = entry.id;
-                world = data.worldId();
-                data.markDirty();
-                markDirty();
-            }
+            if (!data.worldId()
+                .equals(world)) network = null;
             proxy.onReady();
             ready = true;
+        }
+        if (network == null) {
+            IGridNode node = proxy.getNode();
+            boolean connected = node != null && !node.getConnections()
+                .isEmpty()
+                && !((IPathingGrid) node.getGrid()
+                    .getCache(IPathingGrid.class)).isNetworkBooting();
+            WirelessNetworkData data = WirelessNetworkData.get();
+            NetworkDirectory.Entry selected = data.directory()
+                .automatic(owner, connected, entry -> {
+                    for (TileNetworkAccessPoint point : WirelessRuntime.accesses(entry.id)) {
+                        if (WirelessRuntime.sameGrid(this, point) && WirelessRuntime.compatible(point)) return true;
+                    }
+                    return false;
+                });
+            if (selected == null) {
+                status = node != null && !node.getConnections()
+                    .isEmpty() ? "waiting" : "unconnected";
+                return;
+            }
+            network = selected.id;
+            world = data.worldId();
+            data.markDirty();
+            markDirty();
         }
         NetworkDirectory.Entry entry = WirelessNetworkData.get()
             .directory()
@@ -128,15 +154,16 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
 
     public ItemStack drop() {
         ItemStack item = new ItemStack(WirelessContent.accessPoint);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setInteger(COLOR_TAG, color.ordinal());
         if (network != null && world != null && owner != null) {
-            NBTTagCompound tag = new NBTTagCompound();
             NBTTagCompound saved = new NBTTagCompound();
             saved.setString("network", network.toString());
             saved.setString("world", world.toString());
             saved.setString("owner", owner.toString());
             tag.setTag("factoryWireless", saved);
-            item.setTagCompound(tag);
         }
+        item.setTagCompound(tag);
         return item;
     }
 
@@ -146,6 +173,7 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         owner = NetworkDirectory.parseId(tag.getString("owner"));
         network = NetworkDirectory.parseId(tag.getString("network"));
         world = NetworkDirectory.parseId(tag.getString("world"));
+        readColor(tag);
         proxy.readFromNBT(tag);
     }
 
@@ -155,7 +183,49 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         if (owner != null) tag.setString("owner", owner.toString());
         if (network != null) tag.setString("network", network.toString());
         if (world != null) tag.setString("world", world.toString());
+        tag.setInteger(COLOR_TAG, color.ordinal());
         proxy.writeToNBT(tag);
+    }
+
+    private void readColor(NBTTagCompound tag) {
+        int value = tag.hasKey(COLOR_TAG, 3) ? tag.getInteger(COLOR_TAG) : AEColor.Transparent.ordinal();
+        color = value >= 0 && value < AEColor.values().length ? AEColor.values()[value] : AEColor.Transparent;
+        proxy.setColor(color);
+    }
+
+    @Override
+    public AEColor getColor() {
+        return color;
+    }
+
+    @Override
+    public boolean recolourBlock(ForgeDirection side, AEColor colour, EntityPlayer who) {
+        if (colour == null || colour == color
+            || worldObj == null
+            || worldObj.isRemote
+            || who != null && !who.getUniqueID()
+                .equals(owner))
+            return false;
+        color = colour;
+        proxy.setColor(color);
+        if (ready && proxy.getNode() != null) proxy.getNode()
+            .updateState();
+        markDirty();
+        worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+        return true;
+    }
+
+    @Override
+    public Packet getDescriptionPacket() {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setInteger(COLOR_TAG, color.ordinal());
+        return new S35PacketUpdateTileEntity(xCoord, yCoord, zCoord, 0, tag);
+    }
+
+    @Override
+    public void onDataPacket(NetworkManager manager, S35PacketUpdateTileEntity packet) {
+        readColor(packet.func_148857_g());
+        worldObj.markBlockRangeForRenderUpdate(xCoord, yCoord, zCoord, xCoord, yCoord, zCoord);
     }
 
     @Override

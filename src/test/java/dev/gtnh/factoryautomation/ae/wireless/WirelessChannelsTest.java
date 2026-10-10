@@ -4,6 +4,8 @@ import static org.junit.Assert.*;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -25,6 +27,114 @@ import appeng.util.ReadOnlyCollection;
 
 /** Real GridNode/IPathItem types with in-memory routes, without world access or modifying AE's routing counters. */
 public class WirelessChannelsTest {
+
+    @Test
+    public void usageDoesNotMultiplySharedTrunkCapacityOrConsumeSchedulerReservations() {
+        Network network = new Network();
+        Node trunk = network.node(32, 10);
+        network.parent(trunk, network.controller, ForgeDirection.NORTH, 10);
+        Node a = network.node(32, 4), b = network.node(32, 6);
+        network.parent(a, trunk, ForgeDirection.SOUTH, 4);
+        network.parent(b, trunk, ForgeDirection.EAST, 6);
+        WirelessChannels channels = network.channels();
+        assertUsage(4, 26, channels.usage(Collections.singletonList(a)));
+        assertUsage(10, 32, channels.usage(Arrays.asList(a, b, a, null)));
+        assertEquals(22, channels.available(a));
+        assertTrue(channels.reserve(a));
+        assertUsage(10, 32, channels.usage(Arrays.asList(b, a)));
+        assertEquals(21, channels.available(b));
+    }
+
+    @Test
+    public void usageAddsIndependentFacesButRespectsOrdinaryCableAndOtherDevices() {
+        Network network = new Network();
+        Node a = network.node(32, 3), b = network.node(32, 5);
+        network.parent(a, network.controller, ForgeDirection.NORTH, 3);
+        network.parent(b, network.controller, ForgeDirection.SOUTH, 5);
+        assertUsage(
+            8,
+            64,
+            network.channels()
+                .usage(Arrays.asList(a, b)));
+        Node cable = network.node(8, 6);
+        network.parent(cable, network.controller, ForgeDirection.EAST, 6);
+        Node point = network.node(32, 2);
+        network.parent(point, cable, ForgeDirection.WEST, 2);
+        assertUsage(
+            2,
+            4,
+            network.channels()
+                .usage(Collections.singletonList(point)));
+    }
+
+    @Test
+    public void usageCountsSameControllerFaceAndSeriesAccessPointsOnlyOnce() {
+        Network network = new Network();
+        Node upstream = network.node(32, 10), downstream = network.node(32, 4);
+        network.parent(upstream, network.controller, ForgeDirection.NORTH, 10);
+        network.parent(downstream, upstream, ForgeDirection.SOUTH, 4);
+        assertUsage(
+            10,
+            32,
+            network.channels()
+                .usage(Arrays.asList(downstream, upstream)));
+        Node sameFace = network.node(32, 6);
+        network.parent(sameFace, network.controller, ForgeDirection.NORTH, 6);
+        assertUsage(
+            16,
+            32,
+            network.channels()
+                .usage(Arrays.asList(sameFace, upstream, downstream)));
+    }
+
+    @Test
+    public void usageCountsAdHocGridOnceAndReportsInfiniteChannelsWithoutOverflow() {
+        Network network = new Network();
+        network.state = ControllerState.NO_CONTROLLER;
+        Node a = network.node(32, 7), b = network.node(32, 7);
+        for (int i = 0; i < 7; i++) network.node(8, 7).flags.add(GridFlags.REQUIRE_CHANNEL);
+        assertUsage(
+            7,
+            8,
+            network.channels()
+                .usage(Arrays.asList(a, b)));
+        Network unlimited = new Network();
+        Node x = unlimited.node(Integer.MAX_VALUE, 0), y = unlimited.node(Integer.MAX_VALUE, 0);
+        WirelessChannels.Usage usage = unlimited.channels()
+            .usage(Arrays.asList(x, y));
+        assertUsage(0, Integer.MAX_VALUE, usage);
+        assertEquals("0/∞", usage.format());
+    }
+
+    @Test
+    public void usageOfUnloadedUnpoweredOrUnsettledPointsIsZero() {
+        Network network = new Network();
+        Node point = network.node(32, 4);
+        network.parent(point, network.controller, ForgeDirection.NORTH, 4);
+        network.booting = true;
+        assertUsage(
+            0,
+            0,
+            network.channels()
+                .usage(Collections.singletonList(point)));
+        network.booting = false;
+        network.powered = false;
+        assertUsage(
+            0,
+            0,
+            network.channels()
+                .usage(Collections.singletonList(point)));
+        assertUsage(
+            0,
+            0,
+            network.channels()
+                .usage(Collections.singletonList(null)));
+    }
+
+    private static void assertUsage(int used, int total, WirelessChannels.Usage usage) {
+        assertEquals(used, usage.used);
+        assertEquals(total, usage.total);
+    }
 
     @Test
     public void sharedDenseTrunkLimitsBothAccessPointsEvenWhenTheirOwnNodesAreEmpty() {

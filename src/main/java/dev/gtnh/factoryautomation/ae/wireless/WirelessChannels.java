@@ -68,6 +68,44 @@ public final class WirelessChannels {
         return true;
     }
 
+    /** Flow through the selected points plus jointly usable headroom; shared trunks are counted once. */
+    public Usage usage(List<IGridNode> nodes) {
+        Set<IGridNode> selected = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (IGridNode node : nodes) if (node != null) selected.add(node);
+        Set<IGrid> adHocGrids = Collections.newSetFromMap(new IdentityHashMap<>());
+        ChannelBudget capacity = new ChannelBudget();
+        long used = 0;
+        long free = 0;
+        for (IGridNode node : selected) {
+            Route route = route(node);
+            if (!"online".equals(route.grid.status)) continue;
+            int available = capacity.available(route.limits);
+            capacity.reserve(route.limits, available);
+            free += available;
+            boolean count = route.grid.pathing.getControllerState() == ControllerState.NO_CONTROLLER
+                ? adHocGrids.add(node.getGrid())
+                : route.path.stream()
+                    .noneMatch(parent -> parent != node && selected.contains(parent));
+            if (count && node instanceof GridNode gridNode) used += gridNode.getUsedChannels();
+        }
+        return new Usage((int) Math.min(Integer.MAX_VALUE, used), (int) Math.min(Integer.MAX_VALUE, used + free));
+    }
+
+    public static final class Usage {
+
+        public final int used;
+        public final int total;
+
+        public Usage(int used, int total) {
+            this.used = used;
+            this.total = total;
+        }
+
+        public String format() {
+            return used + "/" + (total == Integer.MAX_VALUE ? "∞" : total);
+        }
+    }
+
     private GridState grid(IGrid grid) {
         return grids.computeIfAbsent(grid, GridState::new);
     }
@@ -106,13 +144,13 @@ public final class WirelessChannels {
                         used += edge.getUsedChannels();
                 }
                 limits.add(new ChannelBudget.Limit(new ControllerFace(next, face), 32 - used));
-                return new Route(state, limits);
+                return new Route(state, limits, visited);
             }
             current = next;
         }
         // No trustworthy controller route: wait for AE to publish a valid route instead of claiming spare channels.
         limits.add(new ChannelBudget.Limit(start, 0));
-        return new Route(state, limits);
+        return new Route(state, limits, visited);
     }
 
     private static int adHocDemand(IGrid grid) {
@@ -153,10 +191,16 @@ public final class WirelessChannels {
 
         private final GridState grid;
         private final List<ChannelBudget.Limit> limits;
+        private final Set<IGridNode> path;
 
         private Route(GridState grid, List<ChannelBudget.Limit> limits) {
+            this(grid, limits, Collections.emptySet());
+        }
+
+        private Route(GridState grid, List<ChannelBudget.Limit> limits, Set<IGridNode> path) {
             this.grid = grid;
             this.limits = limits;
+            this.path = path;
         }
     }
 

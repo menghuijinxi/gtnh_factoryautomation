@@ -11,6 +11,21 @@ import org.junit.Test;
 public class ChannelBudgetTest {
 
     @Test
+    public void bulkCapacityReservationDeduplicatesBottlenecksAndRejectsOverspendingAtomically() {
+        ChannelBudget budget = new ChannelBudget();
+        Object trunk = new Object();
+        List<ChannelBudget.Limit> path = Arrays
+            .asList(new ChannelBudget.Limit(trunk, 32), new ChannelBudget.Limit(trunk, 32));
+        assertFalse(budget.reserve(path, 33));
+        assertEquals(32, budget.available(path));
+        assertTrue(budget.reserve(path, 20));
+        assertEquals(12, budget.available(path));
+        assertFalse(budget.reserve(path, 13));
+        assertTrue(budget.reserve(path, 12));
+        assertEquals(0, budget.available(path));
+    }
+
+    @Test
     public void multipleAccessPointsCannotSpendTheSameLastChannelOnTheirSharedTrunk() {
         ChannelBudget budget = new ChannelBudget();
         Object trunk = new Object();

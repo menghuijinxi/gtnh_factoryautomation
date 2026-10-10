@@ -10,6 +10,7 @@ import org.lwjgl.input.Keyboard;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.ae.wireless.NetworkDirectory;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessChannels;
 import dev.gtnh.factoryautomation.network.WirelessNetwork;
 import dev.gtnh.factoryautomation.network.WirelessRequest;
 import dev.gtnh.factoryautomation.network.WirelessSnapshot;
@@ -21,6 +22,8 @@ public final class GuiWireless extends GuiContainer {
     private GuiTextField number;
     private GuiTextField name;
     private final GuiButton[] rows = new GuiButton[WirelessSnapshot.PAGE_SIZE];
+    private final String[] rowLabels = new String[WirelessSnapshot.PAGE_SIZE];
+    private final String[] rowChannels = new String[WirelessSnapshot.PAGE_SIZE];
     private final GuiButton[] deleteRows = new GuiButton[WirelessSnapshot.PAGE_SIZE];
     private String deleteNetwork = "";
     private String joinNetwork = "";
@@ -89,7 +92,7 @@ public final class GuiWireless extends GuiContainer {
         snapshot = message;
         page = message.page;
         if (!initializedFields || networkChanged) {
-            number.setText(Integer.toString(message.number));
+            number.setText(message.number == 0 ? "" : Integer.toString(message.number));
             name.setText(message.name);
             initializedFields = true;
             if (networkChanged) joinNetwork = "";
@@ -101,7 +104,7 @@ public final class GuiWireless extends GuiContainer {
         boolean accessPoint = snapshot != null && snapshot.accessPoint;
         back.visible = snapshot != null && !accessPoint;
         save.visible = accessPoint;
-        save.enabled = accessPoint;
+        save.enabled = accessPoint && !snapshot.network.isEmpty();
         disconnect.visible = snapshot != null && !accessPoint;
         disconnect.enabled = snapshot != null && !snapshot.network.isEmpty();
         join.visible = accessPoint;
@@ -125,10 +128,13 @@ public final class GuiWireless extends GuiContainer {
                 String label = (selected ? "> " : "") + "#" + row.number + " " + row.name;
                 String state = text("status." + row.status);
                 String suffix = state + " [" + row.loadedPoints + "/" + row.accessPoints + "]";
-                int labelWidth = Math.max(0, rows[i].width - 12 - fontRendererObj.getStringWidth(suffix));
-                rows[i].displayString = fontRendererObj.trimStringToWidth(
-                    fontRendererObj.trimStringToWidth(label, labelWidth) + "  " + suffix,
-                    rows[i].width - 8);
+                rowChannels[i] = text("channels_short") + " "
+                    + new WirelessChannels.Usage(row.usedChannels, row.totalChannels).format();
+                int labelWidth = Math.max(0, rows[i].width - 18 - fontRendererObj.getStringWidth(rowChannels[i]));
+                int nameWidth = Math.max(0, labelWidth - fontRendererObj.getStringWidth("  " + suffix));
+                rowLabels[i] = fontRendererObj
+                    .trimStringToWidth(fontRendererObj.trimStringToWidth(label, nameWidth) + "  " + suffix, labelWidth);
+                rows[i].displayString = "";
                 boolean armed = row.canDelete && row.network.equals(deleteNetwork);
                 deletionStillValid |= armed;
                 deleteRows[i].displayString = text(armed ? "confirm_delete" : "delete");
@@ -236,6 +242,16 @@ public final class GuiWireless extends GuiContainer {
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         super.drawScreen(mouseX, mouseY, partialTicks);
+        for (int i = 0; snapshot != null && i < snapshot.rows.size(); i++) {
+            GuiButton button = rows[i];
+            int color = button.enabled ? 0xFFFFFF : 0xA0A0A0;
+            fontRendererObj.drawString(rowLabels[i], button.xPosition + 5, button.yPosition + 6, color);
+            fontRendererObj.drawString(
+                rowChannels[i],
+                button.xPosition + button.width - 5 - fontRendererObj.getStringWidth(rowChannels[i]),
+                button.yPosition + 6,
+                0xB8DDB5);
+        }
         if (back.visible && mouseX >= back.xPosition
             && mouseX < back.xPosition + back.width
             && mouseY >= back.yPosition
@@ -262,6 +278,11 @@ public final class GuiWireless extends GuiContainer {
                     "factoryautomation.wireless.points",
                     row.accessPoints,
                     row.loadedPoints));
+            tooltip.add(
+                StatCollector.translateToLocalFormatted(
+                    "factoryautomation.wireless.channels",
+                    new WirelessChannels.Usage(row.usedChannels, row.totalChannels).format()));
+            tooltip.add(text("channels_hint"));
             if (overDelete) tooltip.add(text("delete_warning"));
             else if (snapshot.accessPoint) tooltip.add(
                 text(
@@ -286,7 +307,16 @@ public final class GuiWireless extends GuiContainer {
         String current = snapshot.number == 0 ? text("status.unbound") : "#" + snapshot.number + " " + snapshot.name;
         fontRendererObj.drawString(fontRendererObj.trimStringToWidth(current, 173), 12, 28, 0xFFFFFF);
         fontRendererObj.drawString(
-            text("status." + snapshot.status) + " [" + snapshot.loadedPoints + "/" + snapshot.accessPoints + "]",
+            fontRendererObj.trimStringToWidth(
+                text("status." + snapshot.status) + " ["
+                    + snapshot.loadedPoints
+                    + "/"
+                    + snapshot.accessPoints
+                    + "]  "
+                    + text("channels_short")
+                    + " "
+                    + new WirelessChannels.Usage(snapshot.usedChannels, snapshot.totalChannels).format(),
+                180),
             12,
             39,
             0xB8DDB5);
@@ -300,8 +330,11 @@ public final class GuiWireless extends GuiContainer {
         int pages = Math.max(1, (snapshot.total + WirelessSnapshot.PAGE_SIZE - 1) / WirelessSnapshot.PAGE_SIZE);
         if (!deleteNetwork.isEmpty()) fontRendererObj.drawString(text("delete_confirm"), 12, 198, 0xF0C58B);
         else if (snapshot.accessPoint && snapshot.error.isEmpty()) fontRendererObj.drawString(
-            fontRendererObj
-                .trimStringToWidth(text(joinNetwork.isEmpty() ? "join_hint" : "join_selected_hint"), xSize - 24),
+            fontRendererObj.trimStringToWidth(
+                text(
+                    snapshot.network.isEmpty() ? "auto_hint"
+                        : joinNetwork.isEmpty() ? "join_hint" : "join_selected_hint"),
+                xSize - 24),
             12,
             198,
             0xB8DDB5);
