@@ -30,10 +30,17 @@ public final class GuiCategoryCard extends GuiContainer {
 
     void createButtons() {
         buttonList.clear();
-        for (int i = 0; i < ItemCategory.values().length; i++) {
+        for (int i = 0; i < ItemCategory.SELECTABLE.size(); i++) {
             int position = i % PAGE_SIZE;
             buttonList.add(
-                new GuiButton(i, guiLeft + 16 + (position % 2) * 142, guiTop + 56 + (position / 2) * 22, 136, 20, ""));
+                new GuiButton(
+                    ItemCategory.SELECTABLE.get(i)
+                        .ordinal(),
+                    guiLeft + 16 + (position % 2) * 142,
+                    guiTop + 56 + (position / 2) * 22,
+                    136,
+                    20,
+                    ""));
         }
         addButton(ContainerCategoryCard.CLEAR, 16, 190, 90, "clear");
         addButton(200, 16, 214, 65, "previous");
@@ -49,7 +56,7 @@ public final class GuiCategoryCard extends GuiContainer {
     }
 
     private static int pageCount() {
-        return (ItemCategory.values().length + PAGE_SIZE - 1) / PAGE_SIZE;
+        return (ItemCategory.SELECTABLE.size() + PAGE_SIZE - 1) / PAGE_SIZE;
     }
 
     private static String text(String key) {
@@ -63,10 +70,11 @@ public final class GuiCategoryCard extends GuiContainer {
     }
 
     private void updateCategoryButtons() {
+        int position = 0;
         for (Object object : buttonList) {
             GuiButton button = (GuiButton) object;
             if (button.id < ItemCategory.values().length) {
-                button.visible = button.id / PAGE_SIZE == page;
+                button.visible = position++ / PAGE_SIZE == page;
                 ItemCategory category = ItemCategory.values()[button.id];
                 boolean selected = (container.selected() & category.bit()) != 0;
                 button.displayString = (selected ? "\u00a7a[x] " : "[ ] ")

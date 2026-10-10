@@ -17,7 +17,9 @@ public class CategoryCardSyncTest {
         int selection = ItemCategory.SWORD.bit() | ItemCategory.PLATE.bit()
             | ItemCategory.DUST_TINY.bit()
             | ItemCategory.DUST_SMALL.bit()
-            | ItemCategory.DUST_NORMAL.bit();
+            | ItemCategory.DUST.bit()
+            | ItemCategory.GEM_CRUSHED_PURIFIED.bit()
+            | ItemCategory.DUST_IMPURE.bit();
         container.updateProgressBar(0, (short) selection);
         container.updateProgressBar(1, (short) (selection >>> 16));
         assertEquals(selection, container.selected());

@@ -38,6 +38,7 @@ public final class CategoryNetworkIndex implements IMEMonitorHandlerReceiver<IAE
             if (source != null) source.removeListener(index);
         }
         NETWORKS.clear();
+        SifterOreMaterials.clear();
     }
 
     private void refresh() {

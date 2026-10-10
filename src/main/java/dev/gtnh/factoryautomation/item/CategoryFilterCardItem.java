@@ -46,7 +46,7 @@ public final class CategoryFilterCardItem extends Item implements IUpgradeModule
         lines.add(StatCollector.translateToLocal("factoryautomation.category_card.install"));
         int selected = CategoryCardSettings.read(stack);
         if (selected == 0) lines.add(StatCollector.translateToLocal("factoryautomation.category_card.empty"));
-        for (ItemCategory category : ItemCategory.values()) {
+        for (ItemCategory category : ItemCategory.SELECTABLE) {
             if ((selected & category.bit()) != 0)
                 lines.add("\u00a7b" + StatCollector.translateToLocal(category.translationKey()));
         }

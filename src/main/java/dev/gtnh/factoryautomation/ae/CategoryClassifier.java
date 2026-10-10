@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
 import net.minecraft.item.Item;
@@ -121,15 +122,27 @@ public final class CategoryClassifier {
     }
 
     public static int oreName(String name) {
+        return oreName(name, SifterOreMaterials::contains);
+    }
+
+    static int oreName(String name, Predicate<String> siftable) {
+        // These stages share prefixes between ordinary ores and gem ores. Resolve the most specific first.
+        if (name.startsWith("crushedCentrifuged")) return ItemCategory.CRUSHED_CENTRIFUGED.bit();
+        if (name.startsWith("crushedPurified"))
+            return siftable.test(name.substring("crushedPurified".length())) ? ItemCategory.GEM_CRUSHED_PURIFIED.bit()
+                : ItemCategory.CRUSHED_PURIFIED.bit();
+        if (name.startsWith("crushed"))
+            return siftable.test(name.substring("crushed".length())) ? ItemCategory.GEM_CRUSHED.bit()
+                : ItemCategory.CRUSHED.bit();
         if (name.startsWith("ore")) return ItemCategory.ORE.bit();
         if (name.startsWith("ingot")) return ItemCategory.INGOT.bit();
         if (name.startsWith("nugget")) return ItemCategory.NUGGET.bit();
-        if (name.startsWith("dustTiny")) return ItemCategory.DUST.bit() | ItemCategory.DUST_TINY.bit();
-        if (name.startsWith("dustSmall")) return ItemCategory.DUST.bit() | ItemCategory.DUST_SMALL.bit();
-        if (name.startsWith("dustImpure") || name.startsWith("dustPure") || name.startsWith("dustRefined")) {
-            return ItemCategory.DUST.bit();
-        }
-        if (name.startsWith("dust")) return ItemCategory.DUST.bit() | ItemCategory.DUST_NORMAL.bit();
+        if (name.startsWith("dustTiny")) return ItemCategory.DUST_TINY.bit();
+        if (name.startsWith("dustSmall")) return ItemCategory.DUST_SMALL.bit();
+        if (name.startsWith("dustImpure")) return ItemCategory.DUST_IMPURE.bit();
+        if (name.startsWith("dustPure")) return ItemCategory.DUST_PURE.bit();
+        if (name.startsWith("dustRefined")) return 0;
+        if (name.startsWith("dust")) return ItemCategory.DUST.bit();
         if (name.startsWith("gem")) return ItemCategory.GEM.bit();
         if (name.startsWith("plate")) return ItemCategory.PLATE.bit();
         return 0;

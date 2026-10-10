@@ -18,7 +18,8 @@ public class GuiCategoryCardTest {
     @Test
     public void eachClickMovesOnePageAndBothDirectionsWrapWithoutReplacingButtons() throws Exception {
         ContainerCategoryCard container = new ContainerCategoryCard();
-        int selected = ItemCategory.SWORD.bit() | ItemCategory.DUST_SMALL.bit();
+        int selected = ItemCategory.SWORD.bit() | ItemCategory.DUST_SMALL.bit()
+            | ItemCategory.GEM_CRUSHED_PURIFIED.bit();
         container.updateProgressBar(0, (short) selected);
         container.updateProgressBar(1, (short) (selected >>> 16));
         GuiCategoryCard gui = new GuiCategoryCard(container);
@@ -29,18 +30,20 @@ public class GuiCategoryCardTest {
         List<GuiButton> buttons = (List<GuiButton>) field.get(gui);
         List<GuiButton> initial = new ArrayList<>(buttons);
         assertPage(buttons, 0);
-        for (int expected : new int[] { 2, 1, 0 }) {
+        int pages = (ItemCategory.SELECTABLE.size() + 9) / 10;
+        for (int click = 1; click <= pages; click++) {
             click(gui, buttons, 200);
-            assertPage(buttons, expected);
+            assertPage(buttons, (pages - click) % pages);
             assertEquals(initial, buttons);
         }
-        for (int expected : new int[] { 1, 2, 0 }) {
+        for (int click = 1; click <= pages; click++) {
             click(gui, buttons, 201);
-            assertPage(buttons, expected);
+            assertPage(buttons, click % pages);
             assertEquals(initial, buttons);
         }
         assertEquals(selected, container.selected());
-        for (GuiButton button : buttons) assertTrue(button.id != 100 && button.id != 101);
+        for (GuiButton button : buttons)
+            assertTrue(button.id != 100 && button.id != 101 && button.id != ItemCategory.DUST_NORMAL.ordinal());
     }
 
     private static void click(GuiCategoryCard gui, List<GuiButton> buttons, int id) {
@@ -66,9 +69,11 @@ public class GuiCategoryCardTest {
         int visible = 0;
         for (GuiButton button : buttons) {
             if (button.id >= ItemCategory.values().length) continue;
-            assertEquals(button.id / 10 == page, button.visible);
+            int position = ItemCategory.SELECTABLE.indexOf(ItemCategory.values()[button.id]);
+            assertTrue(position >= 0);
+            assertEquals(position / 10 == page, button.visible);
             if (button.visible) visible++;
         }
-        assertEquals(Math.min(10, ItemCategory.values().length - page * 10), visible);
+        assertEquals(Math.min(10, ItemCategory.SELECTABLE.size() - page * 10), visible);
     }
 }

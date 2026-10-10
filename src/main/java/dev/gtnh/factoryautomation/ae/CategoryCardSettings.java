@@ -10,6 +10,7 @@ public final class CategoryCardSettings {
     private CategoryCardSettings() {}
 
     public static int sanitize(int mask) {
+        if ((mask & ItemCategory.DUST_NORMAL.bit()) != 0) mask |= ItemCategory.DUST.bit();
         return mask & ItemCategory.ALL;
     }
 

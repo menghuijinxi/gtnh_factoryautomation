@@ -39,7 +39,8 @@ public final class ContainerCategoryCard extends Container {
     @Override
     public boolean enchantItem(EntityPlayer player, int action) {
         if (owner == null || player != owner || !canInteractWith(player)) return false;
-        if (action >= 0 && action < ItemCategory.values().length) mask ^= ItemCategory.values()[action].bit();
+        if (action >= 0 && action < ItemCategory.values().length && ItemCategory.values()[action].isSelectable())
+            mask ^= ItemCategory.values()[action].bit();
         else if (action == CLEAR) mask = 0;
         else if (action == CLOSE) {
             owner.closeScreen();

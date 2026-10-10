@@ -71,4 +71,23 @@ public class CategoryCandidatesTest {
         }
         assertEquals(1000, visited.size());
     }
+
+    @Test
+    public void highBitProcessingBucketsExcludeOtherStagesAndTrackStockChanges() {
+        CategoryCandidates<String, String> index = new CategoryCandidates<>();
+        index.put("iron", "iron", ItemCategory.CRUSHED_PURIFIED.bit());
+        index.put("diamond", "diamond", ItemCategory.GEM_CRUSHED_PURIFIED.bit());
+        index.put("ruby", "ruby", ItemCategory.GEM_CRUSHED_PURIFIED.bit());
+        for (int i = 0; i < 10000; i++) index.put("dirty" + i, "unrelated", ItemCategory.DUST_IMPURE.bit());
+        int gems = ItemCategory.GEM_CRUSHED_PURIFIED.bit();
+        CategoryCandidates.Cursor cursor = new CategoryCandidates.Cursor();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < 4; i++) seen.add(index.next(gems, cursor));
+        assertEquals(new HashSet<>(java.util.Arrays.asList("diamond", "ruby")), seen);
+        assertEquals(2, index.selectedSize(gems));
+        index.remove("diamond");
+        assertEquals("ruby", index.next(gems, cursor));
+        index.put("ruby", "ruby", ItemCategory.CRUSHED_CENTRIFUGED.bit());
+        assertNull(index.next(gems, cursor));
+    }
 }
