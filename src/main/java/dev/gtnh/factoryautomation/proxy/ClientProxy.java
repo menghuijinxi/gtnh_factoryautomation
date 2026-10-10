@@ -51,6 +51,7 @@ public final class ClientProxy extends CommonProxy {
     @Override
     public void init() {
         dev.gtnh.factoryautomation.client.WirelessDriveRenderer.register();
+        dev.gtnh.factoryautomation.client.WirelessBusRenderer.register();
         FMLCommonHandler.instance()
             .bus()
             .register(this);

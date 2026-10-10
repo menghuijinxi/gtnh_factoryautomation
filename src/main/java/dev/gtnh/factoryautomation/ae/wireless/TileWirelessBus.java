@@ -80,7 +80,7 @@ public final class TileWirelessBus extends TileCableBus implements WirelessDevic
     }
 
     @Override
-    protected void updateTileSetting() {} // This full block never becomes AE's dynamic cable-bus tile.
+    protected void updateTileSetting() {} // Keep the wireless host and its persistent identity.
 
     @Override
     public boolean requiresTESR() {

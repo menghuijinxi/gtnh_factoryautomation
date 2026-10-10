@@ -18,7 +18,10 @@ public enum WirelessAEType {
     INTERFACE("wireless_interface", "", WirelessNativeTiles.Interface.class),
     DUAL_INTERFACE("wireless_dual_interface", "", WirelessNativeTiles.DualInterface.class),
     DRIVE("wireless_drive", "", WirelessNativeTiles.Drive.class),
-    CHEST("wireless_chest", "", WirelessNativeTiles.Chest.class);
+    CHEST("wireless_chest", "", WirelessNativeTiles.Chest.class),
+    FLUID_STORAGE_BUS("wireless_fluid_storage_bus", "ae2fc:fluid_storage_bus", TileWirelessBus.class),
+    FLUID_EXPORT_BUS("wireless_fluid_export_bus", "ae2fc:fluid_export_face", TileWirelessBus.class),
+    IO_PORT("wireless_io_port", "", WirelessNativeTiles.IOPort.class);
 
     public final String registryName;
     public final String busTexture;
@@ -36,7 +39,9 @@ public enum WirelessAEType {
     }
 
     public boolean enabled() {
-        return this != DUAL_INTERFACE || Loader.isModLoaded("ae2fc");
+        if (this == FLUID_EXPORT_BUS)
+            return Loader.isModLoaded("ae2fc") && GameRegistry.findItem("ae2fc", "part_fluid_export") != null;
+        return this != DUAL_INTERFACE && this != FLUID_STORAGE_BUS || Loader.isModLoaded("ae2fc");
     }
 
     public void register() {
@@ -54,6 +59,8 @@ public enum WirelessAEType {
 
     public ItemStack original() {
         if (this == DUAL_INTERFACE) return new ItemStack(GameRegistry.findBlock("ae2fc", "fluid_interface"));
+        if (this == FLUID_STORAGE_BUS) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_storage_bus"));
+        if (this == FLUID_EXPORT_BUS) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_export"));
         IItemDefinition definition = switch (this) {
             case STORAGE_BUS -> AEApi.instance()
                 .definitions()
@@ -79,6 +86,10 @@ public enum WirelessAEType {
                 .definitions()
                 .blocks()
                 .chest();
+            case IO_PORT -> AEApi.instance()
+                .definitions()
+                .blocks()
+                .iOPort();
             default -> throw new IllegalStateException();
         };
         return definition.maybeStack(1)

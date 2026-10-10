@@ -13,12 +13,78 @@ import appeng.tile.events.TileEventType;
 import appeng.tile.misc.TileInterface;
 import appeng.tile.storage.TileChest;
 import appeng.tile.storage.TileDrive;
+import appeng.tile.storage.TileIOPort;
 import appeng.util.SettingsFrom;
 
 /** Native AE inventory implementations with only ownership, binding and cable isolation added. */
 public final class WirelessNativeTiles {
 
     private WirelessNativeTiles() {}
+
+    public static final class IOPort extends TileIOPort implements WirelessDevice {
+
+        private final WirelessAEState wireless = new WirelessAEState(this);
+
+        public IOPort() {
+            getProxy().setValidSides(java.util.EnumSet.noneOf(ForgeDirection.class));
+        }
+
+        @Override
+        public WirelessAEState wirelessState() {
+            return wireless;
+        }
+
+        @Override
+        protected ItemStack getItemFromTile(Object obj) {
+            return WirelessAEType.IO_PORT.stack();
+        }
+
+        @Override
+        public AECableType getCableConnectionType(ForgeDirection side) {
+            return AECableType.NONE;
+        }
+
+        @TileEvent(TileEventType.WORLD_NBT_READ)
+        public void readWireless(NBTTagCompound tag) {
+            wireless.read(tag);
+        }
+
+        @TileEvent(TileEventType.WORLD_NBT_WRITE)
+        public void writeWireless(NBTTagCompound tag) {
+            wireless.write(tag);
+        }
+
+        @Override
+        public void onReady() {
+            super.onReady();
+            wireless.ready();
+        }
+
+        @Override
+        public void onPlacement(ItemStack stack, EntityPlayer player, int side) {
+            super.onPlacement(stack, player, side);
+            wireless.placed(stack, player);
+        }
+
+        @Override
+        public NBTTagCompound downloadSettings(SettingsFrom from) {
+            return wireless.settings(super.downloadSettings(from));
+        }
+
+        @Override
+        public void invalidate() {
+            wireless.binding()
+                .disconnect();
+            super.invalidate();
+        }
+
+        @Override
+        public void onChunkUnload() {
+            wireless.binding()
+                .disconnect();
+            super.onChunkUnload();
+        }
+    }
 
     public static final class Interface extends TileInterface implements WirelessDevice {
 

@@ -1,19 +1,23 @@
 package dev.gtnh.factoryautomation.ae.wireless;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.IIcon;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
@@ -29,7 +33,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 
-/** Full blocks using native AE inventories and a fixed native bus part where AE has no full-block equivalent. */
+/** Native AE devices, with a fixed thin part host for buses and native inventories for full blocks. */
 public final class BlockWirelessDevice extends BlockContainer {
 
     private final WirelessAEType type;
@@ -44,6 +48,7 @@ public final class BlockWirelessDevice extends BlockContainer {
         setHardness(2.5F);
         setResistance(10);
         setCreativeTab(CreativeTabs.tabRedstone);
+        if (type.bus()) setLightOpacity(0);
     }
 
     public WirelessAEType type() {
@@ -74,9 +79,10 @@ public final class BlockWirelessDevice extends BlockContainer {
         if (!type.bus()) {
             ForgeDirection[] facing = { ForgeDirection.NORTH, ForgeDirection.EAST, ForgeDirection.SOUTH,
                 ForgeDirection.WEST };
-            if (type == WirelessAEType.DRIVE || type == WirelessAEType.CHEST) tile.setOrientation(
-                facing[MathHelper.floor_double(player.rotationYaw * 4 / 360 + 0.5) & 3],
-                ForgeDirection.UP);
+            if (type == WirelessAEType.DRIVE || type == WirelessAEType.CHEST || type == WirelessAEType.IO_PORT)
+                tile.setOrientation(
+                    facing[MathHelper.floor_double(player.rotationYaw * 4 / 360 + 0.5) & 3],
+                    ForgeDirection.UP);
         }
         if (stack.hasDisplayName()) tile.setName(stack.getDisplayName());
         if (!world.isRemote) tile.onPlacement(stack, player, side);
@@ -89,10 +95,13 @@ public final class BlockWirelessDevice extends BlockContainer {
                 tile,
                 bus.part()
                     .getSide(),
-                type == WirelessAEType.STORAGE_BUS ? GuiBridge.GUI_STORAGEBUS : GuiBridge.GUI_BUS);
+                type == WirelessAEType.STORAGE_BUS || type == WirelessAEType.FLUID_STORAGE_BUS
+                    ? GuiBridge.GUI_STORAGEBUS
+                    : GuiBridge.GUI_BUS);
         } else {
             GuiBridge gui = type == WirelessAEType.DRIVE ? GuiBridge.GUI_DRIVE
-                : type == WirelessAEType.CHEST ? GuiBridge.GUI_CHEST : GuiBridge.GUI_INTERFACE;
+                : type == WirelessAEType.CHEST ? GuiBridge.GUI_CHEST
+                    : type == WirelessAEType.IO_PORT ? GuiBridge.GUI_IOPORT : GuiBridge.GUI_INTERFACE;
             Platform.openGUI(player, tile, ForgeDirection.UNKNOWN, gui);
         }
     }
@@ -150,6 +159,88 @@ public final class BlockWirelessDevice extends BlockContainer {
     }
 
     @Override
+    public boolean isOpaqueCube() {
+        return type != null && !type.bus();
+    }
+
+    @Override
+    public boolean renderAsNormalBlock() {
+        return !type.bus();
+    }
+
+    @Override
+    public boolean isNormalCube(IBlockAccess world, int x, int y, int z) {
+        return !type.bus();
+    }
+
+    @Override
+    public boolean isSideSolid(IBlockAccess world, int x, int y, int z, ForgeDirection side) {
+        return !type.bus() && super.isSideSolid(world, x, y, z, side);
+    }
+
+    private List<AxisAlignedBB> busBoxes(IBlockAccess world, int x, int y, int z, Entity entity, boolean visual) {
+        if (!(world.getTileEntity(x, y, z) instanceof TileWirelessBus bus) || bus.part() == null)
+            return java.util.Collections.emptyList();
+        return WirelessBusGeometry.boxes(
+            bus.part(),
+            bus.part()
+                .getSide(),
+            entity,
+            visual);
+    }
+
+    @Override
+    public void setBlockBoundsBasedOnState(IBlockAccess world, int x, int y, int z) {
+        if (!type.bus()) {
+            setBlockBounds(0, 0, 0, 1, 1, 1);
+            return;
+        }
+        AxisAlignedBB bounds = WirelessBusGeometry.bounds(busBoxes(world, x, y, z, null, true));
+        setBlockBounds(
+            (float) bounds.minX,
+            (float) bounds.minY,
+            (float) bounds.minZ,
+            (float) bounds.maxX,
+            (float) bounds.maxY,
+            (float) bounds.maxZ);
+    }
+
+    @Override
+    public AxisAlignedBB getCollisionBoundingBoxFromPool(World world, int x, int y, int z) {
+        if (!type.bus()) return super.getCollisionBoundingBoxFromPool(world, x, y, z);
+        return WirelessBusGeometry.bounds(busBoxes(world, x, y, z, null, false))
+            .offset(x, y, z);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public void addCollisionBoxesToList(World world, int x, int y, int z, AxisAlignedBB mask, List boxes,
+        Entity entity) {
+        if (!type.bus()) {
+            super.addCollisionBoxesToList(world, x, y, z, mask, boxes, entity);
+            return;
+        }
+        for (AxisAlignedBB box : busBoxes(world, x, y, z, entity, false)) {
+            AxisAlignedBB positioned = box.copy()
+                .offset(x, y, z);
+            if (mask.intersectsWith(positioned)) boxes.add(positioned);
+        }
+    }
+
+    @Override
+    public MovingObjectPosition collisionRayTrace(World world, int x, int y, int z, Vec3 from, Vec3 to) {
+        return type.bus() ? WirelessBusGeometry.trace(busBoxes(world, x, y, z, null, true), x, y, z, from, to)
+            : super.collisionRayTrace(world, x, y, z, from, to);
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public AxisAlignedBB getSelectedBoundingBoxFromPool(World world, int x, int y, int z) {
+        return type.bus() ? WirelessBusGeometry.bounds(busBoxes(world, x, y, z, null, true))
+            .offset(x, y, z) : super.getSelectedBoundingBoxFromPool(world, x, y, z);
+    }
+
+    @Override
     public boolean removedByPlayer(World world, EntityPlayer player, int x, int y, int z, boolean willHarvest) {
         if (player != null && player.capabilities.isCreativeMode) return world.setBlockToAir(x, y, z);
         return willHarvest || super.removedByPlayer(world, player, x, y, z, false);
@@ -186,14 +277,41 @@ public final class BlockWirelessDevice extends BlockContainer {
     @Override
     @SideOnly(Side.CLIENT)
     public int getRenderType() {
-        return type == WirelessAEType.DRIVE ? dev.gtnh.factoryautomation.client.WirelessDriveRenderer.RENDER_ID : 0;
+        if (type.bus()) return dev.gtnh.factoryautomation.client.WirelessBusRenderer.RENDER_ID;
+        return type == WirelessAEType.DRIVE ? dev.gtnh.factoryautomation.client.WirelessDriveRenderer.RENDER_ID
+            : type == WirelessAEType.IO_PORT ? dev.gtnh.factoryautomation.client.WirelessDriveRenderer.IO_RENDER_ID : 0;
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public int getRenderBlockPass() {
+        return type.bus() ? appeng.api.AEApi.instance()
+            .definitions()
+            .blocks()
+            .multiPart()
+            .maybeBlock()
+            .get()
+            .getRenderBlockPass() : super.getRenderBlockPass();
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public boolean canRenderInPass(int pass) {
+        return type.bus() ? appeng.api.AEApi.instance()
+            .definitions()
+            .blocks()
+            .multiPart()
+            .maybeBlock()
+            .get()
+            .canRenderInPass(pass) : super.canRenderInPass(pass);
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public void registerBlockIcons(IIconRegister registry) {
         super.registerBlockIcons(registry);
-        if (type.bus()) busFace = registry.registerIcon("appliedenergistics2:" + type.busTexture);
+        if (type.bus()) busFace = registry
+            .registerIcon(type.busTexture.contains(":") ? type.busTexture : "appliedenergistics2:" + type.busTexture);
     }
 
     @Override
