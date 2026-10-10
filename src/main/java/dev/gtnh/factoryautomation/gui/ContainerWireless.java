@@ -40,9 +40,8 @@ public final class ContainerWireless extends Container {
         WirelessBinding binding = WirelessRuntime.binding(tile);
         return binding != null && player.getUniqueID()
             .equals(
-                binding.hatch()
-                    .getBaseMetaTileEntity()
-                    .getOwnerUuid());
+                binding.endpoint()
+                    .owner());
     }
 
     @Override
@@ -54,7 +53,7 @@ public final class ContainerWireless extends Container {
     public WirelessSnapshot handle(WirelessRequest request) {
         if (owner == null || request.window != windowId || !canInteractWith(owner)) return null;
         if (request.action == WirelessRequest.RETURN_HATCH && binding != null) {
-            binding.hatch()
+            binding.endpoint()
                 .openGui(owner);
             return null;
         }

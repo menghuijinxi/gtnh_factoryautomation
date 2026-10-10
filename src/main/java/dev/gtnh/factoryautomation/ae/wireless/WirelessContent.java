@@ -31,6 +31,12 @@ public final class WirelessContent {
         accessPoint = new BlockNetworkAccessPoint();
         GameRegistry.registerBlock(accessPoint, "network_access_point");
         GameRegistry.registerTileEntity(TileNetworkAccessPoint.class, "factoryautomation:network_access_point");
+        for (WirelessAEType type : WirelessAEType.values()) {
+            if (!type.enabled()) continue;
+            type.register();
+            if (!type.bus()) GameRegistry.registerTileEntity(type.tileClass, "factoryautomation:" + type.registryName);
+        }
+        GameRegistry.registerTileEntity(TileWirelessBus.class, "factoryautomation:wireless_ae_bus");
     }
 
     public static void init() {
@@ -85,5 +91,9 @@ public final class WirelessContent {
             Items.ender_pearl,
             'E',
             Items.comparator);
+        for (WirelessAEType type : WirelessAEType.values()) {
+            if (type.enabled() && type.original() != null)
+                GameRegistry.addShapelessRecipe(type.stack(), type.original(), Items.ender_pearl, Items.redstone);
+        }
     }
 }

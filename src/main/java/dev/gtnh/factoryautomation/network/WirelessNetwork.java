@@ -8,6 +8,7 @@ import net.minecraft.inventory.Container;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.tileentity.TileEntity;
 
+import appeng.container.AEBaseContainer;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -18,7 +19,9 @@ import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import cpw.mods.fml.relauncher.Side;
 import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessRuntime;
 import dev.gtnh.factoryautomation.gui.ContainerWireless;
+import dev.gtnh.factoryautomation.gui.WirelessAEGui;
 
 public final class WirelessNetwork {
 
@@ -72,9 +75,16 @@ public final class WirelessNetwork {
         for (Map.Entry<NetHandlerPlayServer, WirelessRequest> entry : pending.entrySet()) {
             if (!pending.remove(entry.getKey(), entry.getValue())) continue;
             EntityPlayerMP player = entry.getKey().playerEntity;
-            if (player == null || player.isDead
-                || !entry.getKey().netManager.isChannelOpen()
-                || !(player.openContainer instanceof ContainerWireless)) continue;
+            if (player == null || player.isDead || !entry.getKey().netManager.isChannelOpen()) continue;
+            WirelessRequest request = entry.getValue();
+            if (request.action == WirelessRequest.OPEN_SELECTOR && request.window == player.openContainer.windowId
+                && player.openContainer instanceof AEBaseContainer container
+                && container.canInteractWith(player)) {
+                TileEntity tile = WirelessAEGui.tile(container);
+                if (WirelessRuntime.binding(tile) != null) openSelector(player, tile);
+                continue;
+            }
+            if (!(player.openContainer instanceof ContainerWireless)) continue;
             WirelessSnapshot result = ((ContainerWireless) player.openContainer).handle(entry.getValue());
             if (result != null) channel.sendTo(result, player);
         }

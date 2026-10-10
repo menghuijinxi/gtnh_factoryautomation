@@ -10,11 +10,10 @@ import net.minecraft.nbt.NBTTagCompound;
 import appeng.api.networking.IGridConnection;
 import appeng.api.networking.IGridNode;
 import appeng.core.worlddata.WorldData;
-import gregtech.api.metatileentity.MetaTileEntity;
 
 public final class WirelessBinding {
 
-    private final MetaTileEntity hatch;
+    private final WirelessEndpoint endpoint;
     private UUID network;
     private UUID world;
     private UUID boundBy;
@@ -27,12 +26,12 @@ public final class WirelessBinding {
     private long retryAt;
     private String status = "unbound";
 
-    public WirelessBinding(MetaTileEntity hatch) {
-        this.hatch = hatch;
+    public WirelessBinding(WirelessEndpoint endpoint) {
+        this.endpoint = endpoint;
     }
 
-    public MetaTileEntity hatch() {
-        return hatch;
+    public WirelessEndpoint endpoint() {
+        return endpoint;
     }
 
     public UUID network() {
@@ -60,13 +59,17 @@ public final class WirelessBinding {
             playerId = WorldData.instance()
                 .playerData()
                 .getPlayerID(player.getGameProfile());
-            hatch.getProxy()
-                .onReady();
-            hatch.getProxy()
-                .getNode()
-                .setPlayerID(playerId);
+            if (endpoint.proxy() != null) {
+                endpoint.proxy()
+                    .onReady();
+                if (endpoint.proxy()
+                    .getNode() != null)
+                    endpoint.proxy()
+                        .getNode()
+                        .setPlayerID(playerId);
+            }
         }
-        hatch.getBaseMetaTileEntity()
+        endpoint.tile()
             .markDirty();
         status = id == null ? "unbound" : "offline";
     }
@@ -86,15 +89,14 @@ public final class WirelessBinding {
             status = "missing";
             return;
         }
-        if (boundBy == null || !boundBy.equals(
-            hatch.getBaseMetaTileEntity()
-                .getOwnerUuid())) {
+        if (boundBy == null || !boundBy.equals(endpoint.owner())) {
             disconnect();
             status = "denied";
             return;
         }
-        IGridNode currentSource = hatch.getProxy()
-            .getNode();
+        IGridNode currentSource = endpoint.proxy() == null ? null
+            : endpoint.proxy()
+                .getNode();
         if (currentSource == null) {
             disconnect();
             status = "offline";
@@ -212,6 +214,8 @@ public final class WirelessBinding {
 
     public void load(NBTTagCompound tag) {
         disconnect();
+        failedPoints.clear();
+        retryAt = 0;
         NBTTagCompound saved = tag.getCompoundTag("factoryWireless");
         network = NetworkDirectory.parseId(saved.getString("network"));
         world = NetworkDirectory.parseId(saved.getString("world"));

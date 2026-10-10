@@ -9,10 +9,19 @@ dependencies {
     compileOnly("com.github.GTNewHorizons:waila:1.19.34:dev") { transitive = false }
     compileOnly("net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-1073-GTNH:dev") { transitive = false }
+    compileOnly("com.github.GTNewHorizons:AE2FluidCraft-Rework:1.5.110-gtnh:dev") { transitive = false }
+    // The native ME chest inherits these optional power APIs; they are compile-only and never installed or bundled.
+    ["mekanism-268560": "2475797", "rotarycraft-235596": "4721191", "cofh-core-69162": "2388751"].each { artifact, version ->
+        // Optional unmodified downloads of these same exact files; the convention reserves Curse Maven exclusively.
+        def cachedApi = file(".gradle/power-interface-libraries/curse/maven/${artifact}/${version}/${artifact}-${version}.jar")
+        if (cachedApi.isFile()) compileOnly(files(cachedApi))
+        else compileOnly("curse.maven:${artifact}:${version}") { transitive = false }
+    }
     compileOnly("com.github.GTNewHorizons:CropsNH:2.0.129:dev") { transitive = false }
     compileOnly("it.unimi.dsi:fastutil:8.5.18")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.github.GTNewHorizons:waila:1.19.34:dev") { transitive = false }
     // Exercise the pinned AE routing adapter with an in-memory network; never launch the full modpack for unit tests.
     testImplementation("com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-1073-GTNH:dev") { transitive = false }
     // Construct the menu buttons for click-loop regression tests; no display or native GL calls.

@@ -192,6 +192,8 @@ public final class WirelessRuntime {
     }
 
     public static WirelessBinding binding(TileEntity tile) {
+        if (tile instanceof WirelessDevice device) return device.wirelessState()
+            .binding();
         if (!(tile instanceof IGregTechTileEntity)) return null;
         Object meta = ((IGregTechTileEntity) tile).getMetaTileEntity();
         return meta instanceof WirelessHatch ? ((WirelessHatch) meta).wirelessBinding() : null;
@@ -204,10 +206,8 @@ public final class WirelessRuntime {
         Iterator<WirelessBinding> iterator = hatches.iterator();
         while (iterator.hasNext()) {
             WirelessBinding binding = iterator.next();
-            IGregTechTileEntity base = binding.hatch()
-                .getBaseMetaTileEntity();
-            if (!(base instanceof TileEntity) || !loaded((TileEntity) base)
-                || base.getMetaTileEntity() != binding.hatch()) {
+            if (!binding.endpoint()
+                .loaded()) {
                 binding.disconnect();
                 iterator.remove();
             } else binding.tick(channels, ticks);

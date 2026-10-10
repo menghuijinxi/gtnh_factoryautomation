@@ -17,7 +17,7 @@ import gregtech.common.tileentities.machines.outputme.MTEHatchOutputBusME;
 
 public final class WirelessOutputBus extends MTEHatchOutputBusME implements WirelessHatch {
 
-    private final WirelessBinding binding = new WirelessBinding(this);
+    private final WirelessBinding binding = new WirelessBinding(new WirelessGtEndpoint(this));
 
     public WirelessOutputBus(int id, String name, String displayName) {
         super(id, name, displayName);

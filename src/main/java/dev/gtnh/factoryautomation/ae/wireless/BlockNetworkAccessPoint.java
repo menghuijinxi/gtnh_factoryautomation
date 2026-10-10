@@ -53,6 +53,8 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
 
     @Override
     public boolean removedByPlayer(World world, EntityPlayer player, int x, int y, int z, boolean willHarvest) {
+        // Creative does not call harvestBlock, so it cannot use the deferred removal needed for NBT drops.
+        if (player != null && player.capabilities.isCreativeMode) return world.setBlockToAir(x, y, z);
         return willHarvest || super.removedByPlayer(world, player, x, y, z, false);
     }
 

@@ -25,9 +25,13 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
             mixins.add("MixinPartExportBus");
             mixins.add("MixinUpgradeInventory");
             mixins.add("MixinWirelessProxy");
+            mixins.add("MixinWirelessPartSecurity");
             if (FMLCommonHandler.instance()
                 .getSide()
-                .isClient()) mixins.add("MixinGuiUpgradeable");
+                .isClient()) {
+                mixins.add("MixinGuiUpgradeable");
+                mixins.add("MixinWirelessAEGui");
+            }
             if (loadedMods.contains("structurecompat")) {
                 mixins.add("MixinMEInventoryStackExtractor");
                 mixins.add("MixinFilteredMEInventory");

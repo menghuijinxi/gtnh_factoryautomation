@@ -32,7 +32,7 @@ import dev.gtnh.factoryautomation.upgrade.UpgradeService;
     name = "Factory Automation",
     version = Tags.VERSION,
     acceptedMinecraftVersions = "[1.7.10]",
-    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];required-after:appliedenergistics2@[rv3-beta-1073-GTNH];after:cropsnh")
+    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];required-after:appliedenergistics2@[rv3-beta-1073-GTNH];required-after:ae2fc@[1.5.110-gtnh];after:cropsnh")
 public final class FactoryAutomation {
 
     public static final String MOD_ID = "factoryautomation";
@@ -69,6 +69,8 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         WirelessContent.init();
+        cpw.mods.fml.common.event.FMLInterModComms
+            .sendMessage("Waila", "register", "dev.gtnh.factoryautomation.ae.wireless.WirelessWaila.register");
         WirelessRuntime wireless = new WirelessRuntime();
         cpw.mods.fml.common.FMLCommonHandler.instance()
             .bus()

@@ -17,7 +17,7 @@ import gregtech.common.tileentities.machines.MTEHatchInputME;
 
 public final class WirelessInputHatch extends MTEHatchInputME implements WirelessHatch {
 
-    private final WirelessBinding binding = new WirelessBinding(this);
+    private final WirelessBinding binding = new WirelessBinding(new WirelessGtEndpoint(this));
 
     public WirelessInputHatch(int id, boolean advanced, String name, String displayName) {
         super(id, advanced, name, displayName);

@@ -27,17 +27,20 @@ public class WirelessPacketsTest {
 
     @Test
     public void returningToHatchUsesCurrentWindowWithoutClientSuppliedCoordinates() {
-        WirelessRequest original = new WirelessRequest(9, WirelessRequest.RETURN_HATCH, 0, "", "", 0, "");
-        ByteBuf buffer = Unpooled.buffer();
-        try {
-            original.toBytes(buffer);
-            WirelessRequest loaded = new WirelessRequest();
-            loaded.fromBytes(buffer);
-            assertEquals(9, loaded.window);
-            assertEquals(WirelessRequest.RETURN_HATCH, loaded.action);
-            assertTrue(loaded.network.isEmpty());
-        } finally {
-            buffer.release();
+        for (int action : new int[] { WirelessRequest.RETURN_HATCH, WirelessRequest.OPEN_SELECTOR }) {
+            WirelessRequest original = new WirelessRequest(9, action, 0, "", "", 0, "");
+            ByteBuf buffer = Unpooled.buffer();
+            try {
+                original.toBytes(buffer);
+                WirelessRequest loaded = new WirelessRequest();
+                loaded.fromBytes(buffer);
+                assertEquals(9, loaded.window);
+                assertEquals(action, loaded.action);
+                assertTrue(loaded.network.isEmpty());
+                assertSame(original, WirelessRequest.coalesce(original, new WirelessRequest()));
+            } finally {
+                buffer.release();
+            }
         }
     }
 
