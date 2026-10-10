@@ -88,6 +88,25 @@ Waila 信息框为所有新设备、原有六种无线 GT 仓室、编号接入�
 
 ## 源码依据
 
+### 驱动器透明与编号按钮修复（2026-10-10，0.7.4-dev）
+
+用户报告无线 ME 驱动器前面的十个槽位透明，以及原生设备界面的“编号网络”按钮点击无响应。
+
+- 无线驱动器原先只沿用原生 AE 贴图，使用普通方块渲染；原生前面贴图有透明槽位，需要 `RenderDrive` 输出槽位底面和元件/状态灯。新增客户端渲染适配，向已注册的 AE 渲染器传入原生 `BlockDrive`，保留当前世界中的无线 `TileDrive` 子类，让朝向、真实元件和状态仍来自当前设备。物品栏、手持与掉落物也委托已有的原生物品渲染器。没有复制 AE 渲染实现或新增依赖。
+- Forge `OpenGuiHandler` 先 `player.openGui(...)` 初始化界面，然后才设置 `player.openContainer.windowId`。按钮原来在 `initGui` 中保存值，得到尚未赋值的 `0`；服务端窗口校验拒绝该请求。现在保存容器对象，在点击时读取实时编号。服务端窗口、距离、所有者和权限校验继续生效。
+- 新增按钮回归测试，复现初始化后设置窗口编号的顺序，检查发送动作/编号，以及隐藏、禁用和范围外点击不会发送请求。264 项测试通过，零失败、零错误；Spotless、Checkstyle 与完整构建通过，新增客户端类仍为 Java 8 字节码。
+
+确认 Minecraft 进程已关闭后，已更新独立测试实例：
+
+```text
+D:/Game/PrismLauncher/instances/modTest/.minecraft/mods/factoryautomation-0.7.4-dev.jar
+```
+
+大小 296616 字节，SHA-256 为 `1C80C0B5BCCD14A013B4286CEC36030143C5E225CDB8E7E722B0452AFC31E489`。
+旧包备份在 `factoryautomation-mod-backups/wireless-drive-gui-20261010-103127/factoryautomation-0.7.3-dev.jar`，安装前后核对哈希，mods 目录只保留一个版本。未启动游戏或修改存档，实际画面及编号页切换待用户重启游戏后验收。
+
+游戏内重点检查：空驱动器正面不再能透视背后的世界；插入物品/流体元件后对应图案和状态灯显示；不同朝向一致。打开无线设备的原生配置，点击“编号网络”进入选择页，再返回原配置；检查驱动器元件仍在，其他无线 AE 设备的同类按钮也可用。
+
 已读取与目标版本匹配的源代码：
 
 - [AE GUI 解析 TileEntity／部件](https://github.com/GTNewHorizons/Applied-Energistics-2-Unofficial/blob/rv3-beta-1073-GTNH/src/main/java/appeng/core/sync/GuiBridge.java)

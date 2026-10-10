@@ -25,7 +25,7 @@ public abstract class MixinWirelessAEGui extends GuiContainer {
     private void factoryautomation$networkButton(CallbackInfo callback) {
         if (inventorySlots instanceof AEBaseContainer container
             && WirelessAEGui.tile(container) instanceof WirelessDevice) {
-            buttonList.add(new WirelessNetworkButton(guiLeft + xSize, guiTop + 30, inventorySlots.windowId));
+            buttonList.add(new WirelessNetworkButton(guiLeft + xSize, guiTop + 30, inventorySlots));
         }
     }
 }

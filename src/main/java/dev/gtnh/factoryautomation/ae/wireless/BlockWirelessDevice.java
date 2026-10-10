@@ -185,6 +185,12 @@ public final class BlockWirelessDevice extends BlockContainer {
 
     @Override
     @SideOnly(Side.CLIENT)
+    public int getRenderType() {
+        return type == WirelessAEType.DRIVE ? dev.gtnh.factoryautomation.client.WirelessDriveRenderer.RENDER_ID : 0;
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
     public void registerBlockIcons(IIconRegister registry) {
         super.registerBlockIcons(registry);
         if (type.bus()) busFace = registry.registerIcon("appliedenergistics2:" + type.busTexture);
