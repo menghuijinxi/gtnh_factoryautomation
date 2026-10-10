@@ -1,0 +1,91 @@
+package dev.gtnh.factoryautomation.ae.wireless;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraftforge.common.config.Configuration;
+import net.minecraftforge.common.util.BlockSnapshot;
+import net.minecraftforge.event.world.BlockEvent;
+
+import dev.gtnh.factoryautomation.gui.ContainerWireless;
+
+/** Read only the placing player's carried inventory, never storage or item-source providers. */
+public final class WirelessPlacementBinding {
+
+    private static boolean enabled = true;
+    private static final List<Placement> pending = new ArrayList<>();
+
+    private WirelessPlacementBinding() {}
+
+    public static void configure(Configuration config) {
+        enabled = config.getBoolean(
+            "autoBindFromFirstMemoryCard",
+            "behavior",
+            true,
+            "Automatically bind placed wireless AE devices and GT hatches using the first AE memory card in the "
+                + "player's hotbar, then main backpack (slots 0-35). Never searches AE storage or other inventories. "
+                + "An invalid first card does not fall back to later cards. Restart to apply changes.");
+    }
+
+    static ItemStack firstCard(ItemStack[] inventory) {
+        if (!enabled) return null;
+        for (ItemStack stack : inventory) {
+            if (stack != null && stack.stackSize > 0 && WirelessMemoryCards.isCard(stack)) return stack;
+        }
+        return null;
+    }
+
+    public static void placed(BlockEvent.PlaceEvent event) {
+        if (!enabled || event.isCanceled() || event.world.isRemote || event.player == null) return;
+        if (event instanceof BlockEvent.MultiPlaceEvent multi) {
+            for (BlockSnapshot snapshot : multi.getReplacedBlockSnapshots()) {
+                queue(event, snapshot.x, snapshot.y, snapshot.z);
+            }
+        } else queue(event, event.x, event.y, event.z);
+    }
+
+    private static void queue(BlockEvent.PlaceEvent event, int x, int y, int z) {
+        WirelessBinding binding = WirelessRuntime.binding(event.world.getTileEntity(x, y, z));
+        if (binding == null) return;
+        ItemStack card = firstCard(event.player.inventory.mainInventory);
+        if (card != null) pending.add(new Placement(event, binding, card.copy()));
+    }
+
+    /** Wait until placement has finished so later event cancellation and rollback cannot bind a removed block. */
+    public static void tick() {
+        for (Placement placement : pending) {
+            BlockEvent.PlaceEvent event = placement.event;
+            TileEntity tile = placement.binding.endpoint()
+                .tile();
+            if (!enabled || event.isCanceled()
+                || !ContainerWireless.mayConfigure(event.player, tile)
+                || WirelessRuntime.binding(tile) != placement.binding) continue;
+            UUID id = WirelessMemoryCards.readNetwork(
+                placement.card,
+                WirelessNetworkData.get(),
+                entry -> WirelessRuntime.visible(entry, event.player));
+            if (id != null) placement.binding.bind(id, event.player);
+        }
+        clear();
+    }
+
+    public static void clear() {
+        pending.clear();
+    }
+
+    private static final class Placement {
+
+        private final BlockEvent.PlaceEvent event;
+        private final WirelessBinding binding;
+        private final ItemStack card;
+
+        private Placement(BlockEvent.PlaceEvent event, WirelessBinding binding, ItemStack card) {
+            this.event = event;
+            this.binding = binding;
+            this.card = card;
+        }
+    }
+}

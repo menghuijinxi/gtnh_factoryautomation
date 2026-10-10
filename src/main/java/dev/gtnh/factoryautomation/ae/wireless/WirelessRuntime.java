@@ -15,6 +15,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.world.BlockEvent;
 
 import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGrid;
@@ -124,6 +125,7 @@ public final class WirelessRuntime {
     }
 
     public static void clear() {
+        WirelessPlacementBinding.clear();
         for (WirelessBinding binding : hatches) binding.disconnect();
         hatches.clear();
         accessPoints.clear();
@@ -211,7 +213,9 @@ public final class WirelessRuntime {
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || ++ticks % 20 != 0) return;
+        if (event.phase != TickEvent.Phase.END) return;
+        WirelessPlacementBinding.tick();
+        if (++ticks % 20 != 0) return;
         WirelessChannels channels = new WirelessChannels();
         Iterator<WirelessBinding> iterator = hatches.iterator();
         while (iterator.hasNext()) {
@@ -237,6 +241,11 @@ public final class WirelessRuntime {
             event.setCanceled(true);
             WirelessMemoryCards.interact(player, tile, binding);
         }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void placed(BlockEvent.PlaceEvent event) {
+        WirelessPlacementBinding.placed(event);
     }
 
     @SubscribeEvent

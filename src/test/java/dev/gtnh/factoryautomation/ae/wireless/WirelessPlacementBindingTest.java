@@ -1,0 +1,201 @@
+package dev.gtnh.factoryautomation.ae.wireless;
+
+import static org.junit.Assert.*;
+
+import java.io.File;
+import java.lang.reflect.Field;
+import java.util.UUID;
+
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.common.config.Configuration;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import appeng.api.implementations.items.IMemoryCard;
+import appeng.api.implementations.items.MemoryCardMessages;
+import cpw.mods.fml.relauncher.FMLInjectionData;
+
+public class WirelessPlacementBindingTest {
+
+    @Rule
+    public final TemporaryFolder temporary = new TemporaryFolder();
+
+    private final WirelessNetworkData data = new WirelessNetworkData("placement_test");
+    private final NetworkDirectory.Entry network = data.directory()
+        .create(UUID.randomUUID());
+    private Field minecraftHome;
+    private Object originalHome;
+
+    @Before
+    public void enableBinding() throws ReflectiveOperationException {
+        // Forge's file-based configuration constructor needs the launcher-provided game directory.
+        minecraftHome = FMLInjectionData.class.getDeclaredField("minecraftHome");
+        minecraftHome.setAccessible(true);
+        originalHome = minecraftHome.get(null);
+        minecraftHome.set(null, temporary.getRoot());
+        WirelessPlacementBinding.configure(new Configuration());
+        WirelessPlacementBinding.clear();
+    }
+
+    @After
+    public void resetBinding() throws ReflectiveOperationException {
+        WirelessPlacementBinding.configure(new Configuration());
+        WirelessPlacementBinding.clear();
+        minecraftHome.set(null, originalHome);
+    }
+
+    @Test
+    public void hotbarComesBeforeBackpackRegardlessOfSelectedSlotAndCardsAreReadOnly() {
+        ItemStack[] carried = new ItemStack[36];
+        carried[0] = new ItemStack(new Item());
+        carried[4] = card(network);
+        carried[8] = card(
+            data.directory()
+                .create(network.owner));
+        carried[9] = card(
+            data.directory()
+                .create(network.owner));
+        NBTTagCompound original = (NBTTagCompound) carried[4].getTagCompound()
+            .copy();
+        assertSame(carried[4], WirelessPlacementBinding.firstCard(carried));
+        assertEquals(network.id, selectedNetwork(carried));
+        assertEquals(original, carried[4].getTagCompound());
+        assertEquals(1, carried[4].stackSize);
+    }
+
+    @Test
+    public void backpackCardsAreUsedWhenHotbarHasNoneAndAbsentCardDoesNothing() {
+        ItemStack[] carried = new ItemStack[36];
+        assertNull(selectedNetwork(carried));
+        carried[8] = new ItemStack(new Item()); // A terminal or container is not itself a memory card.
+        carried[35] = card(network);
+        assertEquals(network.id, selectedNetwork(carried));
+        carried[9] = card(
+            data.directory()
+                .create(network.owner));
+        assertSame(carried[9], WirelessPlacementBinding.firstCard(carried));
+    }
+
+    @Test
+    public void invalidFirstCardNeverFallsBackToLaterValidCard() {
+        ItemStack[] carried = new ItemStack[36];
+        carried[1] = new ItemStack(new MemoryCard());
+        carried[2] = card(network);
+        assertNull(selectedNetwork(carried));
+        carried[1] = card(network);
+        carried[1].getTagCompound()
+            .setString("settings", "other_machine");
+        assertNull(selectedNetwork(carried));
+        carried[1] = card(network);
+        carried[1].getTagCompound()
+            .setString("network", "corrupt");
+        assertNull(selectedNetwork(carried));
+    }
+
+    @Test
+    public void crossWorldMissingAndUnauthorizedNetworksCannotBind() {
+        ItemStack stack = card(network);
+        assertNull(WirelessMemoryCards.readNetwork(stack, new WirelessNetworkData("other_world"), entry -> true));
+        assertNull(WirelessMemoryCards.readNetwork(stack, data, entry -> false));
+        stack.getTagCompound()
+            .setString("world", "corrupt");
+        assertNull(WirelessMemoryCards.readNetwork(stack, data, entry -> true));
+        stack = card(network);
+        assertTrue(
+            data.directory()
+                .delete(network.id, network.owner));
+        assertNull(WirelessMemoryCards.readNetwork(stack, data, entry -> true));
+    }
+
+    @Test
+    public void renamedNetworkUsesStableIdentityInsteadOfOutdatedDisplayedNumber() {
+        ItemStack stack = card(network);
+        int oldNumber = network.number;
+        assertTrue(
+            data.directory()
+                .rename(network.id, network.owner, 42, "新编号"));
+        assertEquals(
+            oldNumber,
+            stack.getTagCompound()
+                .getInteger("number"));
+        assertEquals(network.id, WirelessMemoryCards.readNetwork(stack, data, entry -> true));
+    }
+
+    @Test
+    public void emptyStacksAreIgnoredAndOtherItemInventoriesAreNotSearched() {
+        ItemStack[] carried = new ItemStack[36];
+        carried[0] = card(network);
+        carried[0].stackSize = 0;
+        carried[1] = new ItemStack(new Item());
+        carried[1].setTagCompound(
+            (NBTTagCompound) card(network).getTagCompound()
+                .copy());
+        assertNull(selectedNetwork(carried));
+    }
+
+    @Test
+    public void configDefaultsToEnabledAndPersistsExplicitDisableAlongsideExistingRegistration() throws Exception {
+        File file = new File(temporary.getRoot(), "factoryautomation-wireless.cfg");
+        Configuration config = new Configuration(file);
+        config.load();
+        config.get("registration", "firstMetaTileId", 31900)
+            .set(31800);
+        WirelessPlacementBinding.configure(config);
+        assertTrue(
+            config.get("behavior", "autoBindFromFirstMemoryCard", false)
+                .getBoolean());
+        ItemStack[] carried = { card(network) };
+        assertEquals(network.id, selectedNetwork(carried));
+        config.get("behavior", "autoBindFromFirstMemoryCard", true)
+            .set(false);
+        config.save();
+        Configuration loaded = new Configuration(file);
+        loaded.load();
+        WirelessPlacementBinding.configure(loaded);
+        assertNull(selectedNetwork(carried));
+        assertEquals(
+            31800,
+            loaded.get("registration", "firstMetaTileId", 31900)
+                .getInt());
+    }
+
+    private UUID selectedNetwork(ItemStack[] carried) {
+        return WirelessMemoryCards.readNetwork(WirelessPlacementBinding.firstCard(carried), data, entry -> true);
+    }
+
+    private ItemStack card(NetworkDirectory.Entry entry) {
+        ItemStack stack = new ItemStack(new MemoryCard());
+        ((IMemoryCard) stack.getItem())
+            .setMemoryCardContents(stack, WirelessCardData.SETTINGS, WirelessCardData.save(data.worldId(), entry));
+        return stack;
+    }
+
+    private static final class MemoryCard extends Item implements IMemoryCard {
+
+        @Override
+        public void setMemoryCardContents(ItemStack stack, String settings, NBTTagCompound tag) {
+            tag.setString("settings", settings);
+            stack.setTagCompound(tag);
+        }
+
+        @Override
+        public String getSettingsName(ItemStack stack) {
+            return getData(stack).getString("settings");
+        }
+
+        @Override
+        public NBTTagCompound getData(ItemStack stack) {
+            return stack.hasTagCompound() ? stack.getTagCompound() : new NBTTagCompound();
+        }
+
+        @Override
+        public void notifyUser(EntityPlayer player, MemoryCardMessages message) {}
+    }
+}

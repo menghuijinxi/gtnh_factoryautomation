@@ -1,6 +1,7 @@
 package dev.gtnh.factoryautomation.ae.wireless;
 
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -45,14 +46,8 @@ public final class WirelessMemoryCards {
             card.notifyUser(player, MemoryCardMessages.SETTINGS_SAVED);
             return;
         }
-        NBTTagCompound saved = card.getData(stack);
-        UUID id = NetworkDirectory.parseId(saved.getString("network"));
-        NetworkDirectory.Entry entry = data.directory()
-            .get(id);
-        if (!SETTINGS.equals(card.getSettingsName(stack)) || !data.worldId()
-            .equals(NetworkDirectory.parseId(saved.getString("world")))
-            || entry == null
-            || !WirelessRuntime.visible(entry, player)) {
+        UUID id = readNetwork(stack, data, entry -> WirelessRuntime.visible(entry, player));
+        if (id == null) {
             card.notifyUser(player, MemoryCardMessages.INVALID_MACHINE);
             return;
         }
@@ -68,6 +63,19 @@ public final class WirelessMemoryCards {
             success = point.restore(id, player);
         }
         card.notifyUser(player, success ? MemoryCardMessages.SETTINGS_LOADED : MemoryCardMessages.INVALID_MACHINE);
+    }
+
+    /** Both manual and placement binding use the same world, identity and permission checks. */
+    static UUID readNetwork(ItemStack stack, WirelessNetworkData data, Predicate<NetworkDirectory.Entry> visible) {
+        if (!isCard(stack)) return null;
+        IMemoryCard card = (IMemoryCard) stack.getItem();
+        if (!SETTINGS.equals(card.getSettingsName(stack))) return null;
+        NBTTagCompound saved = card.getData(stack);
+        if (saved == null || !data.worldId()
+            .equals(NetworkDirectory.parseId(saved.getString("world")))) return null;
+        NetworkDirectory.Entry entry = data.directory()
+            .get(NetworkDirectory.parseId(saved.getString("network")));
+        return entry != null && visible.test(entry) ? entry.id : null;
     }
 
     /** Native item tooltips read only synchronized NBT; refresh descriptions on the server at most once a second. */

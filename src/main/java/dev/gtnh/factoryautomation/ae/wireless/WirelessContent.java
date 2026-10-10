@@ -27,6 +27,7 @@ public final class WirelessContent {
             1,
             32762,
             "Six consecutive GT IDs. Set once before creating a world; do not change for an existing save.");
+        WirelessPlacementBinding.configure(config);
         config.save();
         accessPoint = new BlockNetworkAccessPoint();
         GameRegistry.registerBlock(accessPoint, "network_access_point");
