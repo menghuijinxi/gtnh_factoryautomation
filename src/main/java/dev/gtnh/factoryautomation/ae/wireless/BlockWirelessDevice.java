@@ -33,7 +33,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 
-/** Native AE devices, with a fixed thin part host for buses and native inventories for full blocks. */
+/** Native AE devices, with a fixed thin part host and native inventories for full blocks. */
 public final class BlockWirelessDevice extends BlockContainer {
 
     private final WirelessAEType type;
@@ -97,9 +97,11 @@ public final class BlockWirelessDevice extends BlockContainer {
                 tile,
                 bus.part()
                     .getSide(),
-                type == WirelessAEType.STORAGE_BUS || type == WirelessAEType.FLUID_STORAGE_BUS
-                    ? GuiBridge.GUI_STORAGEBUS
-                    : GuiBridge.GUI_BUS);
+                switch (type) {
+                case INTERFACE_PART, DUAL_INTERFACE_PART -> GuiBridge.GUI_INTERFACE;
+                case STORAGE_BUS, FLUID_STORAGE_BUS -> GuiBridge.GUI_STORAGEBUS;
+                default -> GuiBridge.GUI_BUS;
+            });
         } else {
             GuiBridge gui = type == WirelessAEType.DRIVE ? GuiBridge.GUI_DRIVE
                 : type == WirelessAEType.CHEST ? GuiBridge.GUI_CHEST

@@ -6,6 +6,7 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.config.Configuration;
 
+import appeng.api.AEApi;
 import cpw.mods.fml.common.registry.GameRegistry;
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.ItemList;
@@ -96,5 +97,20 @@ public final class WirelessContent {
             if (type.enabled() && type.original() != null)
                 GameRegistry.addShapelessRecipe(type.stack(), type.original(), Items.ender_pearl, Items.redstone);
         }
+    }
+
+    public static void postInit() {
+        // AE2FC registers interface upgrades in postInit; our required-after dependency orders this after it.
+        for (WirelessAEType type : WirelessAEType.values()) {
+            if (type.enabled()) WirelessAEUpgrades.mirror(type.original(), type.stack());
+        }
+        AEApi.instance()
+            .registries()
+            .interfaceTerminal()
+            .register(WirelessNativeTiles.Interface.class);
+        if (WirelessAEType.DUAL_INTERFACE.enabled()) AEApi.instance()
+            .registries()
+            .interfaceTerminal()
+            .register(WirelessNativeTiles.DualInterface.class);
     }
 }

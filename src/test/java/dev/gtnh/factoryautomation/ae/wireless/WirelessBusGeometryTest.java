@@ -24,6 +24,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 import org.junit.Test;
 
 import com.glodblock.github.common.parts.PartFluidExportBus;
+import com.glodblock.github.common.parts.PartFluidInterface;
 import com.glodblock.github.common.parts.PartFluidStorageBus;
 
 import appeng.api.parts.IPart;
@@ -31,20 +32,22 @@ import appeng.parts.AEBasePart;
 import appeng.parts.CableBusStorage;
 import appeng.parts.automation.PartExportBus;
 import appeng.parts.automation.PartImportBus;
+import appeng.parts.misc.PartInterface;
 import appeng.parts.misc.PartStorageBus;
 
 /** Real AE/AE2FC part boxes, exercised through the wireless block's selection and collision methods. */
 public class WirelessBusGeometryTest {
 
     private static final WirelessAEType[] TYPES = { WirelessAEType.STORAGE_BUS, WirelessAEType.IMPORT_BUS,
-        WirelessAEType.EXPORT_BUS, WirelessAEType.FLUID_STORAGE_BUS, WirelessAEType.FLUID_EXPORT_BUS };
+        WirelessAEType.EXPORT_BUS, WirelessAEType.FLUID_STORAGE_BUS, WirelessAEType.FLUID_EXPORT_BUS,
+        WirelessAEType.INTERFACE_PART, WirelessAEType.DUAL_INTERFACE_PART };
     private static final Class<?>[] PARTS = { PartStorageBus.class, PartImportBus.class, PartExportBus.class,
-        PartFluidStorageBus.class, PartFluidExportBus.class };
+        PartFluidStorageBus.class, PartFluidExportBus.class, PartInterface.class, PartFluidInterface.class };
     private static final int X = -15, Y = 64, Z = 28;
     private static final double EPSILON = 0.00001;
 
     @Test
-    public void allFiveBusesUseThinNativeBoundsOnEverySide() throws Exception {
+    public void allThinDevicesUseNativeBoundsOnEverySide() throws Exception {
         for (int i = 0; i < TYPES.length; i++) {
             for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
                 BusWorld world = world(i, side);
@@ -56,7 +59,7 @@ public class WirelessBusGeometryTest {
                 AxisAlignedBB box = block.getCollisionBoundingBoxFromPool(world, X, Y, Z);
                 double[] widths = { box.maxX - box.minX, box.maxY - box.minY, box.maxZ - box.minZ };
                 int axis = side.offsetX != 0 ? 0 : side.offsetY != 0 ? 1 : 2;
-                assertEquals(i == 0 || i == 3 ? 4 / 16.0 : 5 / 16.0, widths[axis], EPSILON);
+                assertEquals(i == 0 || i == 3 || i >= 5 ? 4 / 16.0 : 5 / 16.0, widths[axis], EPSILON);
                 for (double width : widths) assertTrue("No bus may occupy a full cube", width < 1);
                 block.setBlockBoundsBasedOnState(world, X, Y, Z);
                 assertEquals(box.minX - X, block.getBlockBoundsMinX(), EPSILON);
@@ -118,7 +121,7 @@ public class WirelessBusGeometryTest {
                 AxisAlignedBB.getBoundingBox(X, Y, Z, X + 1, Y + 1, Z + 1),
                 boxes,
                 null);
-            assertEquals(i == 2 || i == 4 ? 4 : 3, boxes.size());
+            assertEquals(i >= 5 ? 2 : i == 2 || i == 4 ? 4 : 3, boxes.size());
             for (AxisAlignedBB box : boxes) {
                 assertTrue(box.minX >= X && box.maxX <= X + 1);
                 assertTrue(box.minY >= Y && box.maxY <= Y + 1);

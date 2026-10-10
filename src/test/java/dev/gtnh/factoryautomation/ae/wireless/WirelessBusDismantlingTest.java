@@ -44,10 +44,11 @@ public class WirelessBusDismantlingTest {
 
     private static final AtomicInteger IDS = new AtomicInteger(3800);
     private static final WirelessAEType[] TYPES = { WirelessAEType.STORAGE_BUS, WirelessAEType.IMPORT_BUS,
-        WirelessAEType.EXPORT_BUS, WirelessAEType.FLUID_STORAGE_BUS, WirelessAEType.FLUID_EXPORT_BUS };
+        WirelessAEType.EXPORT_BUS, WirelessAEType.FLUID_STORAGE_BUS, WirelessAEType.FLUID_EXPORT_BUS,
+        WirelessAEType.INTERFACE_PART, WirelessAEType.DUAL_INTERFACE_PART };
 
     @Test
-    public void allFiveBusesReturnWirelessDeviceWithSettingsAndSeparateUpgrades() throws Exception {
+    public void allThinDevicesReturnWirelessDeviceWithSettingsAndSeparateUpgrades() throws Exception {
         for (WirelessAEType type : TYPES) {
             BlockWirelessDevice block = new BlockWirelessDevice(type);
             ItemBlock item = new ItemBlock(block);

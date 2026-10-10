@@ -22,7 +22,9 @@ public enum WirelessAEType {
     FLUID_STORAGE_BUS("wireless_fluid_storage_bus", "ae2fc:fluid_storage_bus", TileWirelessBus.class),
     FLUID_EXPORT_BUS("wireless_fluid_export_bus", "ae2fc:fluid_export_face", TileWirelessBus.class),
     IO_PORT("wireless_io_port", "", WirelessNativeTiles.IOPort.class),
-    ENERGY_RECEIVER("wireless_energy_receiver", "", TileWirelessEnergyReceiver.class);
+    ENERGY_RECEIVER("wireless_energy_receiver", "", TileWirelessEnergyReceiver.class),
+    INTERFACE_PART("wireless_interface_part", "ItemPart.Interface", TileWirelessBus.class),
+    DUAL_INTERFACE_PART("wireless_dual_interface_part", "ae2fc:part_fluid_interface", TileWirelessBus.class);
 
     public final String registryName;
     public final String busTexture;
@@ -40,6 +42,8 @@ public enum WirelessAEType {
     }
 
     public boolean enabled() {
+        if (this == DUAL_INTERFACE_PART)
+            return Loader.isModLoaded("ae2fc") && GameRegistry.findItem("ae2fc", "part_fluid_interface") != null;
         if (this == FLUID_EXPORT_BUS)
             return Loader.isModLoaded("ae2fc") && GameRegistry.findItem("ae2fc", "part_fluid_export") != null;
         return this != DUAL_INTERFACE && this != FLUID_STORAGE_BUS || Loader.isModLoaded("ae2fc");
@@ -60,6 +64,7 @@ public enum WirelessAEType {
 
     public ItemStack original() {
         if (this == DUAL_INTERFACE) return new ItemStack(GameRegistry.findBlock("ae2fc", "fluid_interface"));
+        if (this == DUAL_INTERFACE_PART) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_interface"));
         if (this == FLUID_STORAGE_BUS) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_storage_bus"));
         if (this == FLUID_EXPORT_BUS) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_export"));
         IItemDefinition definition = switch (this) {
@@ -78,6 +83,10 @@ public enum WirelessAEType {
             case INTERFACE -> AEApi.instance()
                 .definitions()
                 .blocks()
+                .iface();
+            case INTERFACE_PART -> AEApi.instance()
+                .definitions()
+                .parts()
                 .iface();
             case DRIVE -> AEApi.instance()
                 .definitions()
