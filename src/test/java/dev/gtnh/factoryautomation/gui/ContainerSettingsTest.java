@@ -107,4 +107,39 @@ public class ContainerSettingsTest {
         assertEquals(3, upgrade.chainRadius());
         assertEquals(4, upgrade.materialCount(0));
     }
+
+    @Test
+    public void penetrationSyncSurvivesFlagsRadiusAndOutOfOrderUpdates() {
+        ContainerSettings container = new ContainerSettings();
+        container.updateProgressBar(2, 3);
+        container.updateProgressBar(1, 5);
+        container.updateProgressBar(0, ToolSettings.DEFAULT | ToolSettings.DOWNGRADE | ToolSettings.CONNECTION);
+        assertEquals(
+            3,
+            container.settings()
+                .penetration());
+        assertEquals(
+            5,
+            container.settings()
+                .chainRadius());
+        assertEquals(
+            EnergyUpgradeAxis.CONNECTION,
+            container.settings()
+                .energyAxis());
+        container.updateProgressBar(2, 0);
+        assertEquals(
+            0,
+            container.settings()
+                .penetration());
+        assertEquals(
+            5,
+            container.settings()
+                .chainRadius());
+        assertFalse(container.enchantItem(null, ContainerSettings.PENETRATION_INCREASE));
+        assertFalse(container.enchantItem(null, ContainerSettings.PENETRATION_DECREASE));
+        assertEquals(
+            0,
+            container.settings()
+                .penetration());
+    }
 }

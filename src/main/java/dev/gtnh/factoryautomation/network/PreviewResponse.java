@@ -17,6 +17,7 @@ public final class PreviewResponse implements IMessage {
     public int flags;
     public int slot;
     public int chainRadius;
+    public int penetration;
     public int required;
     public int available;
     public boolean creative;
@@ -32,6 +33,7 @@ public final class PreviewResponse implements IMessage {
         flags = request.flags;
         slot = request.slot;
         chainRadius = request.chainRadius;
+        penetration = request.penetration;
         required = preview.positions.size();
         available = preview.available;
         target = ItemStack.copyItemStack(preview.target);
@@ -47,6 +49,7 @@ public final class PreviewResponse implements IMessage {
         flags = buffer.readUnsignedByte();
         slot = buffer.readUnsignedByte();
         chainRadius = buffer.readUnsignedByte();
+        penetration = buffer.readUnsignedByte();
         required = buffer.readUnsignedShort();
         available = buffer.readUnsignedShort();
         creative = buffer.readBoolean();
@@ -64,6 +67,7 @@ public final class PreviewResponse implements IMessage {
         buffer.writeByte(flags);
         buffer.writeByte(slot);
         buffer.writeByte(chainRadius);
+        buffer.writeByte(penetration);
         buffer.writeShort(required);
         buffer.writeShort(available);
         buffer.writeBoolean(creative);

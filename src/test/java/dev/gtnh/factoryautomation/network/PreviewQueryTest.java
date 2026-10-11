@@ -24,6 +24,7 @@ public class PreviewQueryTest {
         response.flags = request.flags;
         response.slot = request.slot;
         response.chainRadius = request.chainRadius;
+        response.penetration = request.penetration;
         response.failure = UpgradeFailure.READY;
         return response;
     }
@@ -161,5 +162,46 @@ public class PreviewQueryTest {
         } finally {
             buffer.release();
         }
+    }
+
+    @Test
+    public void penetrationRequestsAndResponsesRoundTripWithoutLosingOtherProperties() {
+        PreviewRequest request = query.request(-1, target, 15, 8, 7, 32);
+        PreviewResponse reply = response(request);
+        reply.required = 512;
+        reply.available = 300;
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            request.toBytes(buffer);
+            PreviewRequest decoded = new PreviewRequest();
+            decoded.fromBytes(buffer);
+            assertEquals(32, decoded.penetration);
+            assertEquals(7, decoded.chainRadius);
+            assertEquals(target, decoded.position);
+            assertEquals(-1, decoded.dimension);
+            assertEquals(0, buffer.readableBytes());
+            buffer.clear();
+            reply.toBytes(buffer);
+            PreviewResponse restored = new PreviewResponse();
+            restored.fromBytes(buffer);
+            assertEquals(32, restored.penetration);
+            assertEquals(512, restored.required);
+            assertEquals(300, restored.available);
+            assertTrue(query.accepts(restored, -1, target, 15, 8, 7, 32));
+            assertEquals(0, buffer.readableBytes());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    public void changingPenetrationRejectsOldOrSubstitutedRepliesEvenAtTheSamePosition() {
+        PreviewResponse old = response(query.request(0, target, 11, 2, 3, 1));
+        assertFalse(query.accepts(old, 0, target, 11, 2, 3, 2));
+        PreviewResponse current = response(query.request(0, target, 11, 2, 3, 2));
+        assertFalse(query.accepts(old, 0, target, 11, 2, 3, 2));
+        assertTrue(query.accepts(current, 0, target, 11, 2, 3, 2));
+        current.penetration = 1;
+        assertFalse(query.accepts(current, 0, target, 11, 2, 3, 2));
     }
 }

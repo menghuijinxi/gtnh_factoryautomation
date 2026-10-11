@@ -21,9 +21,11 @@ import gregtech.api.metatileentity.implementations.MTEBasicMachine;
 import gregtech.api.metatileentity.implementations.MTEBasicMachineWithRecipe;
 import gregtech.api.metatileentity.implementations.MTEHatchDynamo;
 import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
+import gregtech.api.metatileentity.implementations.MTEHatchMuffler;
 import gregtech.api.metatileentity.implementations.MTETransformer;
 import gregtech.api.metatileentity.implementations.MTEWirelessEnergy;
 import gregtech.common.misc.WirelessNetworkManager;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchMufflerAdvanced;
 import tectech.thing.metaTileEntity.hatch.MTEHatchEnergyMulti;
 import tectech.thing.metaTileEntity.hatch.MTEHatchEnergyTunnel;
 import tectech.thing.metaTileEntity.hatch.MTEHatchWirelessMulti;
@@ -42,6 +44,8 @@ public final class MachineStateAdapter {
         PROFILES.put(MTEHatchWirelessMulti.class, MachineStateMigration.Profile.WIRELESS_MULTI);
         PROFILES.put(MTEHatchEnergyMulti.class, MachineStateMigration.Profile.ENERGY_MULTI);
         PROFILES.put(MTEHatchEnergyTunnel.class, MachineStateMigration.Profile.LASER);
+        PROFILES.put(MTEHatchMuffler.class, MachineStateMigration.Profile.MUFFLER);
+        PROFILES.put(MTEHatchMufflerAdvanced.class, MachineStateMigration.Profile.MUFFLER);
     }
 
     private MachineStateAdapter() {}
@@ -92,13 +96,19 @@ public final class MachineStateAdapter {
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             if (base.hasCoverAtSide(side)) throw new UpgradeException(UpgradeFailure.COVERS);
         }
-        for (ItemStack stack : old.getRealInventory()) {
-            if (stack != null) throw new UpgradeException(UpgradeFailure.INVENTORY);
+        if (profile == MachineStateMigration.Profile.MUFFLER) {
+            validateMufflerInventory(old, next);
+        } else {
+            for (ItemStack stack : old.getRealInventory()) {
+                if (stack != null) throw new UpgradeException(UpgradeFailure.INVENTORY);
+            }
         }
         if (state.getLong("mStoredSteam") != 0 || state.hasKey("mFluid")
             || state.hasKey("mFluidOut")
             || state.hasKey("mOutputFluid")) throw new UpgradeException(UpgradeFailure.FLUID);
-        if (state.getBoolean("mActive") || state.getInteger("mMaxProgresstime") != 0
+        // A muffler's active bit is the controller's exhaust/particle signal, not a running recipe.
+        if (profile != MachineStateMigration.Profile.MUFFLER && state.getBoolean("mActive")
+            || state.getInteger("mMaxProgresstime") != 0
             || state.getInteger("mProgresstime") != 0) throw new UpgradeException(UpgradeFailure.BUSY);
         if (old instanceof MTEBasicMachine) {
             for (ItemStack output : ((MTEBasicMachine) old).mOutputItems) {
@@ -113,7 +123,7 @@ public final class MachineStateAdapter {
                 throw new UpgradeException(UpgradeFailure.SPECIAL_STATE);
         }
         // Replacing a machine may discard excess local EU; this is not a prerequisite to discharge it.
-        MachineStateMigration.retainedEnergy(energy, targetCapacity(next, targetAmperes));
+        MachineStateMigration.retainedEnergy(energy, targetCapacity(next, targetAmperes), profile);
         if (state.getByte("mOtherUpgrades") != 0 || ((MetaTileEntity) old).getProxy() != null
             || !old.isFacingValid(base.getFrontFacing())) {
             throw new UpgradeException(UpgradeFailure.SPECIAL_STATE);
@@ -178,11 +188,26 @@ public final class MachineStateAdapter {
             WirelessHatchState.validateOwner(actual.getString("mOwnerUuid"), base.getOwnerUuid());
         }
         long actualEnergy = actual.getLong("mStoredEnergy");
-        if (MachineStateMigration.retainedEnergy(actualEnergy, ((MetaTileEntity) base.getMetaTileEntity()).maxEUStore())
+        if (MachineStateMigration
+            .retainedEnergy(actualEnergy, ((MetaTileEntity) base.getMetaTileEntity()).maxEUStore(), profile)
             != actualEnergy) throw new UpgradeException(UpgradeFailure.PLACEMENT);
         // GT's normal first tick restores the wireless owner cache and registers the new hatch.
         // Never fetch energy or register an unplaced tile while validating a transaction.
         return base;
+    }
+
+    private static void validateMufflerInventory(IMetaTileEntity old, IMetaTileEntity next) throws UpgradeException {
+        ItemStack[] inventory = old.getRealInventory();
+        if (inventory.length != next.getRealInventory().length) throw new UpgradeException(UpgradeFailure.INVENTORY);
+        for (int slot = 0; slot < inventory.length; slot++) {
+            ItemStack stack = inventory[slot];
+            if (stack == null) continue;
+            // Advanced mufflers have exactly one reviewed filter slot; preserve its complete NBT and wear.
+            if (slot != 0 || !(next instanceof MTEHatchMufflerAdvanced)
+                || stack.stackSize <= 0
+                || !((MTEHatchMufflerAdvanced) next).isAirFilter(stack))
+                throw new UpgradeException(UpgradeFailure.INVENTORY);
+        }
     }
 
     private static long targetCapacity(IMetaTileEntity target, int amperes) throws UpgradeException {

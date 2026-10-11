@@ -3,7 +3,10 @@ package dev.gtnh.factoryautomation.upgrade;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.Test;
@@ -15,6 +18,52 @@ public class MachineFamilyTest {
         assertEquals(
             MachineFamily.identify("BasicMachine", "basicmachine.assembler.tier.01", 1, "assembler"),
             MachineFamily.identify("BasicMachine", "basicmachine.assembler.tier.02", 2, "assembler"));
+    }
+
+    @Test
+    public void standardAndAdvancedMufflersUseNativeTiersAndRemainSeparateSeries() {
+        List<UpgradeEntry> entries = new ArrayList<>();
+        String standardType = "gregtech.api.metatileentity.implementations.MTEHatchMuffler";
+        String advancedType = "gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchMufflerAdvanced";
+        for (int tier = 1; tier <= 9; tier++) {
+            String suffix = "tier.0" + tier;
+            String standard = MachineFamily.identify(standardType, "hatch.muffler." + suffix, tier, "")
+                .get();
+            String advanced = MachineFamily.identify(advancedType, "hatch.muffler.adv." + suffix, tier, "")
+                .get();
+            assertNotEquals(standard, advanced);
+            entries.add(new UpgradeEntry("standard-" + tier, standard, tier, "V" + tier));
+            entries.add(new UpgradeEntry("advanced-" + tier, advanced, tier, "V" + tier));
+        }
+        UpgradeIndex index = new UpgradeIndex(entries);
+        assertEquals(2, index.familyCount());
+        for (String prefix : new String[] { "standard-", "advanced-" }) {
+            for (int tier = 1; tier < 9; tier++) {
+                assertEquals(
+                    prefix + (tier + 1),
+                    index.detect(prefix + tier)
+                        .getCandidates()
+                        .get(0)
+                        .getKey());
+                assertEquals(
+                    prefix + tier,
+                    index.detect(prefix + (tier + 1), UpgradeDirection.DOWNGRADE)
+                        .getCandidates()
+                        .get(0)
+                        .getKey());
+            }
+            assertEquals(
+                DetectionResult.Status.NO_LOWER_REGISTERED,
+                index.detect(prefix + 1, UpgradeDirection.DOWNGRADE)
+                    .getStatus());
+            assertEquals(
+                DetectionResult.Status.NO_HIGHER_REGISTERED,
+                index.detect(prefix + 9)
+                    .getStatus());
+            assertTrue(
+                index.detect(prefix + 1)
+                    .hasUsableTargets());
+        }
     }
 
     @Test

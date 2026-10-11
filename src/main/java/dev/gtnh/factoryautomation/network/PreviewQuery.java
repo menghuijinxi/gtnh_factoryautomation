@@ -13,7 +13,12 @@ public final class PreviewQuery {
     }
 
     public PreviewRequest request(int dimension, BlockPos position, int flags, int slot, int chainRadius) {
-        current = new PreviewRequest(++serial, dimension, position, flags, slot, chainRadius);
+        return request(dimension, position, flags, slot, chainRadius, 0);
+    }
+
+    public PreviewRequest request(int dimension, BlockPos position, int flags, int slot, int chainRadius,
+        int penetration) {
+        current = new PreviewRequest(++serial, dimension, position, flags, slot, chainRadius, penetration);
         return current;
     }
 
@@ -23,6 +28,11 @@ public final class PreviewQuery {
 
     public boolean accepts(PreviewResponse response, int dimension, BlockPos position, int flags, int slot,
         int chainRadius) {
+        return accepts(response, dimension, position, flags, slot, chainRadius, 0);
+    }
+
+    public boolean accepts(PreviewResponse response, int dimension, BlockPos position, int flags, int slot,
+        int chainRadius, int penetration) {
         return current != null && response != null
             && response.id == current.id
             && response.dimension == current.dimension
@@ -33,6 +43,8 @@ public final class PreviewQuery {
             && flags == current.flags
             && response.chainRadius == current.chainRadius
             && chainRadius == current.chainRadius
+            && response.penetration == current.penetration
+            && penetration == current.penetration
             && response.slot == current.slot
             && slot == current.slot;
     }

@@ -6,6 +6,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 
 import org.junit.Test;
 
@@ -158,5 +159,93 @@ public class MachineStateMigrationTest {
         assertEquals(1000, MachineStateMigration.retainedEnergy(1000, 1000));
         assertEquals(Long.MAX_VALUE - 1, MachineStateMigration.retainedEnergy(Long.MAX_VALUE, Long.MAX_VALUE - 1));
         assertEquals(Long.MAX_VALUE, MachineStateMigration.retainedEnergy(Long.MAX_VALUE, Long.MAX_VALUE));
+    }
+
+    @Test
+    public void unpoweredMufflersRetainFacingColorOwnerAndCasingAtZeroEuCapacity() throws Exception {
+        NBTTagCompound source = original();
+        source.setLong("mStoredEnergy", 0);
+        source.setBoolean("mActive", true);
+        NBTTagCompound migrated = MachineStateMigration
+            .migrate(source, defaults(), MachineStateMigration.Profile.MUFFLER, 0);
+        MachineStateMigration.verify(source, migrated, MachineStateMigration.Profile.MUFFLER);
+        assertEquals(0, migrated.getLong("mStoredEnergy"));
+        assertEquals(987, migrated.getInteger("mID"));
+        assertEquals(3, migrated.getShort("mFacing"));
+        assertEquals(4, migrated.getByte("mColor"));
+        assertEquals(17, migrated.getInteger("textureIndex"));
+        assertEquals(source.getString("mOwnerUuid"), migrated.getString("mOwnerUuid"));
+        assertTrue(migrated.getBoolean("mActive"));
+        for (MachineStateMigration.Profile profile : MachineStateMigration.Profile.values()) {
+            if (profile == MachineStateMigration.Profile.MUFFLER) continue;
+            assertThrows(UpgradeException.class, () -> MachineStateMigration.retainedEnergy(0, 0, profile));
+        }
+        assertThrows(
+            UpgradeException.class,
+            () -> MachineStateMigration.retainedEnergy(1, 0, MachineStateMigration.Profile.MUFFLER));
+        assertThrows(
+            UpgradeException.class,
+            () -> MachineStateMigration.retainedEnergy(0, -1, MachineStateMigration.Profile.MUFFLER));
+    }
+
+    @Test
+    public void advancedMufflerFilterInventoryAndWearSurviveWithoutCopyingIdentity() throws Exception {
+        NBTTagCompound source = original();
+        source.setLong("mStoredEnergy", 0);
+        NBTTagCompound filter = new NBTTagCompound();
+        filter.setInteger("IntSlot", 0);
+        filter.setByte("Count", (byte) 1);
+        filter.setShort("id", (short) 2000);
+        filter.setShort("Damage", (short) 1);
+        NBTTagCompound wear = new NBTTagCompound();
+        wear.setLong("Damage", 321);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setTag("AirFilter", wear);
+        filter.setTag("tag", tag);
+        NBTTagList inventory = new NBTTagList();
+        inventory.appendTag(filter);
+        source.setTag("Inventory", inventory);
+        NBTTagCompound migrated = MachineStateMigration
+            .migrate(source, defaults(), MachineStateMigration.Profile.MUFFLER, 0);
+        MachineStateMigration.verify(source, migrated, MachineStateMigration.Profile.MUFFLER);
+        assertEquals(inventory, migrated.getTag("Inventory"));
+        NBTTagCompound roundTrip = new NBTTagCompound();
+        roundTrip.setTag("Inventory", migrated.getTag("Inventory"));
+        assertEquals(
+            321,
+            roundTrip.getTagList("Inventory", 10)
+                .getCompoundTagAt(0)
+                .getCompoundTag("tag")
+                .getCompoundTag("AirFilter")
+                .getLong("Damage"));
+        migrated.getTagList("Inventory", 10)
+            .getCompoundTagAt(0)
+            .setByte("Count", (byte) 2);
+        assertEquals(
+            1,
+            inventory.getCompoundTagAt(0)
+                .getByte("Count"));
+        assertThrows(
+            UpgradeException.class,
+            () -> MachineStateMigration.verify(source, migrated, MachineStateMigration.Profile.MUFFLER));
+        assertEquals(987, migrated.getInteger("mID"));
+        NBTTagCompound powered = MachineStateMigration
+            .migrate(source, defaults(), MachineStateMigration.Profile.HATCH, 1000);
+        assertFalse(powered.hasKey("Inventory"));
+    }
+
+    @Test
+    public void nativeMufflerImplementationsAreExplicitlySupported() throws ClassNotFoundException {
+        ClassLoader loader = getClass().getClassLoader();
+        assertTrue(
+            MachineStateAdapter
+                .supports(Class.forName("gregtech.api.metatileentity.implementations.MTEHatchMuffler", false, loader)));
+        assertTrue(
+            MachineStateAdapter.supports(
+                Class.forName(
+                    "gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchMufflerAdvanced",
+                    false,
+                    loader)));
+        assertFalse(MachineStateAdapter.supports(Object.class));
     }
 }

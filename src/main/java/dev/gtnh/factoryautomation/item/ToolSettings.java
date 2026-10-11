@@ -17,27 +17,36 @@ public final class ToolSettings {
     public static final int AMPERAGE = 16;
     public static final int CONNECTION = 32;
     public static final int DEFAULT = CONFIRM | PREVIEW | CONNECTED;
+    public static final int MAX_PENETRATION = 32;
     private static final String TAG = "FactoryAutomationSettings";
     private static final String RADIUS_TAG = "FactoryAutomationChainRadius";
+    private static final String PENETRATION_TAG = "FactoryAutomationPenetration";
     private final int flags;
     private final int chainRadius;
+    private final int penetration;
 
     public ToolSettings(int flags) {
         this(flags, ConnectedScan.MIN_CHAIN_RADIUS);
     }
 
     public ToolSettings(int flags, int chainRadius) {
+        this(flags, chainRadius, 0);
+    }
+
+    public ToolSettings(int flags, int chainRadius, int penetration) {
         int recognized = flags & (CONFIRM | PREVIEW | DOWNGRADE | CONNECTED | AMPERAGE | CONNECTION);
         this.flags = (recognized & CONNECTION) == 0 ? recognized : recognized & ~AMPERAGE;
         this.chainRadius = Math
             .max(ConnectedScan.MIN_CHAIN_RADIUS, Math.min(ConnectedScan.MAX_CHAIN_RADIUS, chainRadius));
+        this.penetration = Math.max(0, Math.min(MAX_PENETRATION, penetration));
     }
 
     public static ToolSettings read(ItemStack stack) {
         NBTTagCompound nbt = stack == null ? null : stack.getTagCompound();
         return new ToolSettings(
             nbt != null && nbt.hasKey(TAG, 3) ? nbt.getInteger(TAG) : DEFAULT,
-            nbt != null && nbt.hasKey(RADIUS_TAG, 3) ? nbt.getInteger(RADIUS_TAG) : ConnectedScan.MIN_CHAIN_RADIUS);
+            nbt != null && nbt.hasKey(RADIUS_TAG, 3) ? nbt.getInteger(RADIUS_TAG) : ConnectedScan.MIN_CHAIN_RADIUS,
+            nbt != null && nbt.hasKey(PENETRATION_TAG, 3) ? nbt.getInteger(PENETRATION_TAG) : 0);
     }
 
     public void write(ItemStack stack) {
@@ -46,6 +55,8 @@ public final class ToolSettings {
             .setInteger(TAG, flags);
         stack.getTagCompound()
             .setInteger(RADIUS_TAG, chainRadius);
+        stack.getTagCompound()
+            .setInteger(PENETRATION_TAG, penetration);
     }
 
     public int flags() {
@@ -57,7 +68,15 @@ public final class ToolSettings {
     }
 
     public ToolSettings withChainRadius(int radius) {
-        return new ToolSettings(flags, radius);
+        return new ToolSettings(flags, radius, penetration);
+    }
+
+    public int penetration() {
+        return penetration;
+    }
+
+    public ToolSettings withPenetration(int depth) {
+        return new ToolSettings(flags, chainRadius, depth);
     }
 
     public boolean confirm() {
@@ -85,16 +104,16 @@ public final class ToolSettings {
         int cleared = flags & ~(AMPERAGE | CONNECTION);
         int next = energyAxis() == EnergyUpgradeAxis.VOLTAGE ? AMPERAGE
             : energyAxis() == EnergyUpgradeAxis.AMPERAGE ? CONNECTION : 0;
-        return new ToolSettings(cleared | next, chainRadius);
+        return new ToolSettings(cleared | next, chainRadius, penetration);
     }
 
     public ToolSettings toggle(int option) {
         if (option != CONFIRM && option != PREVIEW && option != DOWNGRADE && option != AMPERAGE)
             throw new IllegalArgumentException();
-        return new ToolSettings(flags ^ option, chainRadius);
+        return new ToolSettings(flags ^ option, chainRadius, penetration);
     }
 
     public ToolSettings withConnected(boolean connected) {
-        return new ToolSettings(connected ? flags | CONNECTED : flags & ~CONNECTED, chainRadius);
+        return new ToolSettings(connected ? flags | CONNECTED : flags & ~CONNECTED, chainRadius, penetration);
     }
 }

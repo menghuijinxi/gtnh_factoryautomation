@@ -16,6 +16,7 @@ import dev.gtnh.factoryautomation.item.HeldToolSession;
 import dev.gtnh.factoryautomation.item.ToolSettings;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 import dev.gtnh.factoryautomation.upgrade.EnergyUpgradeAxis;
+import dev.gtnh.factoryautomation.upgrade.PenetratingTarget;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
 import dev.gtnh.factoryautomation.upgrade.UpgradePreview;
@@ -107,7 +108,12 @@ public final class ContainerUpgrade extends Container {
         ItemStack held = player.getHeldItem();
         if (owner != null && !tool.matches(held, player.inventory.currentItem)) return false;
         double reach = player instanceof EntityPlayerMP
-            ? ((EntityPlayerMP) player).theItemInWorldManager.getBlockReachDistance() + 1
+            ? PenetratingTarget
+                .reach(
+                    ((EntityPlayerMP) player).theItemInWorldManager.getBlockReachDistance(),
+                    ToolSettings.read(held)
+                        .penetration())
+                + 1
             : 8;
         return held != null && held.getItem() == FactoryAutomation.commandItem
             && player.worldObj.blockExists(origin.x, origin.y, origin.z)

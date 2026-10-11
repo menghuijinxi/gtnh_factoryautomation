@@ -36,6 +36,7 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 import dev.gtnh.factoryautomation.upgrade.DetectionResult;
 import dev.gtnh.factoryautomation.upgrade.EnergyUpgradeAxis;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
+import dev.gtnh.factoryautomation.upgrade.PenetratingTarget;
 import dev.gtnh.factoryautomation.upgrade.UpgradeDirection;
 import dev.gtnh.factoryautomation.upgrade.UpgradeException;
 import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
@@ -57,6 +58,7 @@ public final class TargetPreviewOverlay {
     private EnergyUpgradeAxis energyAxis;
     private boolean connected;
     private int chainRadius;
+    private int penetration;
     private List<AxisAlignedBB> outlines = Collections.emptyList();
     private int selectedCount;
     private int scanTicks;
@@ -91,7 +93,7 @@ public final class TargetPreviewOverlay {
             clear();
             return;
         }
-        MovingObjectPosition hit = mc.objectMouseOver;
+        MovingObjectPosition hit = currentHit();
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
             || !mc.theWorld.blockExists(hit.blockX, hit.blockY, hit.blockZ)) {
             clear();
@@ -125,6 +127,7 @@ public final class TargetPreviewOverlay {
             && nextSignature.equals(signature)
             && settingsFlags == settings.flags()
             && chainRadius == settings.chainRadius()
+            && penetration == settings.penetration()
             && selectedSlot == mc.thePlayer.inventory.currentItem;
         if (!sameTarget) {
             clear();
@@ -135,14 +138,15 @@ public final class TargetPreviewOverlay {
             energyAxis = detector.isEnergyHatch(result) ? settings.energyAxis() : null;
             connected = settings.connected();
             chainRadius = settings.chainRadius();
+            penetration = settings.penetration();
             targetItem = target;
             settingsFlags = settings.flags();
             selectedSlot = mc.thePlayer.inventory.currentItem;
         }
         if (materials == null) targetItem = target;
         if (queryTicks == 0) {
-            PreviewNetwork
-                .request(query.request(mc.thePlayer.dimension, position, settingsFlags, selectedSlot, chainRadius));
+            PreviewNetwork.request(
+                query.request(mc.thePlayer.dimension, position, settingsFlags, selectedSlot, chainRadius, penetration));
             queryTicks = 10;
         }
         if (sameTarget && --scanTicks > 0) return;
@@ -162,7 +166,9 @@ public final class TargetPreviewOverlay {
                 .flags(),
             mc.thePlayer.inventory.currentItem,
             ToolSettings.read(mc.thePlayer.getHeldItem())
-                .chainRadius()))
+                .chainRadius(),
+            ToolSettings.read(mc.thePlayer.getHeldItem())
+                .penetration()))
             return;
         materials = response;
         responseTicks = 0;
@@ -200,11 +206,9 @@ public final class TargetPreviewOverlay {
     }
 
     private boolean visible() {
-        MovingObjectPosition hit = mc.objectMouseOver;
-        return enabled() && targetItem != null
-            && cachedWorld == mc.theWorld
-            && hit != null
-            && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
+        if (!enabled() || targetItem == null || cachedWorld != mc.theWorld) return false;
+        MovingObjectPosition hit = currentHit();
+        return hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
             && position.x == hit.blockX
             && position.y == hit.blockY
             && position.z == hit.blockZ
@@ -215,7 +219,23 @@ public final class TargetPreviewOverlay {
             && connected == ToolSettings.read(mc.thePlayer.getHeldItem())
                 .connected()
             && chainRadius == ToolSettings.read(mc.thePlayer.getHeldItem())
-                .chainRadius();
+                .chainRadius()
+            && penetration == ToolSettings.read(mc.thePlayer.getHeldItem())
+                .penetration();
+    }
+
+    private MovingObjectPosition currentHit() {
+        MovingObjectPosition surface = mc.objectMouseOver;
+        if (surface == null || surface.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return null;
+        ToolSettings settings = ToolSettings.read(mc.thePlayer.getHeldItem());
+        return settings.penetration() == 0 ? surface
+            : PenetratingTarget.trace(
+                mc.theWorld,
+                mc.thePlayer.getPosition(1),
+                mc.thePlayer.getLook(1),
+                mc.playerController.getBlockReachDistance(),
+                settings,
+                detector);
     }
 
     @SubscribeEvent

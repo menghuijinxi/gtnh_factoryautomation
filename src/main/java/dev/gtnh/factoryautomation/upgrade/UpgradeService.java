@@ -5,6 +5,7 @@ import java.util.List;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 
 import com.gtnewhorizon.structurelib.structure.IItemSource;
@@ -20,6 +21,10 @@ public final class UpgradeService {
 
     public UpgradeService(GregTechUpgradeDetector detector) {
         this.detector = detector;
+    }
+
+    public MovingObjectPosition target(EntityPlayerMP player) {
+        return PenetratingTarget.trace(player, detector);
     }
 
     public UpgradePreview preview(EntityPlayerMP player, BlockPos origin, boolean connected) {

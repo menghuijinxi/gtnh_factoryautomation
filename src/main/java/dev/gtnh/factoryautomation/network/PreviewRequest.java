@@ -13,6 +13,7 @@ public final class PreviewRequest implements IMessage {
     public int flags;
     public int slot;
     public int chainRadius;
+    public int penetration;
 
     public PreviewRequest() {}
 
@@ -21,12 +22,18 @@ public final class PreviewRequest implements IMessage {
     }
 
     public PreviewRequest(int id, int dimension, BlockPos position, int flags, int slot, int chainRadius) {
+        this(id, dimension, position, flags, slot, chainRadius, 0);
+    }
+
+    public PreviewRequest(int id, int dimension, BlockPos position, int flags, int slot, int chainRadius,
+        int penetration) {
         this.id = id;
         this.dimension = dimension;
         this.position = position;
         this.flags = flags;
         this.slot = slot;
         this.chainRadius = chainRadius;
+        this.penetration = penetration;
     }
 
     @Override
@@ -37,6 +44,7 @@ public final class PreviewRequest implements IMessage {
         flags = buffer.readUnsignedByte();
         slot = buffer.readUnsignedByte();
         chainRadius = buffer.readUnsignedByte();
+        penetration = buffer.readUnsignedByte();
     }
 
     @Override
@@ -49,5 +57,6 @@ public final class PreviewRequest implements IMessage {
         buffer.writeByte(flags);
         buffer.writeByte(slot);
         buffer.writeByte(chainRadius);
+        buffer.writeByte(penetration);
     }
 }

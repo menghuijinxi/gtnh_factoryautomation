@@ -20,11 +20,14 @@ public final class ContainerSettings extends Container {
     public static final int RADIUS_DECREASE = 4;
     public static final int RADIUS_INCREASE = 5;
     public static final int ENERGY_AXIS = 6;
+    public static final int PENETRATION_DECREASE = 7;
+    public static final int PENETRATION_INCREASE = 8;
     private final EntityPlayerMP owner;
     private final HeldToolSession tool;
     private ToolSettings settings;
     private int lastFlags = -1;
     private int lastRadius = -1;
+    private int lastPenetration = -1;
 
     public ContainerSettings() {
         this(null);
@@ -67,6 +70,12 @@ public final class ContainerSettings extends Container {
             case RADIUS_INCREASE:
                 settings = settings.withChainRadius(settings.chainRadius() + 1);
                 break;
+            case PENETRATION_DECREASE:
+                settings = settings.withPenetration(settings.penetration() - 1);
+                break;
+            case PENETRATION_INCREASE:
+                settings = settings.withPenetration(settings.penetration() + 1);
+                break;
             case CLOSE:
                 owner.closeScreen();
                 return true;
@@ -86,6 +95,7 @@ public final class ContainerSettings extends Container {
         super.addCraftingToCrafters(crafter);
         crafter.sendProgressBarUpdate(this, 0, settings.flags());
         crafter.sendProgressBarUpdate(this, 1, settings.chainRadius());
+        crafter.sendProgressBarUpdate(this, 2, settings.penetration());
     }
 
     @Override
@@ -96,15 +106,19 @@ public final class ContainerSettings extends Container {
             if (lastFlags != settings.flags()) ((ICrafting) crafter).sendProgressBarUpdate(this, 0, settings.flags());
             if (lastRadius != settings.chainRadius())
                 ((ICrafting) crafter).sendProgressBarUpdate(this, 1, settings.chainRadius());
+            if (lastPenetration != settings.penetration())
+                ((ICrafting) crafter).sendProgressBarUpdate(this, 2, settings.penetration());
         }
         lastFlags = settings.flags();
         lastRadius = settings.chainRadius();
+        lastPenetration = settings.penetration();
     }
 
     @Override
     public void updateProgressBar(int id, int value) {
-        if (id == 0) settings = new ToolSettings(value, settings.chainRadius());
+        if (id == 0) settings = new ToolSettings(value, settings.chainRadius(), settings.penetration());
         if (id == 1) settings = settings.withChainRadius(value);
+        if (id == 2) settings = settings.withPenetration(value);
     }
 
     @Override

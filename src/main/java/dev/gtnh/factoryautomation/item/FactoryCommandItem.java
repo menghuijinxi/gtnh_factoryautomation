@@ -8,6 +8,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
@@ -15,6 +16,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import dev.gtnh.factoryautomation.upgrade.PenetratingTarget;
 import dev.gtnh.factoryautomation.upgrade.UpgradeFailure;
 import dev.gtnh.factoryautomation.upgrade.UpgradePreview;
 import dev.gtnh.factoryautomation.upgrade.UpgradeService;
@@ -36,12 +38,24 @@ public final class FactoryCommandItem extends Item {
         UpgradeService service = FactoryAutomation.instance.getUpgrades();
         if (service != null && player instanceof EntityPlayerMP) {
             ToolSettings settings = ToolSettings.read(stack);
+            EntityPlayerMP serverPlayer = (EntityPlayerMP) player;
+            BlockPos target = new BlockPos(x, y, z);
+            if (settings.penetration() > 0) {
+                MovingObjectPosition surface = PenetratingTarget.surface(serverPlayer);
+                MovingObjectPosition hit = service.target(serverPlayer);
+                if (surface == null || surface.blockX != x
+                    || surface.blockY != y
+                    || surface.blockZ != z
+                    || hit == null) {
+                    player.addChatMessage(new ChatComponentTranslation("factoryautomation.target.no_block"));
+                    return true;
+                }
+                target = new BlockPos(hit.blockX, hit.blockY, hit.blockZ);
+            }
             if (settings.confirm()) {
-                player.openGui(FactoryAutomation.instance, 0, world, x, y, z);
+                player.openGui(FactoryAutomation.instance, 0, world, target.x, target.y, target.z);
             } else {
-                EntityPlayerMP serverPlayer = (EntityPlayerMP) player;
-                UpgradePreview plan = service
-                    .preview(serverPlayer, new BlockPos(x, y, z), settings.connected(), settings.direction());
+                UpgradePreview plan = service.preview(serverPlayer, target, settings.connected(), settings.direction());
                 UpgradeFailure result = plan.failure == UpgradeFailure.READY ? service.confirm(serverPlayer, plan)
                     : plan.failure;
                 player.addChatMessage(
@@ -80,5 +94,7 @@ public final class FactoryCommandItem extends Item {
                     settings.direction()
                         .translationKey())));
         lines.add(StatCollector.translateToLocalFormatted("factoryautomation.settings.radius", settings.chainRadius()));
+        lines.add(
+            StatCollector.translateToLocalFormatted("factoryautomation.settings.penetration", settings.penetration()));
     }
 }

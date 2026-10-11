@@ -8,7 +8,6 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.util.MovingObjectPosition;
-import net.minecraft.util.Vec3;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -21,6 +20,7 @@ import cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import cpw.mods.fml.relauncher.Side;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.item.ToolSettings;
+import dev.gtnh.factoryautomation.upgrade.PenetratingTarget;
 import dev.gtnh.factoryautomation.upgrade.UpgradePreview;
 import dev.gtnh.factoryautomation.upgrade.UpgradeService;
 
@@ -102,21 +102,20 @@ public final class PreviewNetwork {
             || request.slot != player.inventory.currentItem
             || request.dimension != player.dimension) return;
         ToolSettings settings = ToolSettings.read(held);
-        if (!settings.preview() || request.flags != settings.flags() || request.chainRadius != settings.chainRadius())
-            return;
-        double reach = player.theItemInWorldManager.getBlockReachDistance();
+        if (!settings.preview() || request.flags != settings.flags()
+            || request.chainRadius != settings.chainRadius()
+            || request.penetration != settings.penetration()) return;
+        double reach = PenetratingTarget
+            .reach(player.theItemInWorldManager.getBlockReachDistance(), settings.penetration());
         if (player.getDistanceSq(request.position.x + 0.5, request.position.y + 0.5, request.position.z + 0.5)
             > (reach + 1) * (reach + 1)
             || !player.worldObj.blockExists(request.position.x, request.position.y, request.position.z)) return;
-        Vec3 start = Vec3.createVectorHelper(player.posX, player.posY + player.getEyeHeight(), player.posZ);
-        Vec3 look = player.getLook(1);
-        MovingObjectPosition hit = player.worldObj
-            .rayTraceBlocks(start, start.addVector(look.xCoord * reach, look.yCoord * reach, look.zCoord * reach));
-        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
-            || hit.blockX != request.position.x
-            || hit.blockY != request.position.y
-            || hit.blockZ != request.position.z) return;
         try {
+            MovingObjectPosition hit = service.target(player);
+            if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
+                || hit.blockX != request.position.x
+                || hit.blockY != request.position.y
+                || hit.blockZ != request.position.z) return;
             UpgradePreview preview = service
                 .preview(player, request.position, settings.connected(), settings.direction(), settings.chainRadius());
             channel.sendTo(new PreviewResponse(request, preview, player.capabilities.isCreativeMode), player);

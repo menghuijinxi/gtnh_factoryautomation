@@ -23,6 +23,7 @@ public class ToolSettingsTest {
         assertTrue(settings.connected());
         assertEquals(UpgradeDirection.UPGRADE, settings.direction());
         assertEquals(EnergyUpgradeAxis.VOLTAGE, settings.energyAxis());
+        assertEquals(0, settings.penetration());
     }
 
     @Test
@@ -203,5 +204,62 @@ public class ToolSettingsTest {
         assertEquals(
             ToolSettings.CONNECTION,
             new ToolSettings(ToolSettings.CONNECTION | ToolSettings.AMPERAGE).flags());
+    }
+
+    @Test
+    public void penetrationPersistsAndSurvivesEveryOtherSettingChange() {
+        ItemStack tool = new ItemStack(new Item());
+        ToolSettings settings = new ToolSettings(ToolSettings.DEFAULT).withPenetration(3)
+            .withChainRadius(5)
+            .withConnected(false)
+            .toggle(ToolSettings.CONFIRM)
+            .toggle(ToolSettings.PREVIEW)
+            .toggle(ToolSettings.DOWNGRADE)
+            .cycleEnergyAxis();
+        settings.write(tool);
+        ToolSettings loaded = ToolSettings.read(tool.copy());
+        assertEquals(3, loaded.penetration());
+        assertEquals(5, loaded.chainRadius());
+        assertEquals(settings.flags(), loaded.flags());
+        assertEquals(
+            0,
+            ToolSettings.read(new ItemStack(new Item()))
+                .penetration());
+        assertEquals(
+            0,
+            loaded.withPenetration(0)
+                .penetration());
+    }
+
+    @Test
+    public void missingOrCorruptPenetrationUsesAValidBoundedValue() {
+        ItemStack tool = new ItemStack(new Item());
+        new ToolSettings(ToolSettings.DOWNGRADE, 4).write(tool);
+        tool.getTagCompound()
+            .removeTag("FactoryAutomationPenetration");
+        assertEquals(
+            0,
+            ToolSettings.read(tool)
+                .penetration());
+        assertEquals(
+            4,
+            ToolSettings.read(tool)
+                .chainRadius());
+        assertEquals(
+            UpgradeDirection.DOWNGRADE,
+            ToolSettings.read(tool)
+                .direction());
+        tool.getTagCompound()
+            .setInteger("FactoryAutomationPenetration", Integer.MAX_VALUE);
+        assertEquals(
+            ToolSettings.MAX_PENETRATION,
+            ToolSettings.read(tool)
+                .penetration());
+        tool.getTagCompound()
+            .setInteger("FactoryAutomationPenetration", Integer.MIN_VALUE);
+        assertEquals(
+            0,
+            ToolSettings.read(tool)
+                .penetration());
     }
 }

@@ -19,12 +19,14 @@ public final class GuiSettings extends GuiContainer {
     private GuiButton energyAxis;
     private GuiButton radiusDecrease;
     private GuiButton radiusIncrease;
+    private GuiButton penetrationDecrease;
+    private GuiButton penetrationIncrease;
 
     public GuiSettings(ContainerSettings container) {
         super(container);
         this.container = container;
         xSize = 320;
-        ySize = 266;
+        ySize = 270;
     }
 
     @Override
@@ -39,11 +41,27 @@ public final class GuiSettings extends GuiContainer {
         radiusIncrease = new GuiButton(ContainerSettings.RADIUS_INCREASE, guiLeft + 270, guiTop + 149, 30, 20, "+");
         buttonList.add(radiusDecrease);
         buttonList.add(radiusIncrease);
+        penetrationDecrease = new GuiButton(
+            ContainerSettings.PENETRATION_DECREASE,
+            guiLeft + 20,
+            guiTop + 177,
+            30,
+            20,
+            "-");
+        penetrationIncrease = new GuiButton(
+            ContainerSettings.PENETRATION_INCREASE,
+            guiLeft + 270,
+            guiTop + 177,
+            30,
+            20,
+            "+");
+        buttonList.add(penetrationDecrease);
+        buttonList.add(penetrationIncrease);
         buttonList.add(
             new GuiButton(
                 ContainerSettings.CLOSE,
                 guiLeft + 110,
-                guiTop + 240,
+                guiTop + 244,
                 100,
                 20,
                 StatCollector.translateToLocal("factoryautomation.settings.done")));
@@ -72,7 +90,20 @@ public final class GuiSettings extends GuiContainer {
                     .translationKey()));
         radiusDecrease.enabled = settings.chainRadius() > ConnectedScan.MIN_CHAIN_RADIUS;
         radiusIncrease.enabled = settings.chainRadius() < ConnectedScan.MAX_CHAIN_RADIUS;
+        penetrationDecrease.enabled = settings.penetration() > 0;
+        penetrationIncrease.enabled = settings.penetration() < ToolSettings.MAX_PENETRATION;
         super.drawScreen(mouseX, mouseY, partialTicks);
+        if (mouseX >= guiLeft + 20 && mouseX < guiLeft + 300) {
+            String help = mouseY >= guiTop + 149 && mouseY < guiTop + 169 ? "radius_help"
+                : mouseY >= guiTop + 177 && mouseY < guiTop + 197 ? "penetration_help" : null;
+            if (help != null) drawHoveringText(
+                fontRendererObj.listFormattedStringToWidth(
+                    StatCollector.translateToLocal("factoryautomation.settings." + help),
+                    280),
+                mouseX,
+                mouseY,
+                fontRendererObj);
+        }
     }
 
     private static String label(String key, boolean enabled) {
@@ -103,7 +134,7 @@ public final class GuiSettings extends GuiContainer {
                         ? "factoryautomation.settings.help_connection"
                         : "factoryautomation.settings.help"),
             20,
-            178,
+            206,
             280,
             0xA6BECE);
         String radius = StatCollector.translateToLocalFormatted(
@@ -111,12 +142,12 @@ public final class GuiSettings extends GuiContainer {
             container.settings()
                 .chainRadius());
         fontRendererObj.drawString(radius, (xSize - fontRendererObj.getStringWidth(radius)) / 2, 155, 0xE6F4FF);
-        fontRendererObj.drawSplitString(
-            StatCollector.translateToLocal("factoryautomation.settings.radius_help"),
-            20,
-            204,
-            280,
-            0xA6BECE);
+        String penetration = StatCollector.translateToLocalFormatted(
+            "factoryautomation.settings.penetration",
+            container.settings()
+                .penetration());
+        fontRendererObj
+            .drawString(penetration, (xSize - fontRendererObj.getStringWidth(penetration)) / 2, 183, 0xE6F4FF);
         fontRendererObj.drawString(
             StatCollector.translateToLocalFormatted(
                 "factoryautomation.settings.scope",
@@ -124,7 +155,7 @@ public final class GuiSettings extends GuiContainer {
                     "factoryautomation.gui." + (container.settings()
                         .connected() ? "connected" : "single"))),
             20,
-            226,
+            232,
             0x65D8BE);
     }
 }
