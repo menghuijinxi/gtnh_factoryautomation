@@ -5,6 +5,16 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
 public class CommonProxy {
 
+    public void receiveToolBag(dev.gtnh.factoryautomation.network.ToolBagSnapshot snapshot) {}
+
+    public String toolBagKey() {
+        return "R";
+    }
+
+    public Object createToolBagScreen(net.minecraft.entity.player.EntityPlayer player, int slot) {
+        return null;
+    }
+
     public void receiveWireless(dev.gtnh.factoryautomation.network.WirelessSnapshot response) {}
 
     public Object createWirelessScreen() {

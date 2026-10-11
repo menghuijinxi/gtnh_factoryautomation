@@ -28,6 +28,7 @@ import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 public final class ClientProxy extends CommonProxy {
 
     private TargetPreviewOverlay preview;
+    private dev.gtnh.factoryautomation.client.ToolBagClient toolBags;
     private boolean initializationFailed;
     private boolean mainMenuRenderStarted;
     private final AtomicReference<PreviewResponse> pendingResponse = new AtomicReference<>();
@@ -52,9 +53,30 @@ public final class ClientProxy extends CommonProxy {
     public void init() {
         dev.gtnh.factoryautomation.client.WirelessDriveRenderer.register();
         dev.gtnh.factoryautomation.client.WirelessBusRenderer.register();
+        toolBags = new dev.gtnh.factoryautomation.client.ToolBagClient();
+        FMLCommonHandler.instance()
+            .bus()
+            .register(toolBags);
+        MinecraftForge.EVENT_BUS.register(toolBags);
         FMLCommonHandler.instance()
             .bus()
             .register(this);
+    }
+
+    @Override
+    public void receiveToolBag(dev.gtnh.factoryautomation.network.ToolBagSnapshot snapshot) {
+        if (toolBags != null) toolBags.receive(snapshot);
+    }
+
+    @Override
+    public String toolBagKey() {
+        return toolBags == null ? "R" : toolBags.keyName();
+    }
+
+    @Override
+    public Object createToolBagScreen(net.minecraft.entity.player.EntityPlayer player, int slot) {
+        return new dev.gtnh.factoryautomation.gui.GuiToolBag(
+            new dev.gtnh.factoryautomation.gui.ContainerToolBag(player, slot));
     }
 
     @SubscribeEvent

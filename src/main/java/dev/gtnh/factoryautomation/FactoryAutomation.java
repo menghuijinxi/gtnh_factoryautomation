@@ -22,9 +22,12 @@ import dev.gtnh.factoryautomation.command.UpgradeCommand;
 import dev.gtnh.factoryautomation.gui.UpgradeGuiHandler;
 import dev.gtnh.factoryautomation.item.CategoryFilterCardItem;
 import dev.gtnh.factoryautomation.item.FactoryCommandItem;
+import dev.gtnh.factoryautomation.item.ToolBagItem;
 import dev.gtnh.factoryautomation.network.PreviewNetwork;
+import dev.gtnh.factoryautomation.network.ToolBagNetwork;
 import dev.gtnh.factoryautomation.network.WirelessNetwork;
 import dev.gtnh.factoryautomation.proxy.CommonProxy;
+import dev.gtnh.factoryautomation.toolbag.ToolBagRuntime;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 import dev.gtnh.factoryautomation.upgrade.UpgradeService;
 
@@ -49,17 +52,21 @@ public final class FactoryAutomation {
 
     public static FactoryCommandItem commandItem;
     public static CategoryFilterCardItem categoryCard;
+    public static ToolBagItem toolBag;
     private UpgradeService upgrades;
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         PreviewNetwork.init();
         WirelessNetwork.init();
+        ToolBagNetwork.init();
         WirelessContent.preInit(event.getModConfigurationDirectory());
         commandItem = new FactoryCommandItem();
         GameRegistry.registerItem(commandItem, "command");
         categoryCard = new CategoryFilterCardItem();
         GameRegistry.registerItem(categoryCard, "category_card");
+        toolBag = new ToolBagItem();
+        GameRegistry.registerItem(toolBag, "tool_bag");
         NetworkRegistry.INSTANCE.registerGuiHandler(this, new UpgradeGuiHandler());
     }
 
@@ -77,8 +84,24 @@ public final class FactoryAutomation {
             .bus()
             .register(wireless);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(wireless);
+        ToolBagRuntime toolBags = new ToolBagRuntime();
+        cpw.mods.fml.common.FMLCommonHandler.instance()
+            .bus()
+            .register(toolBags);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(toolBags);
         // Accessible starter recipe; the eventual GT progression recipe is still being designed.
         GameRegistry.addShapelessRecipe(new ItemStack(commandItem), Items.paper, Items.redstone, Items.stick);
+        GameRegistry.addShapedRecipe(
+            new ItemStack(toolBag),
+            "LLL",
+            "ICI",
+            "LLL",
+            'L',
+            Items.leather,
+            'I',
+            Items.iron_ingot,
+            'C',
+            net.minecraft.init.Blocks.chest);
         for (ItemStack blankCard : appeng.api.AEApi.instance()
             .definitions()
             .materials()
@@ -101,6 +124,8 @@ public final class FactoryAutomation {
         WirelessRuntime.clear();
         WirelessNetwork.clear();
         PreviewNetwork.clearServer();
+        ToolBagNetwork.clear();
+        ToolBagRuntime.clear();
         // Server startup follows every mod's init/postInit and rebuilds the snapshot for each server session.
         GregTechUpgradeDetector detector = GregTechUpgradeDetector.create();
         upgrades = new UpgradeService(detector);
@@ -119,5 +144,7 @@ public final class FactoryAutomation {
         WirelessNetwork.clear();
         upgrades = null;
         PreviewNetwork.clearServer();
+        ToolBagNetwork.clear();
+        ToolBagRuntime.clear();
     }
 }

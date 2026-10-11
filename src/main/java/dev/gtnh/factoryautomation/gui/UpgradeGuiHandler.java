@@ -13,6 +13,10 @@ public final class UpgradeGuiHandler implements IGuiHandler {
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
         if (!(player instanceof EntityPlayerMP)) return null;
+        if (id == 4 && x >= 0
+            && x < 9
+            && dev.gtnh.factoryautomation.toolbag.ToolBagContents.isBag(player.inventory.getStackInSlot(x)))
+            return new ContainerToolBag(player, x);
         if (id == 3 && world.blockExists(x, y, z)) {
             net.minecraft.tileentity.TileEntity tile = world.getTileEntity(x, y, z);
             return ContainerWireless.mayConfigure(player, tile) ? new ContainerWireless((EntityPlayerMP) player, tile)
@@ -30,6 +34,7 @@ public final class UpgradeGuiHandler implements IGuiHandler {
 
     @Override
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
+        if (id == 4) return FactoryAutomation.proxy.createToolBagScreen(player, x);
         if (id == 3) return FactoryAutomation.proxy.createWirelessScreen();
         if (id == 1) return FactoryAutomation.proxy.createSettingsScreen();
         if (id == 2) return FactoryAutomation.proxy.createCategoryCardScreen();
