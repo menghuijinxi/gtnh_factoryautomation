@@ -121,7 +121,7 @@ public class WirelessPlacementBindingTest {
         stack = card(network);
         assertTrue(
             data.directory()
-                .delete(network.id, network.owner));
+                .delete(network.id));
         assertNull(WirelessMemoryCards.readNetwork(stack, data, entry -> true));
     }
 
@@ -131,7 +131,7 @@ public class WirelessPlacementBindingTest {
         int oldNumber = network.number;
         assertTrue(
             data.directory()
-                .rename(network.id, network.owner, 42, "新编号"));
+                .rename(network.id, 42, "新编号"));
         assertEquals(
             oldNumber,
             stack.getTagCompound()

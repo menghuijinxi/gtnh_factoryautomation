@@ -19,7 +19,7 @@ public class WirelessNetworkDataTest {
         data.directory()
             .create(owner);
         data.directory()
-            .rename(first.id, owner, 99, "最早网络");
+            .rename(first.id, 99, "最早网络");
         NBTTagCompound tag = new NBTTagCompound();
         data.writeToNBT(tag);
         WirelessNetworkData loaded = new WirelessNetworkData("test");
@@ -42,7 +42,7 @@ public class WirelessNetworkDataTest {
         NetworkDirectory.Entry entry = data.directory()
             .create(owner);
         data.directory()
-            .rename(entry.id, owner, 987, "Assembly");
+            .rename(entry.id, 987, "Assembly");
         NBTTagCompound tag = new NBTTagCompound();
         data.writeToNBT(tag);
         WirelessNetworkData loaded = new WirelessNetworkData("test");
@@ -86,13 +86,13 @@ public class WirelessNetworkDataTest {
                 .pointCount(entry.id));
         assertFalse(
             loaded.directory()
-                .delete(entry.id, owner));
+                .delete(entry.id));
         assertNotNull(
             loaded.directory()
                 .get(offline.id));
         assertTrue(
             loaded.directory()
-                .delete(offline.id, owner));
+                .delete(offline.id));
         loaded.writeToNBT(tag);
         data.readFromNBT(tag);
         assertNull(
@@ -127,6 +127,6 @@ public class WirelessNetworkDataTest {
                 .track(entry.id, new NetworkDirectory.Location(0, 1, 64, 2)));
         assertFalse(
             loaded.directory()
-                .delete(entry.id, entry.owner));
+                .delete(entry.id));
     }
 }

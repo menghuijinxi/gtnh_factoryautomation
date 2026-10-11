@@ -52,7 +52,7 @@ public final class WirelessMemoryCards {
             return;
         }
         boolean success = true;
-        if (binding != null) binding.bind(id, player);
+        if (binding != null) success = binding.bind(id, player);
         else {
             TileNetworkAccessPoint point = (TileNetworkAccessPoint) tile;
             String error = point.mayJoin(id, player);

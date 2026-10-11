@@ -140,22 +140,27 @@ public class WirelessEnergyBindingTest {
     }
 
     @Test
-    public void removedNumberWrongWorldOrDifferentOwnerCannotKeepSupplyingPower() {
+    public void removedNumberOrWrongWorldCannotSupplyPowerAndDifferentPlacerDoesNotBlockAuthorizedBinder()
+        throws Exception {
         binding.tick(new WirelessChannels(), 20);
         data.directory()
             .untrack(point.location());
         assertTrue(
             data.directory()
-                .delete(id, owner));
+                .delete(id));
         assertNull(binding.energySource());
         assertEquals("missing", binding.status());
         id = data.directory()
             .create(owner).id;
+        point = point(0, main);
         restore(UUID.randomUUID(), owner);
         binding.tick(new WirelessChannels(), 40);
         assertEquals("missing", binding.status());
         restore(data.worldId(), UUID.randomUUID());
         binding.tick(new WirelessChannels(), 60);
+        assertSame(main.energy, binding.energySource());
+        main.allowed = false;
+        assertNull(binding.energySource());
         assertEquals("denied", binding.status());
     }
 

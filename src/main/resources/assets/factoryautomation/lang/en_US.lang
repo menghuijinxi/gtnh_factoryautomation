@@ -169,6 +169,7 @@ factoryautomation.wireless.title=Wireless ME Network
 factoryautomation.wireless.select_network=Numbered Network
 factoryautomation.wireless.return_hatch=Back to Device Settings
 factoryautomation.wireless.number=ID
+factoryautomation.wireless.name=Name
 factoryautomation.wireless.save=Save
 factoryautomation.wireless.disconnect=Disconnect
 factoryautomation.wireless.status.unbound=Not bound

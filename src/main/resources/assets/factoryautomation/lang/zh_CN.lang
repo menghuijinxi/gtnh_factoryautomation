@@ -169,6 +169,7 @@ factoryautomation.wireless.title=无线 ME 网络
 factoryautomation.wireless.select_network=编号网络
 factoryautomation.wireless.return_hatch=返回设备配置
 factoryautomation.wireless.number=编号
+factoryautomation.wireless.name=名称
 factoryautomation.wireless.save=保存
 factoryautomation.wireless.disconnect=断开连接
 factoryautomation.wireless.status.unbound=未绑定

@@ -1,0 +1,501 @@
+package dev.gtnh.factoryautomation.ae.wireless;
+
+import static org.junit.Assert.*;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.profiler.Profiler;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldProviderSurface;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.storage.MapStorage;
+import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.util.ForgeDirection;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import com.mojang.authlib.GameProfile;
+
+import appeng.api.config.SecurityPermissions;
+import appeng.api.implementations.items.IMemoryCard;
+import appeng.api.implementations.items.MemoryCardMessages;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridConnection;
+import appeng.api.networking.IGridNode;
+import appeng.api.networking.energy.IEnergyGrid;
+import appeng.api.networking.pathing.ControllerState;
+import appeng.api.networking.pathing.IPathingGrid;
+import appeng.api.networking.security.ISecurityGrid;
+import appeng.api.networking.security.ISecurityProvider;
+import appeng.api.util.AEColor;
+import appeng.core.worlddata.IWorldData;
+import appeng.core.worlddata.IWorldPlayerData;
+import appeng.core.worlddata.WorldData;
+import appeng.me.cache.EnergyGridCache;
+import appeng.me.cache.SecurityCache;
+import appeng.me.helpers.AENetworkProxy;
+import appeng.tile.grid.AENetworkTile;
+import appeng.util.ReadOnlyCollection;
+import dev.gtnh.factoryautomation.gui.ContainerWireless;
+import dev.gtnh.factoryautomation.network.WirelessRequest;
+import dev.gtnh.factoryautomation.network.WirelessSnapshot;
+import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
+
+/** Two real server containers share loaded tiles and AE's actual security cache, without a game or save files. */
+public class WirelessPermissionsTest {
+
+    private Map<Integer, WorldServer> dimensions;
+    private WorldServer previousWorld;
+    private IWorldData previousData;
+    private TestWorld world;
+    private WirelessNetworkData data;
+    private EntityPlayerMP placer;
+    private EntityPlayerMP teammate;
+    private NetworkDirectory.Entry entry;
+    private FakeGrid main;
+    private TileNetworkAccessPoint point;
+
+    @BeforeClass
+    public static void initializeVanilla() throws Exception {
+        ToolBagTestItems.initializeVanillaHelper();
+    }
+
+    @Before
+    @SuppressWarnings("unchecked")
+    public void setup() throws Exception {
+        dimensions = (Map<Integer, WorldServer>) field(DimensionManager.class, "worlds").get(null);
+        world = allocate(TestWorld.class);
+        world.tiles = new HashMap<>();
+        field(World.class, "provider").set(world, new WorldProviderSurface());
+        world.mapStorage = new MapStorage(null);
+        previousWorld = dimensions.put(0, world);
+        WirelessRuntime.clear();
+        previousData = (IWorldData) field(WorldData.class, "instance").get(null);
+        Map<UUID, Integer> ids = new HashMap<>();
+        IWorldPlayerData players = proxy(IWorldPlayerData.class, (method, args) -> {
+            if (method.equals("getPlayerID"))
+                return ids.computeIfAbsent(((GameProfile) args[0]).getId(), id -> ids.size());
+            throw new AssertionError(method);
+        });
+        field(WorldData.class, "instance").set(null, proxy(IWorldData.class, (method, args) -> {
+            if (method.equals("playerData")) return players;
+            throw new AssertionError(method);
+        }));
+        placer = player("placer");
+        teammate = player("teammate");
+        data = WirelessNetworkData.get();
+        entry = data.directory()
+            .create(placer.getUniqueID());
+        main = new FakeGrid();
+        point = point(0, entry.id, placer, main);
+    }
+
+    @After
+    public void cleanup() throws Exception {
+        WirelessRuntime.clear();
+        field(WorldData.class, "instance").set(null, previousData);
+        if (previousWorld == null) dimensions.remove(0);
+        else dimensions.put(0, previousWorld);
+    }
+
+    @Test
+    public void noSecurityTerminalAllowsAnotherPlayerToEditSharedNumberAndUseMemoryCard() throws Exception {
+        assertFalse(main.security.isAvailable());
+        assertTrue(ContainerWireless.mayConfigure(teammate, point));
+        assertTrue(WirelessRuntime.visible(entry, teammate));
+        ContainerWireless container = new ContainerWireless(teammate, point);
+        WirelessSnapshot renamed = container.handle(request(WirelessRequest.RENAME, "", 42, "共同主网络"));
+        assertEquals("", renamed.error);
+        assertEquals(
+            "共同主网络",
+            data.directory()
+                .get(entry.id).name);
+        assertEquals(
+            placer.getUniqueID(),
+            data.directory()
+                .get(entry.id).owner);
+        assertTrue(point.recolourBlock(ForgeDirection.UP, AEColor.Red, teammate));
+        MemoryCard card = new MemoryCard();
+        teammate.inventory.setInventorySlotContents(0, new ItemStack(ToolBagTestItems.register(card)));
+        teammate.setSneaking(true);
+        WirelessMemoryCards.interact(teammate, point, null);
+        assertEquals(MemoryCardMessages.SETTINGS_SAVED, card.message);
+        TileNetworkAccessPoint second = point(1, null, placer, main);
+        teammate.setSneaking(false);
+        WirelessMemoryCards.interact(teammate, second, null);
+        assertEquals(MemoryCardMessages.SETTINGS_LOADED, card.message);
+        assertEquals(entry.id, second.network());
+        assertEquals(
+            2,
+            data.directory()
+                .pointCount(entry.id));
+    }
+
+    @Test
+    public void biometricBuildPermissionAllowsTeammateAndRevocationClosesExistingContainer() throws Exception {
+        main.secure();
+        main.permissions.put(playerId(teammate), EnumSet.of(SecurityPermissions.BUILD));
+        ContainerWireless container = new ContainerWireless(teammate, point);
+        assertTrue(container.canInteractWith(teammate));
+        assertEquals("", container.handle(request(WirelessRequest.RENAME, "", 5, "授权网络")).error);
+        main.permissions.remove(playerId(teammate));
+        assertFalse(container.canInteractWith(teammate));
+        assertNull(container.handle(request(WirelessRequest.RENAME, "", 6, "未授权修改")));
+        assertEquals(
+            "授权网络",
+            data.directory()
+                .get(entry.id).name);
+        assertFalse(point.recolourBlock(ForgeDirection.UP, AEColor.Blue, teammate));
+        // Neither the directory creator nor the block placer bypasses AE security.
+        assertFalse(ContainerWireless.mayConfigure(placer, point));
+        assertFalse(WirelessRuntime.visible(entry, placer));
+    }
+
+    @Test
+    public void defaultBiometricPermissionWorksAndStoragePermissionDoesNotGrantBuild() throws Exception {
+        main.secure();
+        main.permissions.put(-1, EnumSet.of(SecurityPermissions.BUILD));
+        assertTrue(ContainerWireless.mayConfigure(teammate, point));
+        assertTrue(WirelessRuntime.visible(entry, teammate));
+        main.permissions.put(playerId(teammate), EnumSet.of(SecurityPermissions.INJECT, SecurityPermissions.EXTRACT));
+        assertFalse(ContainerWireless.mayConfigure(teammate, point));
+        assertFalse(WirelessRuntime.visible(entry, teammate));
+    }
+
+    @Test
+    public void automaticNumberSelectionAndManualJoinDoNotDependOnPlacerUuid() throws Exception {
+        TileNetworkAccessPoint second = point(1, null, teammate, main);
+        second.updateEntity();
+        assertEquals(entry.id, second.network());
+        assertEquals(
+            1,
+            data.directory()
+                .entries()
+                .size());
+        NetworkDirectory.Entry another = data.directory()
+            .create(placer.getUniqueID());
+        point(2, another.id, placer, main);
+        ContainerWireless container = new ContainerWireless(teammate, second);
+        assertEquals("", container.handle(request(WirelessRequest.JOIN, another.id.toString(), 0, "")).error);
+        assertEquals(another.id, second.network());
+        second.updateEntity();
+        assertNotEquals("denied", second.status());
+    }
+
+    @Test
+    public void sameNumberCannotJoinDifferentPhysicalAeNetworks() throws Exception {
+        TileNetworkAccessPoint other = point(1, null, teammate, new FakeGrid());
+        assertEquals("network_mismatch", other.mayJoin(entry.id, teammate));
+        assertNull(other.network());
+    }
+
+    @Test
+    public void bindingSomeoneElsesDeviceUsesActualBinderPermissionsAndRevocationStopsEnergy() throws Exception {
+        main.secure();
+        main.permissions.put(playerId(teammate), EnumSet.of(SecurityPermissions.BUILD));
+        FakeGrid child = new FakeGrid();
+        TileWirelessEnergyReceiver receiver = new TileWirelessEnergyReceiver();
+        receiver.setWorldObj(world);
+        receiver.xCoord = 3;
+        world.tiles.put(3, receiver);
+        field(AENetworkTile.class, "gridProxy").set(receiver, new FakeProxy(child, playerId(placer)));
+        field(WirelessAEState.class, "owner").set(receiver.wirelessState(), placer.getUniqueID());
+        ContainerWireless container = new ContainerWireless(teammate, receiver);
+        assertEquals("", container.handle(request(WirelessRequest.BIND, entry.id.toString(), 0, "")).error);
+        WirelessBinding binding = receiver.wirelessState()
+            .binding();
+        binding.tick(new WirelessChannels(), 20);
+        assertSame(main.energy, binding.energySource());
+        NBTTagCompound tag = new NBTTagCompound();
+        binding.save(tag);
+        assertEquals(
+            teammate.getUniqueID()
+                .toString(),
+            tag.getCompoundTag("factoryWireless")
+                .getString("boundBy"));
+        assertEquals(
+            playerId(teammate),
+            tag.getCompoundTag("factoryWireless")
+                .getInteger("playerId"));
+        assertEquals(
+            playerId(teammate),
+            receiver.getProxy()
+                .getNode()
+                .getPlayerID());
+        assertEquals(
+            placer.getUniqueID(),
+            receiver.wirelessState()
+                .owner());
+        main.permissions.remove(playerId(teammate));
+        assertNull(binding.energySource());
+        assertEquals("denied", binding.status());
+        assertFalse(ContainerWireless.mayConfigure(teammate, receiver));
+    }
+
+    @Test
+    public void retainedUnusedNumberIsPublicButUnloadedMembershipDoesNotLoseSecurity() throws Exception {
+        WirelessRuntime.remove(point);
+        world.tiles.remove(0);
+        assertFalse(WirelessRuntime.visible(entry, teammate));
+        assertFalse(
+            data.directory()
+                .delete(entry.id));
+        data.directory()
+            .untrack(point.location());
+        assertTrue(WirelessRuntime.visible(entry, teammate));
+        TileNetworkAccessPoint editor = point(1, null, placer, main);
+        ContainerWireless container = new ContainerWireless(teammate, editor);
+        assertEquals("", container.handle(request(WirelessRequest.DELETE, entry.id.toString(), 0, "")).error);
+        assertNull(
+            data.directory()
+                .get(entry.id));
+    }
+
+    @Test
+    public void deniedMemoryCardCannotWriteSettingsAndDistanceChecksStillApply() throws Exception {
+        main.secure();
+        MemoryCard card = new MemoryCard();
+        ItemStack stack = new ItemStack(ToolBagTestItems.register(card));
+        teammate.inventory.setInventorySlotContents(0, stack);
+        teammate.setSneaking(true);
+        WirelessMemoryCards.interact(teammate, point, null);
+        assertEquals(MemoryCardMessages.INVALID_MACHINE, card.message);
+        assertFalse(stack.hasTagCompound());
+        main.permissions.put(playerId(teammate), EnumSet.of(SecurityPermissions.BUILD));
+        teammate.posX = 9;
+        assertFalse(ContainerWireless.mayConfigure(teammate, point));
+    }
+
+    private EntityPlayerMP player(String name) throws Exception {
+        EntityPlayerMP player = ToolBagTestItems.player();
+        for (Field field : EntityPlayer.class.getDeclaredFields()) {
+            if (field.getType() == GameProfile.class) {
+                field.setAccessible(true);
+                field.set(player, new GameProfile(player.getUniqueID(), name));
+            }
+        }
+        player.worldObj = world;
+        player.posX = player.posY = player.posZ = 0.5;
+        // Only entity flags are needed; constructing an EntityPlayer would bootstrap all vanilla recipes.
+        net.minecraft.entity.DataWatcher watcher = new net.minecraft.entity.DataWatcher(player);
+        watcher.addObject(0, (byte) 0);
+        field(net.minecraft.entity.Entity.class, "dataWatcher").set(player, watcher);
+        return player;
+    }
+
+    private int playerId(EntityPlayer player) {
+        return WorldData.instance()
+            .playerData()
+            .getPlayerID(player.getGameProfile());
+    }
+
+    private TileNetworkAccessPoint point(int x, UUID network, EntityPlayer owner, FakeGrid grid) throws Exception {
+        TileNetworkAccessPoint point = allocate(TileNetworkAccessPoint.class);
+        point.setWorldObj(world);
+        point.xCoord = x;
+        field(TileNetworkAccessPoint.class, "network").set(point, network);
+        field(TileNetworkAccessPoint.class, "world").set(point, data.worldId());
+        field(TileNetworkAccessPoint.class, "owner").set(point, owner.getUniqueID());
+        field(TileNetworkAccessPoint.class, "ready").setBoolean(point, true);
+        field(TileNetworkAccessPoint.class, "ticks").setInt(point, 19);
+        field(TileNetworkAccessPoint.class, "color").set(point, AEColor.Transparent);
+        field(TileNetworkAccessPoint.class, "proxy").set(point, new FakeProxy(grid, playerId(owner)));
+        world.tiles.put(x, point);
+        if (network != null) WirelessRuntime.register(point);
+        return point;
+    }
+
+    private static WirelessRequest request(int action, String network, int number, String name) {
+        return new WirelessRequest(0, action, 0, "", network, number, name);
+    }
+
+    private static Field field(Class<?> type, String name) throws Exception {
+        Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    private static <T> T allocate(Class<T> type) throws Exception {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        return type.cast(
+            unsafe.getMethod("allocateInstance", Class.class)
+                .invoke(field(unsafe, "theUnsafe").get(null), type));
+    }
+
+    private interface Invocation {
+
+        Object call(String method, Object[] args) throws Exception;
+    }
+
+    private static <T> T proxy(Class<T> type, Invocation invocation) {
+        return type.cast(
+            Proxy.newProxyInstance(
+                type.getClassLoader(),
+                new Class<?>[] { type },
+                (proxy, method, args) -> invocation.call(method.getName(), args)));
+    }
+
+    private static final class FakeGrid {
+
+        private final SecurityCache security = new SecurityCache(null);
+        private final IEnergyGrid energy = new EnergyGridCache(null);
+        private final Map<Integer, EnumSet<SecurityPermissions>> permissions;
+        private final IPathingGrid pathing = proxy(IPathingGrid.class, (method, args) -> switch (method) {
+            case "isNetworkBooting" -> false;
+            case "getControllerState" -> ControllerState.NO_CONTROLLER;
+            default -> throw new AssertionError(method);
+        });
+        private final IGrid grid = proxy(IGrid.class, (method, args) -> {
+            if (method.equals("getCache")) {
+                if (args[0] == IPathingGrid.class) return pathing;
+                if (args[0] == IEnergyGrid.class) return energy;
+                if (args[0] == ISecurityGrid.class) return security;
+            }
+            throw new AssertionError(method);
+        });
+
+        @SuppressWarnings("unchecked")
+        private FakeGrid() throws Exception {
+            permissions = (Map<Integer, EnumSet<SecurityPermissions>>) field(SecurityCache.class, "playerPerms")
+                .get(security);
+            field(SecurityCache.class, "startupTicks").setInt(security, 20);
+        }
+
+        @SuppressWarnings("unchecked")
+        private void secure() throws Exception {
+            List<ISecurityProvider> providers = (List<ISecurityProvider>) field(SecurityCache.class, "securityProvider")
+                .get(security);
+            providers.add(proxy(ISecurityProvider.class, (method, args) -> {
+                if (method.equals("isSecurityEnabled")) return true;
+                throw new AssertionError(method);
+            }));
+        }
+    }
+
+    private static final class FakeProxy extends AENetworkProxy {
+
+        private final FakeGrid grid;
+        private int playerId;
+        private final IGridNode node;
+
+        private FakeProxy(FakeGrid grid, int playerId) {
+            super(null, "test", null, true);
+            this.grid = grid;
+            this.playerId = playerId;
+            node = proxy(IGridNode.class, (method, args) -> switch (method) {
+                case "getGrid" -> grid.grid;
+                case "getPlayerID" -> this.playerId;
+                case "setPlayerID" -> {
+                    this.playerId = (int) args[0];
+                    yield null;
+                }
+                case "getConnections" -> new ReadOnlyCollection<>(
+                    Collections.singletonList(proxy(IGridConnection.class, (name, values) -> null)));
+                case "isActive" -> false;
+                case "updateState" -> null;
+                default -> throw new AssertionError(method);
+            });
+        }
+
+        @Override
+        public IGridNode getNode() {
+            return node;
+        }
+
+        @Override
+        public ISecurityGrid getSecurity() {
+            return grid.security;
+        }
+
+        @Override
+        public void onReady() {}
+
+        @Override
+        public boolean isPowered() {
+            return false;
+        }
+    }
+
+    private static final class MemoryCard extends Item implements IMemoryCard {
+
+        private MemoryCardMessages message;
+
+        @Override
+        public void setMemoryCardContents(ItemStack stack, String settings, NBTTagCompound tag) {
+            tag.setString("settings", settings);
+            stack.setTagCompound(tag);
+        }
+
+        @Override
+        public String getSettingsName(ItemStack stack) {
+            return getData(stack).getString("settings");
+        }
+
+        @Override
+        public NBTTagCompound getData(ItemStack stack) {
+            return stack.hasTagCompound() ? stack.getTagCompound() : new NBTTagCompound();
+        }
+
+        @Override
+        public void notifyUser(EntityPlayer player, MemoryCardMessages message) {
+            this.message = message;
+        }
+    }
+
+    private static final class TestWorld extends WorldServer {
+
+        private Map<Integer, TileEntity> tiles;
+
+        private TestWorld() {
+            super(null, null, "test", 0, (WorldSettings) null, new Profiler());
+        }
+
+        @Override
+        public boolean blockExists(int x, int y, int z) {
+            return tiles.containsKey(x);
+        }
+
+        @Override
+        public TileEntity getTileEntity(int x, int y, int z) {
+            return tiles.get(x);
+        }
+
+        @Override
+        public long getTotalWorldTime() {
+            return 0;
+        }
+
+        @Override
+        public int getBlockMetadata(int x, int y, int z) {
+            return 0;
+        }
+
+        @Override
+        public net.minecraft.block.Block getBlock(int x, int y, int z) {
+            return net.minecraft.init.Blocks.air;
+        }
+
+        @Override
+        public void markTileEntityChunkModified(int x, int y, int z, TileEntity tile) {}
+
+        @Override
+        public void markBlockForUpdate(int x, int y, int z) {}
+    }
+}

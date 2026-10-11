@@ -137,8 +137,6 @@ public final class BlueprintState {
             if (!(item instanceof ItemBlock)) throw error("unsupported", position);
             material = new ItemStack(item, 1, block.getDamageValue(world, position.x, position.y, position.z));
             if (tile instanceof TileNetworkAccessPoint point) {
-                if (point.owner() != null && !player.getUniqueID()
-                    .equals(point.owner())) throw error("permission", position);
                 settings.setString("adapter", "accessPoint");
                 settings.setInteger(
                     "color",

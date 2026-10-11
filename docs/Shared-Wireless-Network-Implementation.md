@@ -1,5 +1,7 @@
 # 共享编号与自动频道分配实现
 
+`0.8.5-dev` 已将多人操作统一为 AE BUILD 权限；下文旧版本的所有者限制已移除，现行规则和验证见[无线 AE 权限](Wireless-AE-Permissions.md)。
+
 `0.7.3-dev` 补充了[接入点染色、频道显示与接入后自动选择编号](Access-Point-Color-Channels-and-Automatic-Numbers.md)。
 
 日期：2026-10-09。开发版本：`0.6.4-dev`。
@@ -141,3 +143,15 @@ AE 路由适配测试使用真实 `GridNode`／`IPathItem` 类型与内存路线
 - 旧包与备份 SHA-256：`DC9BCE8EFC7B4B5C00142EFB5D535AEC7883439F43F0358535BDB8E717D9A8AB`。
 
 备份校验后移除旧包，`mods` 中仅保留一个 Factory Automation JAR；游戏内拆除验收由用户进行。
+
+## 中文名称编辑与信息框修正（0.8.4-dev）
+
+右键编号接入点后，编号和名称分别显示为两行输入框；修改名称后点击“保存”或在名称框按回车。Tab 按搜索、编号、名称依次切换焦点。中文沿用原版文本框输入及 Ctrl+V 粘贴，名称最长 48 字符；仅修改名称时保持原编号，编号框为空也沿用当前编号，输入无效的非空编号仍交由服务端拒绝。
+
+搜索清空列表状态后，原界面只通过旧列表判断网络是否变化，可能漏掉新绑定，保留空编号并使保存请求带上编号 0。现在编辑框独立保存其所属网络和最近的服务端值：自动分配及切换编号后正确初始化，周期刷新保留正在编辑的草稿，没有本地修改的字段会显示其他共享接入点提交的新名称或编号。Waila 信息框按原格式在同一行显示“网络编号：#编号 中文名”，名称为空时只显示编号。实际名称来自服务端目录，不另存可能过期的方块名称副本。
+
+2026-10-11：Java 25 下 `spotlessApply test build --offline` 通过，418 项测试，失败／跳过均为 0，发行字节码 52。新增测试直接驱动真实界面文本框、刷新和保存处理器，覆盖搜索后自动绑定、中文草稿保留、UTF-8 请求与目录更新、共享接入点外部改名、空编号保留和回车保存；Waila 测试调用实际信息框正文方法核对中文名称和未命名显示。完整 GTNH 的输入法及界面视觉验收由用户进行。
+
+测试实例已替换为 `D:/Game/PrismLauncher/instances/modTest/.minecraft/mods/factoryautomation-0.8.3-dev.jar`，旧包备份至 `factoryautomation-mod-backups/wireless-chinese-name-20261011-210409`，仅保留一份本模组 JAR。安装 SHA-256：`E879AC9298739E3AF95F0694C403B47DCB8E3D3D28F8191BA825CE61FB88C515`。
+
+2026-10-11 按用户要求恢复信息框的原始单行格式，“#编号”和中文名称显示在同一行，名称编辑与刷新修复保留。`spotlessApply test build --offline` 通过，418 项测试全部通过，信息框正文测试核对编号和中文名称同处一行。已安装 `factoryautomation-0.8.4-dev.jar`，旧版备份至 `factoryautomation-mod-backups/wireless-inline-name-20261011-212629`；安装 SHA-256：`AD997DD3CECE16D3C9583DD39B31E589514E8E57F060146E36DBAEE6B1938614`。游戏内显示待用户验证。

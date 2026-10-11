@@ -30,7 +30,9 @@ import net.minecraftforge.common.util.ForgeDirection;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import appeng.api.networking.IGridNode;
 import appeng.api.util.AEColor;
+import appeng.me.helpers.AENetworkProxy;
 
 public class BlockNetworkAccessPointTest {
 
@@ -95,7 +97,7 @@ public class BlockNetworkAccessPointTest {
     public void dyeChangesColorAndConsumesOnlySuccessfulSurvivalUses() throws ReflectiveOperationException {
         for (boolean creative : new boolean[] { false, true }) {
             RemovalWorld world = new RemovalWorld(false);
-            world.point = new TileNetworkAccessPoint();
+            world.point = isolatedPoint();
             world.point.setWorldObj(world);
             NBTTagCompound tag = new NBTTagCompound();
             tag.setString("owner", OWNER.toString());
@@ -120,9 +122,9 @@ public class BlockNetworkAccessPointTest {
     }
 
     @Test
-    public void otherPlayerCannotRecolorOrSpendDyeAndClientCannotMutateColor() throws ReflectiveOperationException {
+    public void isolatedPointAllowsAnotherPlayerToDyeAndClientCannotMutateColor() throws ReflectiveOperationException {
         RemovalWorld world = new RemovalWorld(false);
-        world.point = new TileNetworkAccessPoint();
+        world.point = isolatedPoint();
         world.point.setWorldObj(world);
         NBTTagCompound tag = new NBTTagCompound();
         tag.setString(
@@ -134,8 +136,8 @@ public class BlockNetworkAccessPointTest {
         ItemStack dye = new ItemStack(new ItemDye(), 3, 1);
         player.inventory.setInventorySlotContents(0, dye);
         new BlockNetworkAccessPoint().onBlockActivated(world, 0, 64, 0, player, 1, 0, 0, 0);
-        assertEquals(3, dye.stackSize);
-        assertEquals(AEColor.Transparent, world.point.getColor());
+        assertEquals(2, dye.stackSize);
+        assertEquals(AEColor.Red, world.point.getColor());
         world.isRemote = true;
         assertFalse(world.point.recolourBlock(ForgeDirection.UP, AEColor.Red, null));
     }
@@ -166,6 +168,20 @@ public class BlockNetworkAccessPointTest {
         world.result = false;
         assertFalse(block.removedByPlayer(world, player, 10, 64, 20, false));
         assertEquals(2, world.removals);
+    }
+
+    private static TileNetworkAccessPoint isolatedPoint() throws ReflectiveOperationException {
+        TileNetworkAccessPoint point = new TileNetworkAccessPoint();
+        Field proxy = TileNetworkAccessPoint.class.getDeclaredField("proxy");
+        proxy.setAccessible(true);
+        proxy.set(point, new AENetworkProxy(point, "test", null, true) {
+
+            @Override
+            public IGridNode getNode() {
+                return null;
+            }
+        });
+        return point;
     }
 
     private static EntityPlayer player(World world, boolean creative) throws ReflectiveOperationException {

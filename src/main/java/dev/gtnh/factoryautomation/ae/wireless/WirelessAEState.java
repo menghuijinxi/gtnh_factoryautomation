@@ -64,10 +64,16 @@ public final class WirelessAEState implements WirelessEndpoint {
     public void placed(ItemStack stack, EntityPlayer player) {
         owner = player.getUniqueID();
         NBTTagCompound tag = stack.getTagCompound();
-        if (tag != null && owner.equals(NetworkDirectory.parseId(tag.getString(OWNER)))) binding.load(tag);
-        else binding.load(new NBTTagCompound());
+        binding.load(new NBTTagCompound());
         AENetworkProxy proxy = proxy();
         if (proxy != null) proxy.setOwner(player);
+        if (tag != null) {
+            NBTTagCompound saved = tag.getCompoundTag("factoryWireless");
+            if (WirelessNetworkData.get()
+                .worldId()
+                .equals(NetworkDirectory.parseId(saved.getString("world"))))
+                binding.bind(NetworkDirectory.parseId(saved.getString("network")), player);
+        }
         tile.markDirty();
     }
 

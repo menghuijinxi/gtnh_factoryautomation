@@ -19,7 +19,7 @@ public final class NetworkDirectory {
     public Entry automatic(UUID owner, boolean connected, Predicate<Entry> onSameGrid) {
         if (!connected) return null;
         for (Entry entry : entries.values()) {
-            if (entry.owner.equals(owner) && onSameGrid.test(entry)) return entry;
+            if (onSameGrid.test(entry)) return entry;
         }
         return create(owner);
     }
@@ -60,13 +60,14 @@ public final class NetworkDirectory {
         return entries.get(id);
     }
 
-    public boolean rename(UUID id, UUID owner, int number, String name) {
+    /** Runtime callers check AE permissions before changing directory metadata. */
+    public boolean rename(UUID id, int number, String name) {
         Entry old = get(id);
-        if (old == null || !old.owner.equals(owner) || number <= 0) return false;
+        if (old == null || number <= 0) return false;
         UUID taken = numbers.get(number);
         if (taken != null && !taken.equals(id)) return false;
         numbers.remove(old.number);
-        entries.put(id, new Entry(id, owner, number, cleanName(name)));
+        entries.put(id, new Entry(id, old.owner, number, cleanName(name)));
         numbers.put(number, id);
         return true;
     }
@@ -104,9 +105,9 @@ public final class NetworkDirectory {
         return locations == null ? new ArrayList<>() : new ArrayList<>(locations);
     }
 
-    public boolean delete(UUID id, UUID owner) {
+    public boolean delete(UUID id) {
         Entry entry = get(id);
-        if (entry == null || !entry.owner.equals(owner) || pointCount(id) != 0) return false;
+        if (entry == null || pointCount(id) != 0) return false;
         entries.remove(id);
         numbers.remove(entry.number);
         return true;

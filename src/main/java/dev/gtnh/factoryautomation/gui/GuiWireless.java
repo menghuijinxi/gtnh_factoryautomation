@@ -1,5 +1,7 @@
 package dev.gtnh.factoryautomation.gui;
 
+import java.util.function.Consumer;
+
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.inventory.GuiContainer;
@@ -18,6 +20,7 @@ import dev.gtnh.factoryautomation.network.WirelessSnapshot;
 @SideOnly(Side.CLIENT)
 public final class GuiWireless extends GuiContainer {
 
+    private final Consumer<WirelessRequest> sender;
     private GuiTextField search;
     private GuiTextField number;
     private GuiTextField name;
@@ -37,11 +40,19 @@ public final class GuiWireless extends GuiContainer {
     private int page;
     private int ticks;
     private boolean initializedFields;
+    private String fieldsNetwork = "";
+    private String serverNumber = "";
+    private String serverName = "";
 
     public GuiWireless() {
+        this(WirelessNetwork::request);
+    }
+
+    public GuiWireless(Consumer<WirelessRequest> sender) {
         super(new ContainerWireless());
+        this.sender = sender;
         xSize = 300;
-        ySize = 248;
+        ySize = 278;
     }
 
     private static String text(String key) {
@@ -61,7 +72,7 @@ public final class GuiWireless extends GuiContainer {
         number = new GuiTextField(fontRendererObj, guiLeft + 45, guiTop + 207, 60, 18);
         number.setMaxStringLength(10);
         number.setText(editedNumber);
-        name = new GuiTextField(fontRendererObj, guiLeft + 113, guiTop + 207, 110, 18);
+        name = new GuiTextField(fontRendererObj, guiLeft + 45, guiTop + 232, 178, 18);
         name.setMaxStringLength(NetworkDirectory.MAX_NAME);
         name.setText(editedName);
         for (int i = 0; i < rows.length; i++) {
@@ -70,9 +81,9 @@ public final class GuiWireless extends GuiContainer {
             deleteRows[i] = new GuiButton(30 + i, guiLeft + 250, guiTop + 78 + i * 20, 38, 19, text("delete"));
             buttonList.add(deleteRows[i]);
         }
-        previous = new GuiButton(10, guiLeft + 12, guiTop + 229, 24, 18, "<");
-        next = new GuiButton(11, guiLeft + 264, guiTop + 229, 24, 18, ">");
-        save = new GuiButton(12, guiLeft + 231, guiTop + 207, 57, 18, text("save"));
+        previous = new GuiButton(10, guiLeft + 12, guiTop + 259, 24, 18, "<");
+        next = new GuiButton(11, guiLeft + 264, guiTop + 259, 24, 18, ">");
+        save = new GuiButton(12, guiLeft + 231, guiTop + 232, 57, 18, text("save"));
         disconnect = new GuiButton(13, guiLeft + 194, guiTop + 28, 94, 18, text("disconnect"));
         join = new GuiButton(15, guiLeft + 194, guiTop + 28, 94, 18, text("join_selected"));
         back = new GuiButton(14, guiLeft + 12, guiTop + 5, 20, 18, "<");
@@ -88,15 +99,23 @@ public final class GuiWireless extends GuiContainer {
 
     public void receive(WirelessSnapshot message) {
         if (message.window != inventorySlots.windowId || !message.search.equals(search.getText())) return;
-        boolean networkChanged = snapshot != null && !message.network.equals(snapshot.network);
+        boolean networkChanged = initializedFields && !message.network.equals(fieldsNetwork);
         snapshot = message;
         page = message.page;
-        if (!initializedFields || networkChanged) {
-            number.setText(message.number == 0 ? "" : Integer.toString(message.number));
+        String receivedNumber = message.number == 0 ? "" : Integer.toString(message.number);
+        if (!initializedFields || networkChanged
+            || number.getText()
+                .equals(serverNumber))
+            number.setText(receivedNumber);
+        if (!initializedFields || networkChanged
+            || name.getText()
+                .equals(serverName))
             name.setText(message.name);
-            initializedFields = true;
-            if (networkChanged) joinNetwork = "";
-        }
+        initializedFields = true;
+        fieldsNetwork = message.network;
+        serverNumber = receivedNumber;
+        serverName = message.name;
+        if (networkChanged) joinNetwork = "";
         refreshButtons();
     }
 
@@ -148,11 +167,17 @@ public final class GuiWireless extends GuiContainer {
     private void send(int action, String network) {
         int editedNumber;
         try {
-            editedNumber = Integer.parseInt(number.getText());
+            // A name-only edit keeps its number even if a previously unbound point joined AE later.
+            editedNumber = number.getText()
+                .trim()
+                .isEmpty() && snapshot != null ? snapshot.number
+                    : Integer.parseInt(
+                        number.getText()
+                            .trim());
         } catch (NumberFormatException ignored) {
             editedNumber = 0;
         }
-        WirelessNetwork.request(
+        sender.accept(
             new WirelessRequest(
                 inventorySlots.windowId,
                 action,
@@ -212,6 +237,19 @@ public final class GuiWireless extends GuiContainer {
             super.keyTyped(typed, key);
             return;
         }
+        if (key == Keyboard.KEY_TAB) {
+            boolean numberFocused = number.isFocused(), searchFocused = search.isFocused();
+            boolean accessPoint = snapshot != null && snapshot.accessPoint;
+            search.setFocused(!accessPoint || !numberFocused && !searchFocused);
+            number.setFocused(accessPoint && searchFocused);
+            name.setFocused(accessPoint && numberFocused);
+            return;
+        }
+        if ((key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) && (number.isFocused() || name.isFocused())
+            && save.enabled) {
+            send(WirelessRequest.RENAME, "");
+            return;
+        }
         String oldSearch = search.getText();
         boolean consumed = search.textboxKeyTyped(typed, key);
         consumed |= number.textboxKeyTyped(typed, key);
@@ -222,7 +260,7 @@ public final class GuiWireless extends GuiContainer {
             refreshButtons();
             send(WirelessRequest.LIST, "");
         }
-        if (!consumed) super.keyTyped(typed, key);
+        if (!consumed && !search.isFocused() && !number.isFocused() && !name.isFocused()) super.keyTyped(typed, key);
     }
 
     @Override
@@ -326,8 +364,10 @@ public final class GuiWireless extends GuiContainer {
             12,
             39,
             0xB8DDB5);
-        if (snapshot.accessPoint) fontRendererObj.drawString(text("number"), 12, 212, 0xFFFFFF);
-        else if (!snapshot.error.isEmpty()) {
+        if (snapshot.accessPoint) {
+            fontRendererObj.drawString(text("number"), 12, 212, 0xFFFFFF);
+            fontRendererObj.drawString(text("name"), 12, 237, 0xFFFFFF);
+        } else if (!snapshot.error.isEmpty()) {
             fontRendererObj.drawString(text("error." + snapshot.error), 12, 212, 0xF0AAAA);
         } else if (snapshot.energyReceiver) {
             fontRendererObj.drawString(text("energy_hint"), 12, 198, 0xB8DDB5);
@@ -354,6 +394,6 @@ public final class GuiWireless extends GuiContainer {
             198,
             0xB8DDB5);
         String count = (page + 1) + " / " + pages + "  (" + snapshot.total + ")";
-        fontRendererObj.drawString(count, (xSize - fontRendererObj.getStringWidth(count)) / 2, 234, 0xFFFFFF);
+        fontRendererObj.drawString(count, (xSize - fontRendererObj.getStringWidth(count)) / 2, 264, 0xFFFFFF);
     }
 }

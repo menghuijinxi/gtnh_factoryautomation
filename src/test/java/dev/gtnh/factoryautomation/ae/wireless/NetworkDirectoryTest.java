@@ -25,28 +25,27 @@ public class NetworkDirectoryTest {
     }
 
     @Test
-    public void automaticBindingSelectsFirstOwnedNumberOnSameGridAndDoesNotCreateAnExtraEntry() {
+    public void automaticBindingSelectsFirstNumberOnSameGridRegardlessOfPlacer() {
         NetworkDirectory directory = new NetworkDirectory();
-        directory.create(UUID.randomUUID());
         NetworkDirectory.Entry elsewhere = directory.create(owner);
-        NetworkDirectory.Entry first = directory.create(owner);
+        NetworkDirectory.Entry first = directory.create(UUID.randomUUID());
         directory.create(owner);
-        directory.rename(first.id, owner, 99, "农场");
+        directory.rename(first.id, 99, "农场");
         NetworkDirectory.Entry selected = directory.automatic(owner, true, entry -> !entry.id.equals(elsewhere.id));
         assertEquals(first.id, selected.id);
         assertEquals("农场", selected.name);
         assertEquals(
-            4,
+            3,
             directory.entries()
                 .size());
     }
 
     @Test
-    public void offlineNumbersAndOtherOwnersDoNotPreventNewNumberOnAnotherNetwork() {
+    public void offlineNumbersOnAnotherNetworkDoNotPreventNewNumber() {
         NetworkDirectory directory = new NetworkDirectory();
         NetworkDirectory.Entry foreign = directory.create(UUID.randomUUID());
         NetworkDirectory.Entry offline = directory.create(owner);
-        NetworkDirectory.Entry created = directory.automatic(owner, true, entry -> entry.id.equals(foreign.id));
+        NetworkDirectory.Entry created = directory.automatic(owner, true, entry -> false);
         assertEquals(owner, created.owner);
         assertNotEquals(offline.id, created.id);
         assertEquals(
@@ -60,7 +59,7 @@ public class NetworkDirectoryTest {
         NetworkDirectory directory = new NetworkDirectory();
         NetworkDirectory.Entry first = directory.create(owner);
         assertEquals(1, first.number);
-        assertTrue(directory.rename(first.id, owner, 2, "main"));
+        assertTrue(directory.rename(first.id, 2, "main"));
         NetworkDirectory.Entry second = directory.create(owner);
         assertEquals(3, second.number);
         assertNotEquals(first.id, second.id);
@@ -72,13 +71,12 @@ public class NetworkDirectoryTest {
         NetworkDirectory.Entry first = directory.create(owner);
         NetworkDirectory.Entry second = directory.create(owner);
         UUID binding = first.id;
-        assertTrue(directory.rename(first.id, owner, 42, "Main"));
+        assertTrue(directory.rename(first.id, 42, "Main"));
         assertEquals(42, directory.get(binding).number);
-        assertFalse(directory.rename(first.id, owner, second.number, "wrong"));
+        assertFalse(directory.rename(first.id, second.number, "wrong"));
         assertEquals("Main", directory.get(binding).name);
-        assertFalse(directory.rename(first.id, UUID.randomUUID(), 99, "wrong"));
-        assertFalse(directory.rename(first.id, owner, 0, "wrong"));
-        assertFalse(directory.rename(first.id, owner, -1, "wrong"));
+        assertFalse(directory.rename(first.id, 0, "wrong"));
+        assertFalse(directory.rename(first.id, -1, "wrong"));
         assertEquals(42, directory.get(binding).number);
     }
 
@@ -100,8 +98,8 @@ public class NetworkDirectoryTest {
         NetworkDirectory directory = new NetworkDirectory();
         NetworkDirectory.Entry a = directory.create(owner);
         NetworkDirectory.Entry b = directory.create(owner);
-        directory.rename(a.id, owner, 12, "Smelter");
-        directory.rename(b.id, owner, 2, "SMELTER B");
+        directory.rename(a.id, 12, "Smelter");
+        directory.rename(b.id, 2, "SMELTER B");
         List<NetworkDirectory.Entry> result = NetworkDirectory.search(directory.entries(), " smelt ");
         assertEquals(2, result.size());
         assertEquals(2, result.get(0).number);
@@ -141,23 +139,22 @@ public class NetworkDirectoryTest {
         assertTrue(directory.untrack(second));
         assertEquals(0, directory.pointCount(entry.id));
         assertSame(entry.id, directory.get(entry.id).id);
-        assertFalse(directory.rename(directory.create(owner).id, owner, entry.number, "occupied"));
+        assertFalse(directory.rename(directory.create(owner).id, entry.number, "occupied"));
     }
 
     @Test
-    public void onlyOwnerCanDeleteAnUnusedNumberAndOldUuidCannotMatchItsReplacement() {
+    public void unusedNumberCanBeDeletedAndOldUuidCannotMatchItsReplacement() {
         NetworkDirectory directory = new NetworkDirectory();
         NetworkDirectory.Entry entry = directory.create(owner);
         NetworkDirectory.Location location = new NetworkDirectory.Location(0, 4, 64, 5);
         directory.track(entry.id, location);
-        assertFalse(directory.delete(entry.id, owner));
+        assertFalse(directory.delete(entry.id));
         directory.untrack(location);
-        assertFalse(directory.delete(entry.id, UUID.randomUUID()));
-        assertTrue(directory.delete(entry.id, owner));
+        assertTrue(directory.delete(entry.id));
         assertNull(directory.get(entry.id));
-        assertFalse(directory.delete(entry.id, owner));
+        assertFalse(directory.delete(entry.id));
         NetworkDirectory.Entry replacement = directory.create(owner);
-        assertTrue(directory.rename(replacement.id, owner, entry.number, "reused display number"));
+        assertTrue(directory.rename(replacement.id, entry.number, "reused display number"));
         assertNotEquals(entry.id, replacement.id);
         assertNull(directory.get(entry.id));
     }
@@ -174,8 +171,8 @@ public class NetworkDirectoryTest {
         assertEquals(1, directory.pointCount(target.id));
         assertNotNull(directory.get(old.id));
         // There is no runtime node involved: persistent membership alone must prevent deletion.
-        assertFalse(directory.delete(target.id, owner));
-        assertTrue(directory.delete(old.id, owner));
+        assertFalse(directory.delete(target.id));
+        assertTrue(directory.delete(old.id));
         assertFalse(directory.track(UUID.randomUUID(), location));
         assertEquals(1, directory.pointCount(target.id));
     }

@@ -50,7 +50,15 @@ public final class WirelessBinding {
         return status;
     }
 
-    public void bind(UUID id, EntityPlayer player) {
+    public boolean bind(UUID id, EntityPlayer player) {
+        if (endpoint.proxy() != null) endpoint.proxy()
+            .onReady();
+        if (!WirelessRuntime.mayConfigure(endpoint.tile(), player)) return false;
+        if (id != null && !WirelessRuntime.visible(
+            WirelessNetworkData.get()
+                .directory()
+                .get(id),
+            player)) return false;
         disconnect();
         if (endpoint.tile() instanceof TileWirelessEnergyReceiver receiver) receiver.resetMeter();
         failedPoints.clear();
@@ -77,6 +85,7 @@ public final class WirelessBinding {
         endpoint.tile()
             .markDirty();
         status = id == null ? "unbound" : "offline";
+        return true;
     }
 
     public void tick(WirelessChannels channels, long now) {
@@ -94,7 +103,7 @@ public final class WirelessBinding {
             status = "missing";
             return;
         }
-        if (boundBy == null || !boundBy.equals(endpoint.owner())) {
+        if (boundBy == null) {
             disconnect();
             status = "denied";
             return;
@@ -243,7 +252,7 @@ public final class WirelessBinding {
             || data.directory()
                 .get(network) == null)
             unavailable = "missing";
-        else if (boundBy == null || !boundBy.equals(endpoint.owner())) unavailable = "denied";
+        else if (boundBy == null) unavailable = "denied";
         else if (targetPoint == null) return null;
         else if (!WirelessRuntime.loaded(targetPoint) || !network.equals(targetPoint.network())
             || endpoint.proxy()

@@ -50,8 +50,14 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
             readColor(stack.getTagCompound());
             NBTTagCompound tag = stack.getTagCompound()
                 .getCompoundTag("factoryWireless");
-            UUID itemOwner = NetworkDirectory.parseId(tag.getString("owner"));
-            if (owner.equals(itemOwner)) {
+            UUID savedNetwork = NetworkDirectory.parseId(tag.getString("network"));
+            WirelessNetworkData data = WirelessNetworkData.get();
+            if (data.worldId()
+                .equals(NetworkDirectory.parseId(tag.getString("world")))
+                && WirelessRuntime.visible(
+                    data.directory()
+                        .get(savedNetwork),
+                    player)) {
                 network = NetworkDirectory.parseId(tag.getString("network"));
                 world = NetworkDirectory.parseId(tag.getString("world"));
             }
@@ -100,6 +106,10 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
                 .isEmpty()
                 && !((IPathingGrid) node.getGrid()
                     .getCache(IPathingGrid.class)).isNetworkBooting();
+            if (connected && !WirelessRuntime.permitted(this, node.getPlayerID())) {
+                status = "denied";
+                return;
+            }
             WirelessNetworkData data = WirelessNetworkData.get();
             NetworkDirectory.Entry selected = data.directory()
                 .automatic(owner, connected, entry -> {
@@ -121,9 +131,9 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         NetworkDirectory.Entry entry = WirelessNetworkData.get()
             .directory()
             .get(network);
-        if (entry == null || !entry.owner.equals(owner)) {
+        if (entry == null) {
             WirelessRuntime.remove(this);
-            status = entry == null ? "missing" : "denied";
+            status = "missing";
             return;
         }
         WirelessRuntime.register(this);
@@ -136,8 +146,8 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         NetworkDirectory.Entry entry = WirelessNetworkData.get()
             .directory()
             .get(id);
-        if (!ready || !player.getUniqueID()
-            .equals(owner) || entry == null || !owner.equals(entry.owner)) return "denied";
+        if (!ready || !WirelessRuntime.permitted(proxy, player) || !WirelessRuntime.visible(entry, player))
+            return "denied";
         TileNetworkAccessPoint existing = WirelessRuntime.access(id);
         return existing != null && !WirelessRuntime.sameGrid(existing, this) ? "network_mismatch" : "";
     }
@@ -154,13 +164,13 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
 
     /** A freshly placed blueprint point has not yet initialized its AE node. Runtime still enforces grid membership. */
     public void restoreBlueprint(UUID id, int savedColor, EntityPlayer player) {
-        if (owner != null && !owner.equals(player.getUniqueID()))
+        if (!WirelessRuntime.permitted(proxy, player))
             throw new IllegalArgumentException("factoryautomation.blueprint.permission");
         NetworkDirectory.Entry entry = WirelessNetworkData.get()
             .directory()
             .get(id);
-        if (id != null && (entry == null || !player.getUniqueID()
-            .equals(entry.owner))) throw new IllegalArgumentException("factoryautomation.blueprint.network");
+        if (id != null && !WirelessRuntime.visible(entry, player))
+            throw new IllegalArgumentException("factoryautomation.blueprint.network");
         if (ready && id != null && !mayJoin(id, player).isEmpty())
             throw new IllegalArgumentException("factoryautomation.blueprint.network");
         broken();
@@ -229,9 +239,7 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         if (colour == null || colour == color
             || worldObj == null
             || worldObj.isRemote
-            || who != null && !who.getUniqueID()
-                .equals(owner))
-            return false;
+            || who != null && !WirelessRuntime.permitted(proxy, who)) return false;
         color = colour;
         proxy.setColor(color);
         if (ready && proxy.getNode() != null) proxy.getNode()

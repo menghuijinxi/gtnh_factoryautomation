@@ -37,13 +37,7 @@ public final class ContainerWireless extends Container {
     public static boolean mayConfigure(EntityPlayer player, TileEntity tile) {
         if (!WirelessRuntime.loaded(tile) || player.worldObj != tile.getWorldObj()
             || player.getDistanceSq(tile.xCoord + 0.5, tile.yCoord + 0.5, tile.zCoord + 0.5) > 64) return false;
-        if (tile instanceof TileNetworkAccessPoint access) return player.getUniqueID()
-            .equals(access.owner());
-        WirelessBinding binding = WirelessRuntime.binding(tile);
-        return binding != null && player.getUniqueID()
-            .equals(
-                binding.endpoint()
-                    .owner());
+        return WirelessRuntime.mayConfigure(tile, player);
     }
 
     @Override
@@ -66,27 +60,31 @@ public final class ContainerWireless extends Container {
             NetworkDirectory.Entry entry = data.directory()
                 .get(id);
             if (entry == null || !WirelessRuntime.visible(entry, owner)) error = "denied";
-            else binding.bind(id, owner);
+            else if (!binding.bind(id, owner)) error = "denied";
         } else if (request.action == WirelessRequest.UNBIND && binding != null) {
-            binding.bind(null, owner);
+            if (!binding.bind(null, owner)) error = "denied";
         } else if (request.action == WirelessRequest.JOIN && tile instanceof TileNetworkAccessPoint access) {
             UUID id = NetworkDirectory.parseId(request.network);
             error = access.mayJoin(id, owner);
             if (error.isEmpty() && !id.equals(access.network()) && !access.restore(id, owner)) error = "denied";
         } else if (request.action == WirelessRequest.RENAME && tile instanceof TileNetworkAccessPoint access) {
-            if (data.directory()
-                .rename(access.network(), owner.getUniqueID(), request.number, request.name)) {
-                data.markDirty();
-            } else error = "number_conflict";
+            if (!WirelessRuntime.visible(
+                data.directory()
+                    .get(access.network()),
+                owner)) error = "denied";
+            else if (data.directory()
+                .rename(access.network(), request.number, request.name)) {
+                    data.markDirty();
+                } else error = "number_conflict";
         } else if (request.action == WirelessRequest.DELETE) {
             UUID id = NetworkDirectory.parseId(request.network);
             NetworkDirectory.Entry entry = data.directory()
                 .get(id);
-            if (entry == null || !entry.owner.equals(owner.getUniqueID())) error = "denied";
+            if (!WirelessRuntime.visible(entry, owner)) error = "denied";
             else if (WirelessRuntime.pointCount(id) != 0 || !WirelessRuntime.accesses(id)
                 .isEmpty()) error = "network_in_use";
             else if (data.directory()
-                .delete(id, owner.getUniqueID())) data.markDirty();
+                .delete(id)) data.markDirty();
             else error = "denied";
         } else if (request.action != WirelessRequest.LIST) error = "denied";
         return snapshot(request, error);
@@ -140,7 +138,7 @@ public final class ContainerWireless extends Container {
                     WirelessRuntime.networkStatus(entry.id),
                     points,
                     loaded,
-                    entry.owner.equals(owner.getUniqueID()) && points == 0 && loaded == 0,
+                    points == 0 && loaded == 0,
                     tile instanceof TileNetworkAccessPoint access && !entry.id.equals(access.network())
                         && access.mayJoin(entry.id, owner)
                             .isEmpty(),

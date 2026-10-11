@@ -20,8 +20,8 @@ import net.minecraftforge.event.world.BlockEvent;
 import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
-import appeng.api.networking.security.ISecurityGrid;
 import appeng.me.GridAccessException;
+import appeng.me.helpers.AENetworkProxy;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -143,17 +143,43 @@ public final class WirelessRuntime {
         }
     }
 
+    /** Use AE's own default permissions and biometric cards; a placer UUID is not an access policy. */
+    public static boolean permitted(AENetworkProxy proxy, EntityPlayer player) {
+        if (proxy == null || player == null) return false;
+        // Freshly placed, isolated devices have no AE security network yet.
+        if (proxy.getNode() == null) return true;
+        try {
+            return proxy.getSecurity()
+                .hasPermission(player, SecurityPermissions.BUILD);
+        } catch (GridAccessException ignored) {
+            return false;
+        }
+    }
+
+    public static boolean mayConfigure(TileEntity tile, EntityPlayer player) {
+        if (tile instanceof TileNetworkAccessPoint point) return permitted(point.getProxy(), player);
+        WirelessBinding binding = binding(tile);
+        if (binding == null || !permitted(
+            binding.endpoint()
+                .proxy(),
+            player)) return false;
+        // An unpowered/disconnected endpoint must not bypass the security of a loaded source network.
+        for (TileNetworkAccessPoint point : accesses(binding.network())) {
+            if (compatible(point)) return permitted(point.getProxy(), player);
+        }
+        return true;
+    }
+
     public static boolean visible(NetworkDirectory.Entry entry, EntityPlayer player) {
-        if (entry.owner.equals(player.getUniqueID())) return true;
+        if (entry == null || player == null) return false;
+        boolean loaded = false;
         for (TileNetworkAccessPoint point : accesses(entry.id)) {
             if (!compatible(point)) continue;
-            try {
-                ISecurityGrid security = point.getProxy()
-                    .getSecurity();
-                if (security.isAvailable() && security.hasPermission(player, SecurityPermissions.BUILD)) return true;
-            } catch (GridAccessException ignored) {}
+            loaded = true;
+            if (permitted(point.getProxy(), player)) return true;
         }
-        return false;
+        // An unused retained number has no AE network to protect. Unloaded memberships are not unused numbers.
+        return !loaded && pointCount(entry.id) == 0;
     }
 
     /** Prune only coordinates whose chunks are loaded; unloading is never evidence that a block was broken. */
