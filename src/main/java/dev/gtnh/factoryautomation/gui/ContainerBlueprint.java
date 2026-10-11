@@ -1,0 +1,136 @@
+package dev.gtnh.factoryautomation.gui;
+
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.inventory.Container;
+import net.minecraft.inventory.ICrafting;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+
+import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.blueprint.BlueprintData;
+import dev.gtnh.factoryautomation.blueprint.BlueprintPlacement;
+import dev.gtnh.factoryautomation.blueprint.BlueprintPlan;
+import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
+import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
+import dev.gtnh.factoryautomation.item.HeldToolSession;
+import dev.gtnh.factoryautomation.network.BlueprintNetwork;
+import dev.gtnh.factoryautomation.upgrade.BlockPos;
+
+public final class ContainerBlueprint extends Container {
+
+    public final boolean settings;
+    public NBTTagCompound summary = new NBTTagCompound();
+    private final EntityPlayerMP owner;
+    private final HeldToolSession tool;
+    private final BlockPos origin;
+    private final int dimension;
+    private BlueprintPlan approved;
+    private int ticks;
+    private Integer projectionRotation;
+
+    public ContainerBlueprint(boolean settings, EntityPlayerMP owner, BlockPos origin) {
+        this.settings = settings;
+        this.owner = owner;
+        this.origin = origin;
+        dimension = owner == null ? 0 : owner.dimension;
+        tool = owner == null ? null : new HeldToolSession(owner.getHeldItem(), owner.inventory.currentItem);
+    }
+
+    public BlockPos projectionAnchor() {
+        return settings ? null : origin;
+    }
+
+    @Override
+    public boolean canInteractWith(EntityPlayer player) {
+        return BlueprintTool.isTool(player.getHeldItem())
+            && (owner == null || player == owner && player.dimension == dimension
+                && tool.matches(player.getHeldItem(), player.inventory.currentItem));
+    }
+
+    @Override
+    public void addCraftingToCrafters(ICrafting crafter) {
+        super.addCraftingToCrafters(crafter);
+        refresh();
+    }
+
+    @Override
+    public void detectAndSendChanges() {
+        super.detectAndSendChanges();
+        if (owner != null && canInteractWith(owner) && ++ticks % 20 == 0) refresh();
+    }
+
+    private void refresh() {
+        if (owner == null) return;
+        if (settings) {
+            summary = new NBTTagCompound();
+            summary.setInteger("window", windowId);
+            summary.setBoolean("settings", true);
+            summary.setBoolean("region", BlueprintTool.regionMode(owner.getHeldItem()));
+            summary.setBoolean(
+                "saved",
+                BlueprintTool.tag(owner.getHeldItem())
+                    .hasKey("data"));
+        } else {
+            try {
+                BlueprintData data = BlueprintTool.read(owner.getHeldItem());
+                if (data == null) throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+                if (projectionRotation == null)
+                    projectionRotation = BlueprintTool.projectionRotation(owner, owner.getHeldItem(), data);
+                approved = new BlueprintPlan(owner, data, origin, projectionRotation);
+                approved.query(owner);
+                summary = BlueprintSummary.create(approved, windowId, "");
+            } catch (RuntimeException exception) {
+                approved = null;
+                summary = BlueprintSummary.error(windowId, exception);
+            }
+        }
+        BlueprintNetwork.send(owner, summary);
+    }
+
+    @Override
+    public boolean enchantItem(EntityPlayer player, int action) {
+        if (owner == null || player != owner || !canInteractWith(player)) return false;
+        if (action == 3) {
+            owner.closeScreen();
+            return true;
+        }
+        if (settings) {
+            ItemStack held = owner.getHeldItem();
+            if (action == 0) {
+                NBTTagCompound tag = BlueprintTool.tag(held);
+                tag.setBoolean("region", !tag.getBoolean("region"));
+                tag.removeTag("start");
+                BlueprintTool.write(held, tag);
+            } else if (action == 1) BlueprintTool.adjust(held, 6);
+            else if (action == 4 && BlueprintTool.tag(held)
+                .hasKey("data")) {
+                    BlockPos p = BlueprintTool.anchor(owner, held);
+                    owner.openGui(FactoryAutomation.instance, 6, owner.worldObj, p.x, p.y, p.z);
+                    return true;
+                } else return false;
+            tool.acceptChange(held);
+            owner.inventory.markDirty();
+            owner.inventoryContainer.detectAndSendChanges();
+            refresh();
+        } else if (action == 2 && approved != null && summary.getBoolean("ready")) {
+            try {
+                BlueprintPlacement.execute(owner, approved);
+                owner.addChatMessage(
+                    new net.minecraft.util.ChatComponentTranslation("factoryautomation.blueprint.complete"));
+                owner.closeScreen();
+            } catch (RuntimeException failure) {
+                approved = null;
+                summary = BlueprintSummary.error(windowId, failure);
+                BlueprintNetwork.send(owner, summary);
+                ticks = 0;
+            }
+        } else return false;
+        return true;
+    }
+
+    @Override
+    public ItemStack slotClick(int slot, int button, int mode, EntityPlayer player) {
+        return null;
+    }
+}

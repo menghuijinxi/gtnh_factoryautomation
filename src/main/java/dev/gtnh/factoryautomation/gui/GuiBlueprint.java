@@ -1,0 +1,191 @@
+package dev.gtnh.factoryautomation.gui;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.StatCollector;
+
+import org.lwjgl.opengl.GL11;
+
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+import dev.gtnh.factoryautomation.blueprint.BlueprintState;
+
+@SideOnly(Side.CLIENT)
+public final class GuiBlueprint extends GuiContainer {
+
+    private final ContainerBlueprint container;
+    private int section;
+    private int page;
+    private GuiButton confirm;
+    private GuiButton mode;
+    private GuiButton place;
+    private Integer lockedRotation;
+
+    public GuiBlueprint(ContainerBlueprint container) {
+        super(container);
+        this.container = container;
+        xSize = container.settings ? 300 : 380;
+        ySize = container.settings ? 220 : 258;
+    }
+
+    @Override
+    public void initGui() {
+        super.initGui();
+        buttonList.clear();
+        if (container.settings) {
+            mode = new GuiButton(0, guiLeft + 15, guiTop + 38, xSize - 30, 20, "");
+            buttonList.add(mode);
+            buttonList.add(new GuiButton(1, guiLeft + 15, guiTop + 66, xSize - 30, 20, tr("reset")));
+            place = new GuiButton(4, guiLeft + 15, guiTop + 151, xSize - 30, 20, tr("place"));
+            buttonList.add(place);
+        } else {
+            for (int i = 0; i < 4; i++)
+                buttonList.add(new GuiButton(10 + i, guiLeft + 12 + i * 90, guiTop + 60, 86, 20, tr("section_" + i)));
+            buttonList.add(new GuiButton(20, guiLeft + 12, guiTop + 202, 32, 20, "<"));
+            buttonList.add(new GuiButton(21, guiLeft + xSize - 44, guiTop + 202, 32, 20, ">"));
+            confirm = new GuiButton(2, guiLeft + 12, guiTop + ySize - 28, 170, 20, tr("confirm"));
+            buttonList.add(confirm);
+        }
+        buttonList.add(
+            new GuiButton(
+                3,
+                guiLeft + (container.settings ? 15 : 198),
+                guiTop + ySize - 28,
+                container.settings ? xSize - 30 : 170,
+                20,
+                tr("cancel")));
+    }
+
+    public void receive(NBTTagCompound tag) {
+        if (tag.getInteger("window") == container.windowId) {
+            container.summary = tag;
+            if (tag.hasKey("rotation", 3)) lockedRotation = tag.getInteger("rotation");
+        }
+    }
+
+    public dev.gtnh.factoryautomation.upgrade.BlockPos projectionAnchor() {
+        return container.projectionAnchor();
+    }
+
+    public int projectionRotation(int current) {
+        if (container.settings) return current;
+        if (lockedRotation == null) lockedRotation = current;
+        return lockedRotation;
+    }
+
+    @Override
+    protected void actionPerformed(GuiButton button) {
+        if (button.id >= 10 && button.id < 14) {
+            section = button.id - 10;
+            page = 0;
+        } else if (button.id == 20 || button.id == 21) {
+            int pages = Math.max(1, (rows().size() + 4) / 5);
+            page = Math.floorMod(page + (button.id == 20 ? -1 : 1), pages);
+        } else mc.playerController.sendEnchantPacket(container.windowId, button.id);
+    }
+
+    @Override
+    protected void drawGuiContainerBackgroundLayer(float partial, int mouseX, int mouseY) {
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        drawRect(guiLeft, guiTop, guiLeft + xSize, guiTop + ySize, 0xF0202B34);
+        drawRect(guiLeft + 8, guiTop + 8, guiLeft + xSize - 8, guiTop + 29, 0xFF101B24);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glColor4f(1, 1, 1, 1);
+        NBTTagCompound summary = container.summary;
+        if (container.settings) {
+            mode.displayString = tr(summary.getBoolean("region") ? "mode_region" : "mode_machine");
+            place.enabled = summary.getBoolean("saved");
+        } else confirm.enabled = summary.getBoolean("ready");
+    }
+
+    @Override
+    protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
+        fontRendererObj.drawString(tr(container.settings ? "settings" : "title"), 14, 14, 0xE6F4FF);
+        NBTTagCompound summary = container.summary;
+        if (container.settings) {
+            fontRendererObj.drawSplitString(tr("capture_hint"), 15, 98, xSize - 30, 0xBCD7E6);
+            fontRendererObj.drawString(tr("keys"), 15, 129, 0x65D8BE);
+            return;
+        }
+        fontRendererObj.drawString(
+            fontRendererObj.trimStringToWidth(StatCollector.translateToLocal(summary.getString("name")), xSize - 24),
+            12,
+            34,
+            0x65D8BE);
+        fontRendererObj.drawString(
+            StatCollector.translateToLocalFormatted(
+                "factoryautomation.blueprint.counts",
+                summary.getInteger("kept"),
+                summary.getInteger("removed"),
+                summary.getInteger("replaced"),
+                summary.getInteger("added")),
+            12,
+            46,
+            0xD6E5F0);
+        List<NBTTagCompound> rows = rows();
+        int pages = Math.max(1, (rows.size() + 4) / 5);
+        page = Math.min(page, pages - 1);
+        for (int i = 0; i < 5 && page * 5 + i < rows.size(); i++) {
+            NBTTagCompound row = rows.get(page * 5 + i);
+            ItemStack item = BlueprintState.readItem(row.getCompoundTag("item"));
+            ItemStack target = row.hasKey("target") ? BlueprintState.readItem(row.getCompoundTag("target")) : null;
+            int y = 87 + i * 22;
+            itemRender.renderItemAndEffectIntoGUI(fontRendererObj, mc.getTextureManager(), item, 14, y);
+            String name = item == null ? "?" : item.getDisplayName();
+            if (target != null) name += " → " + target.getDisplayName();
+            fontRendererObj.drawString(fontRendererObj.trimStringToWidth(name, xSize - 140), 36, y + 4, 0xE6F4FF);
+            String amount = section == 0 ? row.getInteger("available") + "/" + row.getInteger("count")
+                : "×" + row.getInteger("count");
+            fontRendererObj.drawString(
+                amount,
+                xSize - 100,
+                y + 4,
+                section == 0 && row.getInteger("available") < row.getInteger("count") ? 0xFF8888 : 0x65D8BE);
+        }
+        String status = summary.getString("status");
+        String hint = status.isEmpty() ? summary.getInteger("missing") > 0
+            ? StatCollector
+                .translateToLocalFormatted("factoryautomation.blueprint.missing_count", summary.getInteger("missing"))
+            : tr("sufficient") : StatCollector.translateToLocal(status) + " " + summary.getString("position");
+        fontRendererObj.drawString(
+            fontRendererObj.trimStringToWidth(hint, xSize - 100),
+            48,
+            207,
+            summary.getBoolean("ready") ? 0x65D8BE : 0xFFCB8A);
+        fontRendererObj.drawString((page + 1) + "/" + pages, xSize - 82, 207, 0xBCD7E6);
+        int localX = mouseX - guiLeft, localY = mouseY - guiTop;
+        if (localX >= 12 && localX < xSize - 12 && localY >= 87 && localY < 197) {
+            int index = page * 5 + (localY - 87) / 22;
+            if (index < rows.size()) {
+                NBTTagCompound row = rows.get(index);
+                ItemStack item = BlueprintState.readItem(row.getCompoundTag("item"));
+                List<String> tooltip = new ArrayList<>(
+                    item.getTooltip(mc.thePlayer, mc.gameSettings.advancedItemTooltips));
+                if (row.hasKey("target")) tooltip.add(
+                    "→ " + BlueprintState.readItem(row.getCompoundTag("target"))
+                        .getDisplayName());
+                drawHoveringText(tooltip, localX, localY, fontRendererObj);
+            }
+        }
+    }
+
+    private List<NBTTagCompound> rows() {
+        List<NBTTagCompound> rows = new ArrayList<>();
+        NBTTagList list = container.summary.getTagList("rows", 10);
+        for (int i = 0; i < list.tagCount(); i++) {
+            NBTTagCompound row = list.getCompoundTagAt(i);
+            if (row.getInteger("kind") == section) rows.add(row);
+        }
+        return rows;
+    }
+
+    private static String tr(String key) {
+        return StatCollector.translateToLocal("factoryautomation.blueprint." + key);
+    }
+}

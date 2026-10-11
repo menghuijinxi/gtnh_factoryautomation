@@ -56,6 +56,7 @@ public final class WirelessPlacementBinding {
     }
 
     public static void placed(BlockEvent.PlaceEvent event) {
+        if (dev.gtnh.factoryautomation.blueprint.BlueprintPlacement.active()) return;
         if (!enabled || event.isCanceled() || event.world.isRemote || event.player == null) return;
         if (event instanceof BlockEvent.MultiPlaceEvent multi) {
             for (BlockSnapshot snapshot : multi.getReplacedBlockSnapshots()) {

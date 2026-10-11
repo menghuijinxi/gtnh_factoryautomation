@@ -13,6 +13,8 @@ public final class UpgradeGuiHandler implements IGuiHandler {
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
         if (!(player instanceof EntityPlayerMP)) return null;
+        if ((id == 5 || id == 6) && dev.gtnh.factoryautomation.blueprint.BlueprintTool.isTool(player.getHeldItem()))
+            return new ContainerBlueprint(id == 5, (EntityPlayerMP) player, new BlockPos(x, y, z));
         if (id == 4 && x >= 0
             && x < 9
             && dev.gtnh.factoryautomation.toolbag.ToolBagContents.isBag(player.inventory.getStackInSlot(x)))
@@ -34,6 +36,7 @@ public final class UpgradeGuiHandler implements IGuiHandler {
 
     @Override
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
+        if (id == 5 || id == 6) return FactoryAutomation.proxy.createBlueprintScreen(id == 5, new BlockPos(x, y, z));
         if (id == 4) return FactoryAutomation.proxy.createToolBagScreen(player, x);
         if (id == 3) return FactoryAutomation.proxy.createWirelessScreen();
         if (id == 1) return FactoryAutomation.proxy.createSettingsScreen();

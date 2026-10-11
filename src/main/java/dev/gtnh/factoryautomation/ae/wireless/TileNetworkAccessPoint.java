@@ -152,6 +152,32 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         return WirelessRuntime.register(this);
     }
 
+    /** A freshly placed blueprint point has not yet initialized its AE node. Runtime still enforces grid membership. */
+    public void restoreBlueprint(UUID id, int savedColor, EntityPlayer player) {
+        if (owner != null && !owner.equals(player.getUniqueID()))
+            throw new IllegalArgumentException("factoryautomation.blueprint.permission");
+        NetworkDirectory.Entry entry = WirelessNetworkData.get()
+            .directory()
+            .get(id);
+        if (id != null && (entry == null || !player.getUniqueID()
+            .equals(entry.owner))) throw new IllegalArgumentException("factoryautomation.blueprint.network");
+        if (ready && id != null && !mayJoin(id, player).isEmpty())
+            throw new IllegalArgumentException("factoryautomation.blueprint.network");
+        broken();
+        owner = player.getUniqueID();
+        network = id;
+        world = WirelessNetworkData.get()
+            .worldId();
+        color = savedColor >= 0 && savedColor < AEColor.values().length ? AEColor.values()[savedColor]
+            : AEColor.Transparent;
+        proxy.setOwner(player);
+        proxy.setColor(color);
+        if (ready && proxy.getNode() != null) proxy.getNode()
+            .updateState();
+        markDirty();
+        worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+    }
+
     public ItemStack drop() {
         ItemStack item = new ItemStack(WirelessContent.accessPoint);
         NBTTagCompound tag = new NBTTagCompound();

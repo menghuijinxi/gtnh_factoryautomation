@@ -54,6 +54,7 @@ public final class FactoryAutomation {
     public static FactoryCommandItem commandItem;
     public static CategoryFilterCardItem categoryCard;
     public static ToolBagItem toolBag;
+    public static dev.gtnh.factoryautomation.item.MachineBlueprintItem blueprintTool;
     private UpgradeService upgrades;
 
     @Mod.EventHandler
@@ -61,6 +62,7 @@ public final class FactoryAutomation {
         PreviewNetwork.init();
         WirelessNetwork.init();
         ToolBagNetwork.init();
+        dev.gtnh.factoryautomation.network.BlueprintNetwork.init();
         WirelessContent.preInit(event.getModConfigurationDirectory());
         commandItem = new FactoryCommandItem();
         GameRegistry.registerItem(commandItem, "command");
@@ -68,6 +70,8 @@ public final class FactoryAutomation {
         GameRegistry.registerItem(categoryCard, "category_card");
         toolBag = new ToolBagItem();
         GameRegistry.registerItem(toolBag, "tool_bag");
+        blueprintTool = new dev.gtnh.factoryautomation.item.MachineBlueprintItem();
+        GameRegistry.registerItem(blueprintTool, "machine_blueprint");
         NetworkRegistry.INSTANCE.registerGuiHandler(this, new UpgradeGuiHandler());
     }
 
@@ -93,6 +97,7 @@ public final class FactoryAutomation {
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(toolBags);
         // Accessible starter recipe; the eventual GT progression recipe is still being designed.
         GameRegistry.addShapelessRecipe(new ItemStack(commandItem), Items.paper, Items.redstone, Items.stick);
+        GameRegistry.addShapelessRecipe(new ItemStack(blueprintTool), Items.paper, Items.ender_pearl, Items.redstone);
         GameRegistry.addShapedRecipe(
             new ItemStack(toolBag),
             "LLL",
@@ -122,6 +127,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
         WirelessNetwork.clear();
@@ -141,6 +147,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
         WirelessNetwork.clear();

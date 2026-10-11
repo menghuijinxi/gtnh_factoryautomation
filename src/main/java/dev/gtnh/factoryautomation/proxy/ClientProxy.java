@@ -33,6 +33,19 @@ public final class ClientProxy extends CommonProxy {
     private boolean mainMenuRenderStarted;
     private final AtomicReference<PreviewResponse> pendingResponse = new AtomicReference<>();
     private final AtomicReference<dev.gtnh.factoryautomation.network.WirelessSnapshot> pendingWireless = new AtomicReference<>();
+    private final AtomicReference<net.minecraft.nbt.NBTTagCompound> pendingBlueprint = new AtomicReference<>();
+    private dev.gtnh.factoryautomation.client.BlueprintClient blueprints;
+
+    @Override
+    public void receiveBlueprint(net.minecraft.nbt.NBTTagCompound tag) {
+        pendingBlueprint.set(tag);
+    }
+
+    @Override
+    public Object createBlueprintScreen(boolean settings, BlockPos origin) {
+        return new dev.gtnh.factoryautomation.gui.GuiBlueprint(
+            new dev.gtnh.factoryautomation.gui.ContainerBlueprint(settings, null, origin));
+    }
 
     @Override
     public void receiveWireless(dev.gtnh.factoryautomation.network.WirelessSnapshot response) {
@@ -54,6 +67,11 @@ public final class ClientProxy extends CommonProxy {
         dev.gtnh.factoryautomation.client.WirelessDriveRenderer.register();
         dev.gtnh.factoryautomation.client.WirelessBusRenderer.register();
         toolBags = new dev.gtnh.factoryautomation.client.ToolBagClient();
+        blueprints = new dev.gtnh.factoryautomation.client.BlueprintClient();
+        FMLCommonHandler.instance()
+            .bus()
+            .register(blueprints);
+        MinecraftForge.EVENT_BUS.register(blueprints);
         FMLCommonHandler.instance()
             .bus()
             .register(toolBags);
@@ -98,6 +116,12 @@ public final class ClientProxy extends CommonProxy {
     @SubscribeEvent
     public void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        net.minecraft.nbt.NBTTagCompound blueprint = pendingBlueprint.getAndSet(null);
+        if (blueprint != null) {
+            if (Minecraft.getMinecraft().currentScreen instanceof dev.gtnh.factoryautomation.gui.GuiBlueprint gui)
+                gui.receive(blueprint);
+            if (blueprint.getInteger("window") == -1 && blueprints != null) blueprints.receive(blueprint);
+        }
         dev.gtnh.factoryautomation.network.WirelessSnapshot wireless = pendingWireless.getAndSet(null);
         if (wireless != null
             && Minecraft.getMinecraft().currentScreen instanceof dev.gtnh.factoryautomation.gui.GuiWireless gui) {
