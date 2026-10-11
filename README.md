@@ -24,7 +24,7 @@
 - [HTTP、更新启动器与 AE 网页可行性](docs/Single-Port-HTTP-Launcher-and-AE-Feasibility.md)：固定 GTNH 基线、托管端口约束、协议探测与分阶段方案。
 - [客户端共用 mod 同步](docs/Client-Update-Architecture.md)：服务器自动扫描、共用 mod 版本双向对齐、C++ 静态链接 EXE 和 Prism 启动前接入。
 - [更新器安装与使用](docs/Client-Mod-Sync.md)：0.2.0 服务端更新服务、C++ 单 EXE、无需填写指纹、Prism 启动前及包装命令、恢复与构建。
-- [网页设备 API 与 AE 网络访问设计](docs/Web-Device-API-and-AE-Design.md)：第三方设备注册、ME 网页接口、微软正版身份、AE 操作权限、ServerUtilities 团队范围和同端口 HTTPS；当前为设计阶段。
+- [网页设备 API 与 AE 网络访问设计](docs/Web-Device-API-and-AE-Design.md)：第三方设备注册、ME 网页接口、微软正版身份、AE 操作权限、默认开启且可手动关闭的团队限制、ServerUtilities 团队范围和同端口 HTTPS；当前为设计阶段。
 - [通用工具包](docs/Universal-Tool-Bag.md)：54 格通用储存、长按 R 圆盘、松开选择、真实物品使用与验证范围。
 - [电子单元机械方块升降级](docs/Precise-Assembler-Casing-Upgrades.md)：精密组装机普通电子单元至 Mk-IV 的等级链、跨级选料与登记边界。
 - [消声仓与 TFFT 存储单元升降级](docs/Muffler-and-TFFT-Upgrades.md)：消声仓状态与过滤器保留、T1～T10 存储等级及容量变化。
