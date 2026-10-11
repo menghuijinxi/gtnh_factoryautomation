@@ -8,17 +8,22 @@
 
 在现有仅服务端更新 mod **Single Port HTTP Probe** 内增加通用网页设备平台和公开 Java API。其他 mod 注册设备类型、视图、操作和权限判断，并登记实际设备实例；平台统一负责登录、会话、团队判断、路由、主线程调度和前端展示。
 
+部署约束补充：用户实际观察到，自有未备案域名的网页访问会进入备案提示页，Git 通信仍正常。因此撤下“自有域名直接指向游戏入口即可提供网页”的部署假设；证书签发不能解决该跳转。网页入口建议放在允许此域名提供网页服务的香港或海外托管环境。浏览器直连游戏 API 尚未确认，部署分支见第 8.2 节；外部服务仍需选型和验证，尚未部署。
+
 首个设备为现有双端 mod **Factory Automation** 内新增的 **ME 网页接口方块**：用线缆接入 AE，网页展示库存、可合成目录、CPU 和合成进度，支持预览与确认下单。合成成品留在原 AE 网络。方块自动出现在有权限玩家的页面中，玩家无需逐个绑定网络。部署沿用这两个现有 mod。
 
 浏览器通过微软登录证明 Minecraft Java 身份，取得的正版 UUID 作为唯一权限主体。**AE 网页访问默认开启“仅同团队访问”，同时检查当前 AE 权限；只有玩家手动关闭该选项后才解除团队限制。** 其他设备可选仅本人、指定团队或所有已登录玩家可见。团队条件与设备自身权限同时满足才允许访问。
 
 ```mermaid
 flowchart LR
-    Browser[浏览器] --> Port[现有 Minecraft TCP 端口]
-    Game[游戏客户端] --> Port
+    Browser[浏览器] --> Site[外部 HTTPS 网页入口]
+    Site --> Relay[外部中转服务：建议分支]
+    Core[更新 mod 的出站连接] -->|主动建立 HTTPS 通道| Relay
+    Game[游戏客户端] --> Port[现有 Minecraft TCP 端口]
     Port --> MC[原 Minecraft 协议管线]
     Port --> Web[HTTP / HTTPS 网页平台]
     subgraph ServerMod[仅服务端更新 mod：Single Port HTTP Probe]
+    Core --> Web
     Web --> Auth[微软登录与 Minecraft UUID]
     Web --> Queue[有界主线程任务队列]
     Queue --> Registry[设备注册与访问策略]
@@ -36,10 +41,10 @@ flowchart LR
 
 | 现有 mod | 安装位置 | 职责 |
 | --- | --- | --- |
-| Single Port HTTP Probe，`singleporthttpprobe` | 仅服务器 | 现有同端口分流和更新服务；公开设备 API/DTO、登录与会话、通用权限策略、团队提供者注册、ServerUtilities 适配、设备目录、任务调度、通用订单日志与静态网页 |
+| Single Port HTTP Probe，`singleporthttpprobe` | 仅服务器 | 现有同端口分流和更新服务；公开设备 API/DTO、登录与会话、通用权限策略、团队提供者注册、ServerUtilities 适配、设备目录、任务调度、通用订单日志、前端制品与外部传输适配 |
 | Factory Automation，`factoryautomation` | 客户端和服务器 | ME 网页接口方块、物品、TileEntity、配方与游戏内界面；服务端 AE 提供者负责当前网格、AE 权限、库存、合成规划/提交、CPU 状态及 crafting ID 恢复 |
 
-API 是更新 mod 内的代码包，建议位置 `port-probe/src/main/java/dev/gtnh/portprobe/api/web/`；稳定接口和不可变 DTO 不依赖 AE、ServerUtilities、Netty 或前端框架。通用实现放在同一源码集的 `web/`、`auth/`、`teams/` 等包中，静态页面随该 JAR 发布。AE 方块和提供者放在现有 `src/main/java/dev/gtnh/factoryautomation/ae/web/`。这些位置为待实现的组织约定，部署制品沿用现有两个 JAR。
+API 是更新 mod 内的代码包，建议位置 `port-probe/src/main/java/dev/gtnh/portprobe/api/web/`；稳定接口和不可变 DTO 不依赖 AE、ServerUtilities、Netty 或前端框架。通用实现放在同一源码集的 `web/`、`auth/`、`teams/` 等包中，静态页面随该项目发布为可单独托管的制品；当前环境默认由外部入口提供页面。AE 方块和提供者放在现有 `src/main/java/dev/gtnh/factoryautomation/ae/web/`。游戏端部署制品沿用现有两个 JAR；外部网页及中转是额外托管服务，不是新增游戏 mod。
 
 其他 mod 编译时以 `compileOnly` 引用现有更新 mod 的开发 JAR，运行时使用它提供的 API；API 类只打包到更新 mod。Factory Automation 可选地声明 `after:singleporthttpprobe`，在服务端确认更新 mod 存在后才加载 AE 网页注册适配类。方块本体、客户端入口、公共字段和方法签名不引用该服务端 API；客户端继续仅安装 Factory Automation，更新 mod 不加入客户端同步清单。缺少更新 mod 时方块保留但网页功能不可用。
 
@@ -174,23 +179,25 @@ Web 玩家代理、CPU 监听器和网格引用在世界卸载时清理。离线
 
 鉴权链为微软个人账户 OAuth → Xbox 用户认证 → 面向 Minecraft 的 XSTS → Minecraft 服务令牌 → 使用该令牌读取 `/minecraft/profile`。这与已核对的 Prism 11.1.1 认证链一致。网页登录需注册本项目自己的微软应用并验证 Xbox/Minecraft 服务访问，不能借用 Prism 客户端 ID 或读取其账号文件。
 
-标准网页方案为服务端 OAuth 授权码流程，使用 state、PKCE 和固定回调。身份验证与向外部服务请求在独立 I/O 线程池执行，取得的 UUID 回到主线程用于权限判断。浏览器只持有本网站的随机会话 cookie，设置 `HttpOnly`、`Secure`、`SameSite=Lax`，默认绝对有效期 24 小时，支持登出和撤销。微软/Xbox/Minecraft 令牌不发送给前端、不写入访问日志，完成身份验证后无需持续保存游戏令牌。回调与写操作采用配置中固定的外部 origin（含端口）、state/CSRF 校验；不从未经验证的 Host 或跳转参数生成回调。
+中转部署的标准网页方案为服务端 OAuth 授权码流程，使用 state、PKCE 和固定回调。回调登记为外部 HTTPS 网页入口，由中转把请求送回更新 mod，后者完成身份验证；身份验证与向外部服务请求在独立 I/O 线程池执行，取得的 UUID 回到主线程用于权限判断。浏览器只持有网站入口的随机会话 cookie，设置 `HttpOnly`、`Secure`、`SameSite=Lax`，默认绝对有效期 24 小时，支持登出和撤销；会话由更新 mod 创建和校验，中转仅传输它。微软/Xbox/Minecraft 令牌不发送给前端、不写入访问日志，完成身份验证后无需持续保存游戏令牌。回调与写操作采用配置中固定的外部 origin（含端口）、state/CSRF 校验；不从未经验证的 Host 或跳转参数生成回调。
 
-**HTTPS 可以继续复用 21134，不需要另开 443。** 入口识别 Minecraft、明文 HTTP 和 TLS；TLS 分支通过 JDK `SSLEngine` 与现有 Netty `SslHandler` 解密后进入 HTTP/1.1。识别应处理分片并检查完整 TLS 记录及 ClientHello 特征，不能仅凭首字节 `0x16` 分流。先验证 Java 25 / Netty 4.0.10 的 TLS 1.2 和目标浏览器，再决定增加其他 TLS 版本。
+**同端口 HTTPS 在技术上可以复用 21134，但只在入口允许网页/API 访问时有用。** 此可选分支识别 Minecraft、明文 HTTP 和 TLS；TLS 分支通过 JDK `SSLEngine` 与现有 Netty `SslHandler` 解密后进入 HTTP/1.1。识别应处理分片并检查完整 TLS 记录及 ClientHello 特征，不能仅凭首字节 `0x16` 分流。先验证 Java 25 / Netty 4.0.10 的 TLS 1.2 和目标浏览器，再决定增加其他 TLS 版本。外部中转部署不要求游戏进程提供 TLS 服务端。
 
-微软正式网页回调要求 HTTPS，localhost 开发回调属于例外。可以使用 `https://有证书的域名:21134/auth/microsoft/callback`，完整地址需登记到应用。`http://vat-n68.mutong1.com:21134/...` 不能直接当正式授权码回调。
+微软正式网页回调要求 HTTPS，localhost 开发回调属于例外。中转部署使用 `https://外部网页域名/auth/microsoft/callback`；只有确认游戏入口的浏览器访问正常后，直连部署才可使用 `https://有证书的域名:21134/auth/microsoft/callback`。完整地址需登记到应用。`http://vat-n68.mutong1.com:21134/...` 不能直接当正式授权码回调。
 
-证书需要域名控制权或商家提供。不能假定用户能为 `mutong1.com` 的子域名签发证书；可将自己的域名指向同一个游戏入口，通过 DNS-01 验证申请证书，不占用新的服务器监听端口。HTTPS 的商家公网透传和证书配置仍需实测。
+可选直连分支的证书需要域名控制权或商家提供。不能假定用户能为 `mutong1.com` 的子域名签发证书；入口确认可用后，可将自己的域名指向同一个游戏入口，通过 DNS-01 验证申请证书，不占用新的服务器监听端口。HTTPS 的商家公网透传和证书配置仍需实测。
 
 2026-10-12 已对当前公网 `/api/v1/status` 实测：HTTP 返回 200，响应报告 `singleporthttpprobe 0.1.0`；HTTPS 的 TLS 握手失败。当前版本没有 TLS 分支，因此该结果不能用于判断商家是否拦截 HTTPS，也不能视为 HTTPS 已可用。
 
-若部署阶段需要避免 OAuth 回调，可选微软 device code 流程：页面显示短码与微软验证地址，服务端按规定间隔轮询；短码只属于创建它的浏览器会话，device code 和结果令牌留在服务端。它省去回调地址，不保护明文 HTTP 上的网站会话和订单；正式账户及 AE 操作入口仍采用 HTTPS。第一版默认授权码方案，device code 作为同一身份接口的可选实现。
+若采用外部静态页面直接调用游戏 API、没有外部回调处理服务，可选微软 device code 流程：页面显示短码与微软验证地址，服务端按规定间隔轮询；短码只属于创建它的浏览器登录尝试，device code 和结果令牌留在服务端。它省去回调地址，不保护明文 HTTP 上的网站会话和订单，也不能解决被拦截的浏览器 API 请求；正式账户及 AE 操作入口仍采用 HTTPS。中转分支默认授权码方案，device code 作为同一身份接口的可选实现。
 
 ### 8.1 阿里云 DNS 自动签发与续签
 
-用户已确认拥有自己的域名，未备案，DNS 由阿里云管理。选用 **Let's Encrypt ACME + 阿里云 DNS-01**：签发与续签只验证域名的 DNS 控制权，不依赖网页入口的端口；HTTP-01 要求 80，TLS-ALPN-01 要求 443，均不适合当前只有 21134 的入口。[验证方式依据](https://letsencrypt.org/docs/challenge-types/)
+本节保留为入口可用时的可选证书方案，不是当前网页可达性的解决办法。采用第 8.2 节外部中转时，网站 TLS 证书由外部入口自动管理，游戏 mod 只作为 HTTPS 客户端，无需安装服务端证书或阿里云 DNS 密钥。
 
-选择一个自有子域名，例如 `ae.example.com`，添加 CNAME 指向 `vat-n68.mutong1.com`，页面地址为 `https://ae.example.com:21134/`。CNAME 值不包含端口；证书签给自有域名，浏览器也必须通过该域名访问。域名、DNS 区域及微软回调 origin 由服主固定配置，不能根据 HTTP Host 自动申请证书。
+用户已确认拥有自己的域名，未备案，DNS 由阿里云管理。若后续启用同端口 HTTPS，可选 **Let's Encrypt ACME + 阿里云 DNS-01**：签发与续签只验证域名的 DNS 控制权，不依赖网页入口的端口；HTTP-01 要求 80，TLS-ALPN-01 要求 443，均不适合当前只有 21134 的入口。[验证方式依据](https://letsencrypt.org/docs/challenge-types/)
+
+只有确认此域名在游戏入口可用时，才可选择一个自有子域名，例如 `api.example.com`，添加 CNAME 指向 `vat-n68.mutong1.com`，API 地址为 `https://api.example.com:21134/`。CNAME 值不包含端口；证书签给自有域名，请求也必须通过该域名访问。当前被拦截的域名不因增加 CNAME 或证书而变得可用。域名、DNS 区域及微软回调 origin 由服主固定配置，不能根据 HTTP Host 自动申请证书。
 
 证书管理作为现有仅服务端更新 mod 的公共功能实现，随原 JAR 发布。后台 ACME 客户端和阿里云 DNS 适配器在独立 I/O 线程运行；无需服主安装 shell 脚本或额外 mod。服务器需要能向证书服务及阿里云 API 发起出站 HTTPS 请求，并进行 DNS 查询；不新增游戏服务器的监听端口，权威 DNS 的 53 端口由阿里云提供。
 
@@ -199,7 +206,7 @@ Web 玩家代理、CPU 监听器和网格引用在世界卸载时清理。离线
 拟定自动流程：
 
 1. 启动时读取并复用持久保存的证书、私钥和 ACME 账户；已有有效证书立即供 TLS 使用，不在每次重启时重新签发。
-2. 首次无证书或进入续签窗口时创建 ACME 订单，通过阿里云 API 在 `_acme-challenge.ae.example.com` 添加 TXT，并保存此次创建的记录 ID。等待 DNS 传播、核对权威查询结果后再请求验证；所有等待有超时，不阻塞游戏主线程。
+2. 首次无证书或进入续签窗口时创建 ACME 订单，通过阿里云 API 在 `_acme-challenge.api.example.com` 添加 TXT，并保存此次创建的记录 ID。等待 DNS 传播、核对权威查询结果后再请求验证；所有等待有超时，不阻塞游戏主线程。
 3. 取得证书及中间证书链，确认配置域名、有效期、私钥匹配并成功构建新的 JDK TLS 上下文。以一个完整的 PKCS12 文件原子替换持久证书，避免私钥与证书分步更新导致重启时不匹配。
 4. 原子切换供新连接使用的 TLS 上下文，新 `SSLEngine` 使用新证书；已有 TLS 连接和 Minecraft 连接继续运行，正常续签无需重启服务器。
 5. 按记录 ID 清理此次创建的 TXT；不能清空同名的其他验证记录。记录签发、清理和重试状态，重启后继续处理自身遗留记录。
@@ -208,13 +215,30 @@ Web 玩家代理、CPU 监听器和网格引用在世界卸载时清理。离线
 
 DNS/API 或签发失败时继续使用尚未过期的旧证书，保留状态并退避重试，在服务端日志报告原因和剩余有效期。证书确已过期或首次签发尚未成功时，账户登录与 AE 操作入口暂不可用，不降级到明文 HTTP；原游戏连接独立运行。服务随游戏进程启停，长期停服期间不会续签，重新启动时先恢复签发流程。
 
-**未备案不妨碍上述 DNS-01 域名验证，但证书不能代替网站备案。** 备案和域名接入要求取决于网页部署地点及托管商规则；仅使用阿里云 DNS 并不意味着网页托管在阿里云。若网页部署在中国大陆，需确认 ICP 备案及商家是否允许接入自有域名；21134 端口不是备案豁免依据。目前未确认服务器所在地及商家接入规则。[阿里云备案说明](https://www.alibabacloud.com/help/en/dws/getting-started/the-whole-process-of-website-building/)
+**未备案不妨碍上述 DNS-01 域名验证，但证书不能代替网站备案，也不能取消备案提示页。** 用户已报告当前网页入口受此限制；不得把 JSON API、Git 通信或 21134 端口视为备案豁免依据。仅使用阿里云 DNS 并不意味着网页托管在阿里云；域名解析至中国内地服务器与非中国内地服务器的网页访问规则不同，网页入口应按实际托管地区和服务规则选型。[阿里云访问规则](https://help.aliyun.com/zh/icp-filing/not-for-the-record-dns-can-access-to-different-areas)
 
 本节是待实现方案；尚未配置 DNS、创建 RAM 凭据或申请证书。实施时先用 ACME staging 验证签发、失败恢复和热替换，再使用生产证书验证同端口浏览器握手；staging 证书不用于正式账户登录。ACME 与 DNS 依赖须按项目工具链和运行时要求选型，不因加入证书功能更改既有字节码目标。
 
+### 8.2 网页入口受限时的部署分支
+
+Git 可使用 SSH、HTTP 或 Git 协议；目前未核对用户 Git 地址使用的协议、端口及网页拦截范围。Git 正常只能证明该通信路径可用，不能证明浏览器中的 `fetch` 可以读 API。JSON API 仍可能经过同一 HTTP/HTTPS 接入限制；不能把“API 可用”直接当成浏览器、POST 或微软回调均可用。[Git 协议依据](https://git-scm.com/book/en/v2/Git-on-the-Server-The-Protocols)
+
+| 部署分支 | 前提 | 网页与证书 | 游戏侧变化 |
+| --- | --- | --- | --- |
+| 外部静态页面直接调用游戏 API | 从实际网页 origin 测试 HTTPS API、OPTIONS 和 POST 均正常，无备案提示或重定向 | 页面由允许该域名的外部静态托管提供 HTTPS；游戏 API 仍需有效 TLS 证书 | 更新 mod 增加 CORS 与跨域会话，保持 21134；微软登录可用 device code |
+| 外部网页与中转，建议优先评估 | 游戏 mod 可出站连接外部服务，玩家可访问该外部 HTTPS 入口 | 外部入口提供页面、API 转发和微软回调，统一管理网站证书 | 更新 mod 主动建立出站 HTTPS 通道；无需游戏 TLS 服务端、浏览器到游戏的 CORS 或新增监听端口 |
+
+第一分支不能仅凭 EXE/curl 成功而启用。HTTPS 页面直接请求目前的明文 HTTP API 会被浏览器按混合内容阻止；CORS 不会解除这一限制。需要允许固定网页 origin、OPTIONS 预检和必要请求头；跨站 cookie 还受浏览器限制，因此此分支应另行设计短期、可撤销的 API 会话凭据，并在实际浏览器验证后启用。不能通过 `mode:no-cors`、伪装 Git 请求或关闭证书校验作为实现。[CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)、[混合内容](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Mixed_content)
+
+第二分支的请求路径为“浏览器 → 外部 HTTPS 网站 → mod 已主动建立的出站通道 → 现有设备调度器 → AE 提供者”。先验证有界 HTTPS 长轮询，可在兼容性核对后选用 WSS；保持请求 ID、截止时间、消息大小、重连退避及游戏主线程预算。外部服务断开时页面明确显示服务器离线，不积压或重放过期下单；订单沿用原有幂等键与恢复规则。
+
+中转负责服务器接入鉴权、路由和 HTTP 请求/响应转发，不能自行提交玩家 UUID 作为授权结果。微软身份链、会话校验、团队与 AE 权限仍由更新 mod 执行；AE 方块及提供者仍在 Factory Automation。每个通道绑定服务器实例和凭据，请求带对应会话；中转重连不能切换到其他服务器或沿用其他实例的会话。浏览器请求页面同一 origin 的 `/api/*` 和 `/auth/*`，由外部服务转发，会话 cookie 不设置为游戏服务器域名。
+
+该分支增加了外部网页/中转的运行依赖，延迟与带宽取决于部署地点；不能只用一个静态 Pages 网站替代中转后端。优先选具备托管 HTTPS 与自动证书续签的入口，避免在游戏 mod 内管理网站证书。实际服务、费用和用户网络可达性尚未选定或验证；本次只修正设计，没有创建或发布外部服务。现有 EXE 更新仍使用已验证的游戏端口服务，网页部署不自动改变其更新地址。
+
 ## 9. HTTP 契约与前端
 
-沿用 `/updates/v1/*` 更新服务；网页平台采用通用设备路由，其他 mod 不必创建自己的 HTTP 服务器。
+沿用 `/updates/v1/*` 更新服务；网页平台采用通用设备路由，其他 mod 不必创建自己的 HTTP 服务器。下表路径描述逻辑 API：中转分支由外部网站接收并经出站通道送到更新 mod，静态页面直连分支才在游戏 HTTPS 入口接收；表中的 `/` 由外部托管提供页面。
 
 | 方法与路径 | 内容 |
 | --- | --- |
@@ -248,15 +272,17 @@ AE 注册 `items`、`craftables`、`cpus`、`crafting` 视图以及 `craft.plan`
 ## 10. 实施顺序与验收
 
 1. 在现有更新 mod 内实现 API、设备目录、主线程调度及 ServerUtilities 团队适配；用测试提供者验证第三方类型注册、实例卸载和团队权限。
-2. 在该更新 mod 内实现 HTTPS、阿里云 DNS 自动签发/续签与微软 Minecraft 身份验证；先验证证书流程及公网握手，再用真实正版账号核对 UUID，确认公网仍只监听游戏端口并且原入服正常。
+2. 先验证网页部署分支：优先评估外部 HTTPS 入口及 mod 出站中转，再实现微软 Minecraft 身份验证，用真实正版账号核对 UUID；只有浏览器 API 直连确实可用时才实现游戏 HTTPS 与阿里云 DNS 续签分支。两条分支均确认游戏服务器未增加监听端口且原入服正常。
 3. 在 Factory Automation 内增加 ME 网页接口方块、服务端注册适配及只读视图，验证默认团队限制、手动关闭与重新开启、不同安全卡、无安全终端、退队、多个接口、合网及分网。
 4. 更新 mod 提供通用任务、玩家代理与订单日志，Factory Automation 完成 AE 预览、提交及状态恢复；在独立 GTNH 副本完成下列操作验收后发布第一版。
 
 | 必须验证的行为 | 通过标准 |
 | --- | --- |
 | 两个现有 mod 的部署边界 | 服务器安装两个现有 JAR，客户端仅安装 Factory Automation；客户端缺少更新 mod 时正常加载；公共 API 只存在于更新 JAR；更新服务可独立于 AE 方块提供者启动 |
-| DNS-01 与证书持久化 | 无新增监听端口；自动创建/清理自身 TXT，其他记录不变；重启复用账户和有效证书；DNS 传播延迟、API 失败和签发限流正确重试 |
-| TLS 证书热替换 | 新连接呈现新证书；旧连接及 Minecraft 连接正常；加载错误不覆盖旧有效证书；过期时账户及 AE 入口不可用且不降级明文 |
+| 外部网页与中转 | 实际玩家网络可访问网站及微软回调；游戏 mod 仅出站连接且验证外部 TLS；中转不能用任意 UUID 代替会话；断线不重放过期下单或泄漏旧库存 |
+| 可选浏览器 API 直连 | 从实际网页 origin 验证 HTTPS GET、OPTIONS、鉴权 POST 和会话；无备案提示或重定向；不依赖 curl、Git 成功或浏览器关闭安全检查 |
+| 可选 DNS-01 与证书持久化 | 无新增监听端口；自动创建/清理自身 TXT，其他记录不变；重启复用账户和有效证书；DNS 传播延迟、API 失败和签发限流正确重试 |
+| 可选游戏 TLS 证书热替换 | 新连接呈现新证书；旧连接及 Minecraft 连接正常；加载错误不覆盖旧有效证书；过期时账户及 AE 入口不可用且不降级明文 |
 | 本人、其他玩家与同团队 | 每个视图与操作权限正确；知道设备/任务 ID 也不能越权 |
 | 默认团队限制与开关 | 新设备和缺失 NBT 字段时默认开启；关闭后解除团队条件但保留 AE 检查；重新开启或退队后未授权访问及预览立即失效 |
 | 无安全终端及安全缓存启动 | 无终端时仍默认拒绝非同团队玩家；手动关闭团队限制后遵循 AE 开放规则；初始化期间不短暂泄漏 |
