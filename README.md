@@ -10,6 +10,8 @@
 
 ## 文档
 
+- [同端口 HTTP 测试 mod](docs/Single-Port-HTTP-Probe.md)：独立服务端 JAR、托管服务器现有 TCP 端口复用、安装与公网验证。
+- [HTTP、更新启动器与 AE 网页可行性](docs/Single-Port-HTTP-Launcher-and-AE-Feasibility.md)：固定 GTNH 基线、托管端口约束、协议探测与分阶段方案。
 - [通用工具包](docs/Universal-Tool-Bag.md)：54 格通用储存、长按 R 圆盘、松开选择、真实物品使用与验证范围。
 - [电子单元机械方块升降级](docs/Precise-Assembler-Casing-Upgrades.md)：精密组装机普通电子单元至 Mk-IV 的等级链、跨级选料与登记边界。
 - [消声仓与 TFFT 存储单元升降级](docs/Muffler-and-TFFT-Upgrades.md)：消声仓状态与过滤器保留、T1～T10 存储等级及容量变化。

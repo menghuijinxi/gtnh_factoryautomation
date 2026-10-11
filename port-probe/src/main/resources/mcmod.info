@@ -1,0 +1,10 @@
+[
+  {
+    "modid": "singleporthttpprobe",
+    "name": "Single Port HTTP Probe",
+    "description": "Server-side read-only HTTP connectivity probe on the existing Minecraft TCP port.",
+    "version": "0.1.0",
+    "mcversion": "1.7.10",
+    "authorList": ["GTNH Mod Project"]
+  }
+]

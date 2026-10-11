@@ -16,3 +16,41 @@ tasks.withType<com.gtnewhorizons.retrofuturagradle.mcp.JSTTransformerTask>().con
         languageVersion.set(JavaLanguageVersion.of(25))
     })
 }
+
+// A separate server-only diagnostic mod, with no Minecraft class/member references to reobfuscate.
+val portProbe = sourceSets.create("portProbe") {
+    java.setSrcDirs(listOf("port-probe/src/main/java"))
+    resources.setSrcDirs(listOf("port-probe/src/main/resources"))
+    compileClasspath += sourceSets.main.get().compileClasspath
+}
+val portProbeTest = sourceSets.create("portProbeTest") {
+    java.setSrcDirs(listOf("port-probe/src/test/java"))
+    compileClasspath += portProbe.output + sourceSets.test.get().compileClasspath
+    runtimeClasspath += portProbe.output + sourceSets.test.get().runtimeClasspath
+}
+configurations[portProbe.annotationProcessorConfigurationName].extendsFrom(configurations.annotationProcessor.get())
+configurations[portProbeTest.annotationProcessorConfigurationName].extendsFrom(configurations.testAnnotationProcessor.get())
+tasks.named<JavaCompile>(portProbe.compileJavaTaskName) {
+    options.release.set(8)
+}
+val testPortProbe = tasks.register<Test>("testPortProbe") {
+    description = "Verify the standalone Minecraft-port HTTP probe."
+    testClassesDirs = portProbeTest.output.classesDirs
+    classpath = portProbeTest.runtimeClasspath
+}
+tasks.register<Jar>("portProbeJar") {
+    description = "Build the standalone server-only HTTP probe without bundling Factory Automation."
+    dependsOn(testPortProbe)
+    archiveFileName.set("singleport-http-probe-0.1.0.jar")
+    from(portProbe.output)
+    manifest.attributes(
+        "FMLCorePlugin" to "dev.gtnh.portprobe.core.PortProbeLoadingPlugin",
+        "FMLCorePluginContainsFMLMod" to "true"
+    )
+}
+
+extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
+    java {
+        target("src/*/java/**/*.java", "port-probe/src/*/java/**/*.java")
+    }
+}

@@ -1,0 +1,172 @@
+package dev.gtnh.portprobe;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.Test;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.embedded.EmbeddedChannel;
+
+public class ProtocolDetectorTest {
+
+    private static ChannelInitializer<Channel> original(final AtomicInteger initialized,
+        final AtomicInteger activated) {
+        return new ChannelInitializer<Channel>() {
+
+            @Override
+            protected void initChannel(Channel channel) {
+                initialized.incrementAndGet();
+                channel.pipeline()
+                    .addLast("test_minecraft", new ChannelInboundHandlerAdapter() {
+
+                        @Override
+                        public void channelActive(ChannelHandlerContext context) {
+                            activated.incrementAndGet();
+                            context.fireChannelActive();
+                        }
+                    });
+            }
+        };
+    }
+
+    private static String outbound(EmbeddedChannel channel) {
+        StringBuilder response = new StringBuilder();
+        for (ByteBuf part = (ByteBuf) channel.readOutbound(); part != null; part = (ByteBuf) channel.readOutbound()) {
+            try {
+                response.append(part.toString(StandardCharsets.UTF_8));
+            } finally {
+                part.release();
+            }
+        }
+        return response.toString();
+    }
+
+    private static EmbeddedChannel probe(ChannelInitializer<Channel> initializer) {
+        // Netty 4.0 EmbeddedEventLoop cannot schedule timers; the real TCP test covers the wrapper/timeout.
+        ProtocolDetector detector = new ProtocolDetector(initializer);
+        EmbeddedChannel channel = new EmbeddedChannel(detector);
+        channel.pipeline()
+            .addBefore(
+                channel.pipeline()
+                    .context(detector)
+                    .name(),
+                "http_probe_timeout",
+                new ChannelInboundHandlerAdapter());
+        return channel;
+    }
+
+    @Test
+    public void fragmentedHttpReachesStatusWithoutCreatingMinecraftHandlers() {
+        AtomicInteger initialized = new AtomicInteger();
+        AtomicInteger activated = new AtomicInteger();
+        EmbeddedChannel channel = probe(original(initialized, activated));
+        try {
+            for (byte value : "GET /api/v1/status HTTP/1.1\r\nHost: test\r\n\r\n".getBytes(StandardCharsets.US_ASCII)) {
+                channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { value }));
+            }
+            String response = outbound(channel);
+            assertTrue(response, response.startsWith("HTTP/1.1 200 OK"));
+            assertTrue(response, response.contains("\"sharedMinecraftPort\":true"));
+            assertEquals(0, initialized.get());
+            assertEquals(0, activated.get());
+            assertFalse(channel.isOpen());
+        } finally {
+            channel.finish();
+        }
+    }
+
+    @Test
+    public void minecraftLengthEqualToLetterGIsNotMistakenForHttp() {
+        AtomicInteger initialized = new AtomicInteger();
+        AtomicInteger activated = new AtomicInteger();
+        EmbeddedChannel channel = probe(original(initialized, activated));
+        try {
+            channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { 'G' }));
+            assertNull(channel.readInbound());
+            assertEquals(0, initialized.get());
+            channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { 0, 5, 1 }));
+            ByteBuf data = (ByteBuf) channel.readInbound();
+            assertEquals(4, data.readableBytes());
+            assertEquals('G', data.readUnsignedByte());
+            assertEquals(0, data.readUnsignedByte());
+            assertEquals(5, data.readUnsignedByte());
+            assertEquals(1, data.readUnsignedByte());
+            data.release();
+            assertEquals(1, initialized.get());
+            assertEquals(1, activated.get());
+            assertNull(
+                channel.pipeline()
+                    .get("http_probe_detect"));
+            assertNull(
+                channel.pipeline()
+                    .get("http_probe_timeout"));
+            // Later bytes are not sniffed again, including an HTTP-looking game payload.
+            channel.writeInbound(Unpooled.copiedBuffer("GET ", StandardCharsets.US_ASCII));
+            ByteBuf later = (ByteBuf) channel.readInbound();
+            assertEquals("GET ", later.toString(StandardCharsets.US_ASCII));
+            later.release();
+            assertEquals(1, activated.get());
+        } finally {
+            channel.finish();
+        }
+    }
+
+    @Test
+    public void legacyPingIsForwardedImmediatelyAndUnchanged() {
+        AtomicInteger initialized = new AtomicInteger();
+        AtomicInteger activated = new AtomicInteger();
+        EmbeddedChannel channel = probe(original(initialized, activated));
+        try {
+            channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { (byte) 254 }));
+            ByteBuf ping = (ByteBuf) channel.readInbound();
+            assertEquals(254, ping.readUnsignedByte());
+            ping.release();
+            assertEquals(1, initialized.get());
+            assertEquals(1, activated.get());
+        } finally {
+            channel.finish();
+        }
+    }
+
+    @Test
+    public void headAndUnknownRoutesAndUnsupportedMethodsReturnBoundedResponses() {
+        String[] requests = { "HEAD /api/v1/status HTTP/1.1\r\nHost: test\r\n\r\n",
+            "GET /missing HTTP/1.1\r\nHost: test\r\n\r\n",
+            "POST /api/v1/status HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n" };
+        String[] statuses = { "200 OK", "404 Not Found", "405 Method Not Allowed" };
+        for (int i = 0; i < requests.length; i++) {
+            EmbeddedChannel channel = probe(original(new AtomicInteger(), new AtomicInteger()));
+            try {
+                channel.writeInbound(Unpooled.copiedBuffer(requests[i], StandardCharsets.US_ASCII));
+                String response = outbound(channel);
+                assertTrue(response, response.startsWith("HTTP/1.1 " + statuses[i]));
+                assertTrue(response, response.contains("Connection: close"));
+                if (i == 0) assertEquals("", response.substring(response.indexOf("\r\n\r\n") + 4));
+            } finally {
+                channel.finish();
+            }
+        }
+    }
+
+    @Test
+    public void disabledProbeReturnsOriginalInitializer() {
+        ChannelInitializer<Channel> initializer = original(new AtomicInteger(), new AtomicInteger());
+        ProbeSettings.enabled = false;
+        try {
+            assertTrue(initializer == ProbeHooks.wrap(initializer));
+        } finally {
+            ProbeSettings.enabled = true;
+        }
+    }
+}

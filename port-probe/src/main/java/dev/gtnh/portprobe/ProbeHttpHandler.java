@@ -1,0 +1,99 @@
+package dev.gtnh.portprobe;
+
+import java.nio.charset.StandardCharsets;
+
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.handler.codec.http.DefaultFullHttpResponse;
+import io.netty.handler.codec.http.FullHttpRequest;
+import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpResponseStatus;
+import io.netty.handler.codec.http.HttpVersion;
+import io.netty.handler.codec.http.QueryStringDecoder;
+
+public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
+
+    private static final String PAGE = "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\">"
+        + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        + "<title>同端口 HTTP 测试</title><style>body{font:18px system-ui;margin:60px auto;padding:0 24px;max-width:760px;line-height:1.7;background:#f4f7fa;color:#203040}"
+        + "article{background:white;padding:32px;border-radius:16px}h1{color:#15803d}a{color:#2563eb}</style>"
+        + "<article><h1>同端口 HTTP 访问成功</h1><p>你已通过 Minecraft 的 TCP 端口访问到服务器中的测试 mod。</p>"
+        + "<p>版本："
+        + ProbeSettings.VERSION
+        + "</p><p><a href=\"/api/v1/status\">查看状态接口</a></p>"
+        + "<p>这表示当前入口允许本次 HTTP 请求到达游戏进程。后续可在此基础上增加更新下载和 AE 网页操作。</p></article></html>";
+
+    @Override
+    protected void channelRead0(ChannelHandlerContext context, FullHttpRequest request) {
+        HttpResponseStatus status = HttpResponseStatus.OK;
+        String contentType = "application/json; charset=utf-8";
+        String body;
+        boolean head = HttpMethod.HEAD.equals(request.getMethod());
+        boolean unsupported = !head && !HttpMethod.GET.equals(request.getMethod());
+        if (!request.getDecoderResult()
+            .isSuccess()) {
+            status = HttpResponseStatus.BAD_REQUEST;
+            body = "{\"error\":\"bad_request\"}";
+        } else if (unsupported) {
+            status = HttpResponseStatus.METHOD_NOT_ALLOWED;
+            body = "{\"error\":\"method_not_allowed\"}";
+        } else {
+            String path;
+            try {
+                path = new QueryStringDecoder(request.getUri()).path();
+            } catch (IllegalArgumentException error) {
+                reply(context, head, HttpResponseStatus.BAD_REQUEST, contentType, "{\"error\":\"bad_request\"}", false);
+                return;
+            }
+            if ("/".equals(path)) {
+                contentType = "text/html; charset=utf-8";
+                body = PAGE;
+            } else if ("/api/v1/status".equals(path)) {
+                body = "{\"ok\":true,\"mod\":\"singleporthttpprobe\",\"version\":\"" + ProbeSettings.VERSION
+                    + "\",\"minecraft\":\"1.7.10\",\"transport\":\"http\",\"sharedMinecraftPort\":true}";
+            } else {
+                status = HttpResponseStatus.NOT_FOUND;
+                body = "{\"error\":\"not_found\"}";
+            }
+        }
+        ProbeSettings.request(
+            context.channel()
+                .remoteAddress(),
+            request.getMethod()
+                .name(),
+            status.code());
+        reply(context, head, status, contentType, body, unsupported);
+    }
+
+    private static void reply(ChannelHandlerContext context, boolean head, HttpResponseStatus status,
+        String contentType, String body, boolean unsupported) {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        DefaultFullHttpResponse response = new DefaultFullHttpResponse(
+            HttpVersion.HTTP_1_1,
+            status,
+            head ? Unpooled.EMPTY_BUFFER : Unpooled.wrappedBuffer(bytes));
+        response.headers()
+            .set("Content-Type", contentType);
+        response.headers()
+            .set("Content-Length", bytes.length);
+        response.headers()
+            .set("Connection", "close");
+        response.headers()
+            .set("Cache-Control", "no-store");
+        response.headers()
+            .set("X-Content-Type-Options", "nosniff");
+        response.headers()
+            .set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+        if (unsupported) response.headers()
+            .set("Allow", "GET, HEAD");
+        context.writeAndFlush(response)
+            .addListener(ChannelFutureListener.CLOSE);
+    }
+
+    @Override
+    public void exceptionCaught(ChannelHandlerContext context, Throwable error) {
+        context.close();
+    }
+}
