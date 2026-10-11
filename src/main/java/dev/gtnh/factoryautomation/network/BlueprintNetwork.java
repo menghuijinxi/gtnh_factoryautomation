@@ -85,19 +85,20 @@ public final class BlueprintNetwork {
                     if (last != null && now - last >= 0 && now - last < 10) continue;
                     LAST_QUERY.put(handler, now);
                     BlueprintData data = null;
-                    dev.gtnh.factoryautomation.upgrade.BlockPos origin = BlueprintTool.anchor(player, held);
+                    dev.gtnh.factoryautomation.upgrade.BlockPos origin = null;
                     int rotation = BlueprintTool.rotation(held);
                     try {
                         data = BlueprintTool.read(held);
                         if (data == null) continue;
                         rotation = BlueprintTool.projectionRotation(player, held, data);
+                        origin = BlueprintTool.anchor(player, held, data, rotation);
                         BlueprintPlan plan = new BlueprintPlan(player, data, origin, rotation);
                         plan.query(player);
                         send(player, BlueprintSummary.create(plan, -1, ""));
                     } catch (RuntimeException failure) {
                         NBTTagCompound error = BlueprintSummary.error(-1, failure);
                         if (data != null) error.setString("blueprint", data.id);
-                        error.setIntArray("origin", new int[] { origin.x, origin.y, origin.z });
+                        if (origin != null) error.setIntArray("origin", new int[] { origin.x, origin.y, origin.z });
                         error.setInteger("rotation", rotation);
                         send(player, error);
                     }

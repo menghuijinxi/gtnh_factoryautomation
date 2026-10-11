@@ -135,9 +135,13 @@ public final class BlueprintClient {
     }
 
     private BlockPos anchor() {
+        return anchor(BlueprintTool.projectionRotation(mc.thePlayer, mc.thePlayer.getHeldItem(), data));
+    }
+
+    private BlockPos anchor(int rotation) {
         if (mc.currentScreen instanceof GuiBlueprint gui && gui.projectionAnchor() != null)
             return gui.projectionAnchor();
-        return BlueprintTool.anchor(mc.thePlayer, mc.thePlayer.getHeldItem());
+        return BlueprintTool.anchor(mc.thePlayer, mc.thePlayer.getHeldItem(), data, rotation);
     }
 
     private void rebuild(int rotation) {
@@ -224,7 +228,7 @@ public final class BlueprintClient {
             int rotation = BlueprintTool.projectionRotation(mc.thePlayer, mc.thePlayer.getHeldItem(), data);
             if (mc.currentScreen instanceof GuiBlueprint gui) rotation = gui.projectionRotation(rotation);
             if (rotation != cachedRotation) rebuild(rotation);
-            BlockPos origin = anchor();
+            BlockPos origin = anchor(rotation);
             if (!origin.equals(inspected) || ticks - inspectedTick >= 10) inspect(origin);
             Frustrum frustum = new Frustrum();
             frustum.setPosition(x, y, z);

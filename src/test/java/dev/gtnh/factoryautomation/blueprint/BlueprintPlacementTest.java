@@ -24,6 +24,9 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityChest;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProviderSurface;
 import net.minecraft.world.WorldSettings;
@@ -156,7 +159,7 @@ public class BlueprintPlacementTest {
     }
 
     @Test
-    public void confirmationKeepsFacingAndPlacementAfterPlayerTurns() throws Exception {
+    public void confirmationKeepsGroundAndFacingAfterPlayerMovesAndLooksElsewhere() throws Exception {
         Fixture fixture = new Fixture();
         fixture.player.capabilities.isCreativeMode = true;
         MachineBlueprintItem previousTool = FactoryAutomation.blueprintTool;
@@ -172,17 +175,22 @@ public class BlueprintPlacementTest {
                     5));
             fixture.player.inventory.setInventorySlotContents(0, tool);
             fixture.player.rotationYaw = 0;
-            BlockPos origin = new BlockPos(0, 64, 0);
+            BlockPos origin = BlueprintTool.anchor(fixture.player, tool);
             ContainerBlueprint confirmation = new ContainerBlueprint(false, fixture.player, origin);
             for (int tick = 0; tick < 20; tick++) confirmation.detectAndSendChanges();
             assertTrue(confirmation.summary.getBoolean("ready"));
             assertEquals(3, confirmation.summary.getInteger("rotation"));
 
             fixture.player.rotationYaw = 90;
+            fixture.player.posX += 10;
+            fixture.world.ground = new MovingObjectPosition(1, 90, 1, 1, Vec3.createVectorHelper(1.5, 91, 1.5));
             for (int tick = 0; tick < 20; tick++) confirmation.detectAndSendChanges();
             assertTrue(confirmation.summary.getBoolean("ready"));
             assertEquals(3, confirmation.summary.getInteger("rotation"));
             assertEquals(0, BlueprintTool.projectionRotation(fixture.player, tool, BlueprintTool.read(tool)));
+            assertNotEquals(origin, BlueprintTool.anchor(fixture.player, tool));
+            assertEquals(origin, confirmation.projectionAnchor());
+            assertArrayEquals(new int[] { origin.x, origin.y, origin.z }, confirmation.summary.getIntArray("origin"));
 
             BlueprintPlacement.execute(
                 fixture.player,
@@ -191,10 +199,10 @@ public class BlueprintPlacementTest {
                     BlueprintTool.read(tool),
                     origin,
                     confirmation.summary.getInteger("rotation")));
-            assertSame(casing, fixture.world.getBlock(-1, 64, -1));
-            assertSame(casing, fixture.world.getBlock(-1, 64, 0));
-            assertSame(casing, fixture.world.getBlock(-1, 64, 1));
-            assertSame(Blocks.air, fixture.world.getBlock(0, 64, 0));
+            assertSame(casing, fixture.world.getBlock(origin.x - 1, 64, origin.z - 1));
+            assertSame(casing, fixture.world.getBlock(origin.x - 1, 64, origin.z));
+            assertSame(casing, fixture.world.getBlock(origin.x - 1, 64, origin.z + 1));
+            assertSame(Blocks.air, fixture.world.getBlock(origin.x, 64, origin.z));
         } finally {
             FactoryAutomation.blueprintTool = previousTool;
         }
@@ -225,6 +233,79 @@ public class BlueprintPlacementTest {
         assertSame(Blocks.air, fixture.world.getBlock(0, 64, 0));
         assertSame(Blocks.air, fixture.world.getBlock(4, 64, 2));
         assertSame(Blocks.air, fixture.world.getBlock(0, 64, 4));
+    }
+
+    @Test
+    public void tallMachineActuallyPlacesAboveTheLookedAtSurfaceAndClearOfThePlayer() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.player.capabilities.isCreativeMode = true;
+        fixture.player.posX = -10.3;
+        fixture.player.posZ = 20.8;
+        fixture.player.rotationYaw = 32;
+        fixture.player.rotationPitch = 45;
+        fixture.world.ground = new MovingObjectPosition(1, 72, 3, 1, Vec3.createVectorHelper(1.5, 73, 3.5));
+        BlueprintData data = data(cell(casing, new BlockPos(-15, -24, -29)), cell(casing, new BlockPos(22, 10, 35)));
+        ItemStack tool = ToolBagTestItems.ordinary(1);
+        int turns = BlueprintTool.projectionRotation(fixture.player, tool, data);
+        BlockPos anchor = BlueprintTool.anchor(fixture.player, tool, data, turns);
+        BlueprintPlan plan = new BlueprintPlan(fixture.player, data, anchor, turns);
+        BlueprintPlacement.execute(fixture.player, plan);
+        double forwardX = -Math.sin(Math.toRadians(fixture.player.rotationYaw));
+        double forwardZ = Math.cos(Math.toRadians(fixture.player.rotationYaw));
+        int lowest = Integer.MAX_VALUE;
+        for (BlueprintData.Cell cell : data.cells) {
+            BlockPos p = data.place(cell.relative, anchor, turns);
+            lowest = Math.min(lowest, p.y);
+            assertSame(casing, fixture.world.getBlock(p.x, p.y, p.z));
+            for (int x : new int[] { p.x, p.x + 1 }) for (int z : new int[] { p.z, p.z + 1 })
+                assertTrue((x - fixture.player.posX) * forwardX + (z - fixture.player.posZ) * forwardZ >= 4 - 1.0e-7);
+        }
+        assertEquals(73, lowest);
+        assertEquals(65.62, fixture.world.traceStart.yCoord, 1.0e-6);
+        assertEquals(64, fixture.world.traceStart.distanceTo(fixture.world.traceEnd), 1.0e-4);
+    }
+
+    @Test
+    public void airUsesFeetForTheLowestLayerAndKeyboardOffsetsResetToTheGroundAlignedDefault() throws Exception {
+        Fixture fixture = new Fixture();
+        BlueprintData data = data(cell(casing, new BlockPos(-4, 10, 20)), cell(casing, new BlockPos(4, 50, 40)));
+        ItemStack tool = ToolBagTestItems.ordinary(1);
+        BlueprintTool.save(tool, data);
+        BlockPos base = BlueprintTool.anchor(fixture.player, tool);
+        assertEquals(64, base.y + data.rotatedMinimum(0).y);
+        BlueprintTool.adjust(tool, 0);
+        BlueprintTool.adjust(tool, 2);
+        BlueprintTool.adjust(tool, 4);
+        assertEquals(new BlockPos(base.x + 1, base.y + 1, base.z + 1), BlueprintTool.anchor(fixture.player, tool));
+        fixture.world.ground = new MovingObjectPosition(0, 90, 6, 1, Vec3.createVectorHelper(0.5, 91, 6.5));
+        assertEquals(92, BlueprintTool.anchor(fixture.player, tool).y + data.rotatedMinimum(0).y);
+        BlueprintTool.adjust(tool, 6);
+        assertEquals(91, BlueprintTool.anchor(fixture.player, tool).y + data.rotatedMinimum(0).y);
+        fixture.world.ground = null;
+        assertEquals(base, BlueprintTool.anchor(fixture.player, tool));
+    }
+
+    @Test
+    public void clientAndServerEyeOffsetsTraceTheSameSurface() throws Exception {
+        Fixture fixture = new Fixture();
+        BlueprintData data = data(cell(casing, 0));
+        ItemStack tool = ToolBagTestItems.ordinary(1);
+        fixture.player.rotationPitch = 40;
+        fixture.world.ground = new MovingObjectPosition(0, 70, 3, 1, Vec3.createVectorHelper(0.5, 71, 3.5));
+        BlockPos serverAnchor = BlueprintTool.anchor(fixture.player, tool, data, 0);
+        Vec3 serverEyes = fixture.world.traceStart;
+        Vec3 serverEnd = fixture.world.traceEnd;
+        ClientEyePlayer client = allocate(ClientEyePlayer.class);
+        client.worldObj = fixture.world;
+        field(Entity.class, "boundingBox").set(client, fixture.player.boundingBox);
+        client.posX = fixture.player.posX;
+        client.posY = fixture.player.posY + 1.62F;
+        client.posZ = fixture.player.posZ;
+        client.rotationPitch = fixture.player.rotationPitch;
+        client.eyeHeight = client.getDefaultEyeHeight();
+        assertEquals(serverAnchor, BlueprintTool.anchor(client, tool, data, 0));
+        assertEquals(0, serverEyes.distanceTo(fixture.world.traceStart), 1.0e-6);
+        assertEquals(0, serverEnd.distanceTo(fixture.world.traceEnd), 1.0e-6);
     }
 
     @Test
@@ -302,8 +383,12 @@ public class BlueprintPlacementTest {
     }
 
     private static BlueprintData.Cell cell(Block block, int x) {
+        return cell(block, new BlockPos(x, 0, 0));
+    }
+
+    private static BlueprintData.Cell cell(Block block, BlockPos relative) {
         return new BlueprintData.Cell(
-            new BlockPos(x, 0, 0),
+            relative,
             Block.blockRegistry.getNameForObject(block),
             0,
             new ItemStack(Item.getItemFromBlock(block)),
@@ -364,6 +449,22 @@ public class BlueprintPlacementTest {
             field(World.class, "provider").set(world, new WorldProviderSurface());
             player = ToolBagTestItems.player();
             player.worldObj = world;
+            field(Entity.class, "boundingBox")
+                .set(player, AxisAlignedBB.getBoundingBox(-0.3, 64, -0.3, 0.3, 65.8, 0.3));
+            player.posY = 64;
+            player.eyeHeight = player.getDefaultEyeHeight();
+        }
+    }
+
+    private static final class ClientEyePlayer extends EntityPlayerMP {
+
+        private ClientEyePlayer() {
+            super(null, null, null, null);
+        }
+
+        @Override
+        public float getDefaultEyeHeight() {
+            return 0.12F;
         }
     }
 
@@ -400,6 +501,9 @@ public class BlueprintPlacementTest {
         Map<BlockPos, TileEntity> tiles;
         BlockPos fail;
         Block failBlock;
+        MovingObjectPosition ground;
+        Vec3 traceStart;
+        Vec3 traceEnd;
 
         TestWorld() {
             super(
@@ -442,6 +546,14 @@ public class BlueprintPlacementTest {
         @Override
         public boolean blockExists(int x, int y, int z) {
             return y >= 0 && y < 256;
+        }
+
+        @Override
+        public MovingObjectPosition func_147447_a(Vec3 start, Vec3 end, boolean liquids, boolean ignoreNoBounds,
+            boolean returnLastMiss) {
+            traceStart = start;
+            traceEnd = end;
+            return ground;
         }
 
         @Override

@@ -7,6 +7,8 @@ import java.util.WeakHashMap;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
@@ -15,6 +17,7 @@ public final class BlueprintTool {
 
     private static final String KEY = "factoryBlueprint";
     private static final Map<ItemStack, CachedData> CACHE = new WeakHashMap<>();
+    private static final int GROUND_TRACE_DISTANCE = 64;
 
     private BlueprintTool() {}
 
@@ -90,6 +93,8 @@ public final class BlueprintTool {
     }
 
     public static BlockPos anchor(EntityPlayer player, ItemStack stack) {
+        BlueprintData data = read(stack);
+        if (data != null) return anchor(player, stack, data, projectionRotation(player, stack, data));
         NBTTagCompound tag = tag(stack);
         return BlueprintGeometry.inFront(
             player.posX,
@@ -99,6 +104,41 @@ public final class BlueprintTool {
             tag.getInteger("left"),
             tag.getInteger("up"),
             tag.getInteger("depth"));
+    }
+
+    public static BlockPos anchor(EntityPlayer player, ItemStack stack, BlueprintData data, int turns) {
+        NBTTagCompound tag = tag(stack);
+        return BlueprintGeometry.inFront(
+            player.posX,
+            groundHeight(player),
+            player.posZ,
+            player.rotationYaw,
+            data.rotatedMinimum(turns),
+            data.rotatedMaximum(turns),
+            tag.getInteger("left"),
+            tag.getInteger("up"),
+            tag.getInteger("depth"));
+    }
+
+    private static int groundHeight(EntityPlayer player) {
+        // Forge 1.7.10 stores a 0.12 default eye offset on the client and 1.62 on the server. Normalize
+        // from the feet, retaining changes to eye height, so both sides trace the same block.
+        Vec3 eyes = Vec3.createVectorHelper(
+            player.posX,
+            player.boundingBox.minY + 1.62F + (player.getEyeHeight() - player.getDefaultEyeHeight()),
+            player.posZ);
+        Vec3 look = player.getLook(1);
+        MovingObjectPosition hit = player.worldObj.func_147447_a(
+            eyes,
+            eyes.addVector(
+                look.xCoord * GROUND_TRACE_DISTANCE,
+                look.yCoord * GROUND_TRACE_DISTANCE,
+                look.zCoord * GROUND_TRACE_DISTANCE),
+            false,
+            true,
+            false);
+        return hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK ? hit.blockY + 1
+            : (int) Math.floor(player.boundingBox.minY);
     }
 
     public static int rotation(ItemStack stack) {

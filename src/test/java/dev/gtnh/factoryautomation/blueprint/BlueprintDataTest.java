@@ -71,6 +71,27 @@ public class BlueprintDataTest {
     }
 
     @Test
+    public void restoredBoundsIncludeAirAndMatchActualCenteredRotation() {
+        BlueprintData original = new BlueprintData(
+            "bounds",
+            Arrays.asList(
+                new BlueprintData.Cell(new BlockPos(-17, -25, 30), "minecraft:air", 0, null, new NBTTagCompound()),
+                new BlueprintData.Cell(
+                    new BlockPos(12, 70, -28),
+                    "test:casing",
+                    0,
+                    ToolBagTestItems.ordinary(1),
+                    new NBTTagCompound())));
+        BlueprintData data = BlueprintData.decode(original.encode());
+        for (int turns = -4; turns <= 8; turns++) {
+            BlockPos a = data.rotatedPosition(data.cells.get(0).relative, turns);
+            BlockPos b = data.rotatedPosition(data.cells.get(1).relative, turns);
+            assertEquals(new BlockPos(Math.min(a.x, b.x), -25, Math.min(a.z, b.z)), data.rotatedMinimum(turns));
+            assertEquals(new BlockPos(Math.max(a.x, b.x), 70, Math.max(a.z, b.z)), data.rotatedMaximum(turns));
+        }
+    }
+
+    @Test
     public void clearingKeepsCaptureModeButRemovesBlueprintAndPendingSelection() {
         FactoryAutomation.blueprintTool = ToolBagTestItems.register(new MachineBlueprintItem());
         ItemStack tool = new ItemStack(FactoryAutomation.blueprintTool);

@@ -10,6 +10,7 @@ public final class BlueprintGeometry {
 
     public static final int MAX_CELLS = 262144;
     public static final int MAX_EDGE = 512;
+    public static final int PREVIEW_DISTANCE = 4;
 
     private BlueprintGeometry() {}
 
@@ -94,8 +95,30 @@ public final class BlueprintGeometry {
         double forwardX = -Math.sin(angle);
         double forwardZ = Math.cos(angle);
         return new BlockPos(
-            (int) Math.floor(x + forwardX * (4 + depth) + forwardZ * lateral),
+            (int) Math.floor(x + forwardX * (PREVIEW_DISTANCE + depth) + forwardZ * lateral),
             (int) Math.floor(y) + vertical,
-            (int) Math.floor(z + forwardZ * (4 + depth) - forwardX * lateral));
+            (int) Math.floor(z + forwardZ * (PREVIEW_DISTANCE + depth) - forwardX * lateral));
+    }
+
+    /** Center the rotated footprint ahead of the player, keeping its nearest edge beyond the requested gap. */
+    public static BlockPos inFront(double x, int bottomY, double z, float yaw, BlockPos min, BlockPos max, int lateral,
+        int vertical, int depth) {
+        double angle = Math.toRadians(yaw);
+        double forwardX = -Math.sin(angle), forwardZ = Math.cos(angle);
+        double centerX = (min.x + max.x + 1) / 2.0, centerZ = (min.z + max.z + 1) / 2.0;
+        double radius = Math.abs(forwardX) * (max.x - min.x + 1) / 2.0 + Math.abs(forwardZ) * (max.z - min.z + 1) / 2.0;
+        double gap = PREVIEW_DISTANCE + depth;
+        int originX = (int) Math.floor(x + forwardX * (gap + radius) + forwardZ * lateral - centerX + 0.5);
+        int originZ = (int) Math.floor(z + forwardZ * (gap + radius) - forwardX * lateral - centerZ + 0.5);
+        double nearest = forwardX * (originX + centerX - x) + forwardZ * (originZ + centerZ - z) - radius;
+        // Snapping to the block grid may pull an edge closer. Move outward along the dominant axis so even
+        // diagonal views and wide machines keep the gap; manual negative depth still permits moving closer.
+        double shortfall = gap - nearest;
+        if (shortfall > 1.0e-7) {
+            if (Math.abs(forwardX) > Math.abs(forwardZ))
+                originX += (forwardX > 0 ? 1 : -1) * (int) Math.ceil(shortfall / Math.abs(forwardX) - 1.0e-7);
+            else originZ += (forwardZ > 0 ? 1 : -1) * (int) Math.ceil(shortfall / Math.abs(forwardZ) - 1.0e-7);
+        }
+        return new BlockPos(originX, bottomY - min.y + vertical, originZ);
     }
 }

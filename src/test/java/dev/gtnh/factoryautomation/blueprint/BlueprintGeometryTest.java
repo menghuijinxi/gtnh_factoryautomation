@@ -71,6 +71,46 @@ public class BlueprintGeometryTest {
     }
 
     @Test
+    public void largeOffsetFootprintsStayEntirelyAheadAtEveryRotationAndDiagonalView() {
+        BlockPos first = new BlockPos(-120, -24, -70), last = new BlockPos(39, 80, 18);
+        BlockPos center = new BlockPos(first.x + last.x, 0, first.z + last.z);
+        for (int turns = 0; turns < 4; turns++) {
+            BlockPos a = BlueprintGeometry.rotate(first, center, turns);
+            BlockPos b = BlueprintGeometry.rotate(last, center, turns);
+            BlockPos min = new BlockPos(Math.min(a.x, b.x), a.y, Math.min(a.z, b.z));
+            BlockPos max = new BlockPos(Math.max(a.x, b.x), b.y, Math.max(a.z, b.z));
+            for (int yaw = -360; yaw <= 360; yaw += 5) {
+                double playerX = -100.3, playerZ = 200.8;
+                BlockPos origin = BlueprintGeometry.inFront(playerX, 73, playerZ, yaw, min, max, 0, 0, 0);
+                double forwardX = -Math.sin(Math.toRadians(yaw)), forwardZ = Math.cos(Math.toRadians(yaw));
+                double nearest = Double.POSITIVE_INFINITY;
+                for (int x : new int[] { min.x, max.x + 1 }) for (int z : new int[] { min.z, max.z + 1 }) nearest = Math
+                    .min(nearest, (origin.x + x - playerX) * forwardX + (origin.z + z - playerZ) * forwardZ);
+                assertTrue("Projection overlaps the player at yaw " + yaw, nearest >= 4 - 1.0e-7);
+                assertTrue("Projection was moved unnecessarily far", nearest < 5.01);
+                assertEquals(73, origin.y + min.y);
+                double centerX = origin.x + (min.x + max.x + 1) / 2.0;
+                double centerZ = origin.z + (min.z + max.z + 1) / 2.0;
+                assertEquals(0, (centerX - playerX) * forwardZ - (centerZ - playerZ) * forwardX, 1.5);
+            }
+        }
+    }
+
+    @Test
+    public void manualOffsetsMoveFromTheBoundaryAlignedDefaultAndCanStillMoveCloser() {
+        BlockPos min = new BlockPos(-20, -30, -50), max = new BlockPos(15, 80, 40);
+        for (int yaw : new int[] { 0, 90, 180, 270 }) {
+            BlockPos base = BlueprintGeometry.inFront(0.5, 64, 0.5, yaw, min, max, 0, 0, 0);
+            BlockPos adjusted = BlueprintGeometry.inFront(0.5, 64, 0.5, yaw, min, max, 2, 3, 2);
+            BlockPos delta = BlueprintGeometry.rotate(new BlockPos(2, 3, 2), yaw / 90);
+            assertEquals(new BlockPos(base.x + delta.x, base.y + 3, base.z + delta.z), adjusted);
+            BlockPos closer = BlueprintGeometry.inFront(0.5, 64, 0.5, yaw, min, max, 0, 0, -5);
+            BlockPos depth = BlueprintGeometry.rotate(new BlockPos(0, 0, -5), yaw / 90);
+            assertEquals(new BlockPos(base.x + depth.x, base.y, base.z + depth.z), closer);
+        }
+    }
+
+    @Test
     public void everySavedHorizontalFrontFacesPlayerAndRotatesTheWholeStructure() {
         int[] sides = { 2, 5, 3, 4 };
         BlockPos[] rear = { new BlockPos(0, 0, 1), new BlockPos(-1, 0, 0), new BlockPos(0, 0, -1),

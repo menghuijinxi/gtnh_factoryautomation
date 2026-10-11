@@ -29,6 +29,8 @@ public final class BlueprintData {
     public final boolean machineCapture;
     public final int frontFacing;
     public final BlockPos horizontalCenterTwice;
+    private final BlockPos[] minimum = new BlockPos[4];
+    private final BlockPos[] maximum = new BlockPos[4];
     private final Map<BlockPos, Cell> positions = new LinkedHashMap<>();
 
     public BlueprintData(String name, List<Cell> cells) {
@@ -54,6 +56,7 @@ public final class BlueprintData {
             throw new IllegalArgumentException("factoryautomation.blueprint.too_large");
         Set<BlockPos> occupied = new HashSet<>();
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (Cell cell : cells) {
             if (!occupied.add(cell.relative)
@@ -61,6 +64,8 @@ public final class BlueprintData {
                 throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
             minX = Math.min(minX, cell.relative.x);
             maxX = Math.max(maxX, cell.relative.x);
+            minY = Math.min(minY, cell.relative.y);
+            maxY = Math.max(maxY, cell.relative.y);
             minZ = Math.min(minZ, cell.relative.z);
             maxZ = Math.max(maxZ, cell.relative.z);
             positions.put(cell.relative, cell);
@@ -73,6 +78,22 @@ public final class BlueprintData {
         this.frontFacing = frontFacing;
         this.cells = Collections.unmodifiableList(new ArrayList<>(cells));
         horizontalCenterTwice = new BlockPos(minX + maxX, 0, minZ + maxZ);
+        // Quarter-turns only exchange/negate axes, so two opposite corners determine the exact bounds.
+        // Cache all four once; following the player must not rescan a large blueprint every frame.
+        for (int turns = 0; turns < 4; turns++) {
+            BlockPos first = rotatedPosition(new BlockPos(minX, minY, minZ), turns);
+            BlockPos last = rotatedPosition(new BlockPos(maxX, maxY, maxZ), turns);
+            minimum[turns] = new BlockPos(Math.min(first.x, last.x), minY, Math.min(first.z, last.z));
+            maximum[turns] = new BlockPos(Math.max(first.x, last.x), maxY, Math.max(first.z, last.z));
+        }
+    }
+
+    public BlockPos rotatedMinimum(int turns) {
+        return minimum[Math.floorMod(turns, 4)];
+    }
+
+    public BlockPos rotatedMaximum(int turns) {
+        return maximum[Math.floorMod(turns, 4)];
     }
 
     public BlockPos rotatedPosition(BlockPos relative, int turns) {
