@@ -2,18 +2,22 @@ package dev.gtnh.factoryautomation.client;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.culling.Frustrum;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.IIcon;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
@@ -21,6 +25,8 @@ import net.minecraftforge.client.event.RenderWorldLastEvent;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
+
+import com.gtnewhorizon.structurelib.ConfigurationHandler;
 
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -45,14 +51,17 @@ public final class BlueprintClient {
         Keyboard.KEY_NUMPAD7 };
     private static final int[][] CORNERS = { { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 1 }, { 0, 0, 1 }, { 0, 1, 0 },
         { 1, 1, 0 }, { 1, 1, 1 }, { 0, 1, 1 } };
-    private static final int[][] FACES = { { 0, 1, 2, 3 }, { 4, 5, 6, 7 }, { 0, 1, 5, 4 }, { 3, 2, 6, 7 },
-        { 0, 3, 7, 4 }, { 1, 2, 6, 5 } };
+    // Native side order: DOWN, UP, NORTH, SOUTH, WEST, EAST. Winding faces outward.
+    private static final int[][] FACES = { { 0, 1, 2, 3 }, { 4, 7, 6, 5 }, { 0, 4, 5, 1 }, { 3, 2, 6, 7 },
+        { 0, 3, 7, 4 }, { 1, 5, 6, 2 } };
     private static final int[][] EDGES = { { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 }, { 4, 5 }, { 5, 6 }, { 6, 7 },
         { 7, 4 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
     private final KeyBinding[] bindings = new KeyBinding[KEYS.length];
     private final int[] heldTicks = new int[KEYS.length];
     private final Minecraft mc = Minecraft.getMinecraft();
     private final List<Glyph> glyphs = new ArrayList<>();
+    private final Map<String, List<BlueprintGhostTextures.Layer>[]> textures = new HashMap<>();
+    private final List<Glyph> visible = new ArrayList<>();
     private BlueprintData data;
     private byte[] encoded = new byte[0];
     private int cachedRotation = -1;
@@ -88,6 +97,8 @@ public final class BlueprintClient {
             data = null;
             encoded = new byte[0];
             glyphs.clear();
+            textures.clear();
+            visible.clear();
             summary = new NBTTagCompound();
             cachedRotation = -1;
             renderFailed = false;
@@ -101,8 +112,11 @@ public final class BlueprintClient {
             encoded = Arrays.copyOf(next, next.length);
             data = null;
             glyphs.clear();
+            textures.clear();
+            visible.clear();
             summary = new NBTTagCompound();
             cachedRotation = -1;
+            renderFailed = false;
             try {
                 data = next.length == 0 ? null : BlueprintData.decode(next);
             } catch (RuntimeException exception) {
@@ -116,7 +130,8 @@ public final class BlueprintClient {
             if (pressed || heldTicks[i] > 8 && heldTicks[i] % 4 == 0)
                 BlueprintNetwork.request(i, mc.thePlayer.inventory.currentItem);
         }
-        if (ticks % 10 == 0) BlueprintNetwork.request(-1, mc.thePlayer.inventory.currentItem);
+        int interval = Math.max(10, Math.min(60, (data.cells.size() + 16383) / 16384 * 10));
+        if (ticks % interval == 0) BlueprintNetwork.request(-1, mc.thePlayer.inventory.currentItem);
     }
 
     private BlockPos anchor() {
@@ -128,14 +143,20 @@ public final class BlueprintClient {
     private void rebuild(int rotation) {
         glyphs.clear();
         for (BlueprintData.Cell cell : data.cells)
-            glyphs.add(new Glyph(cell, rotation, data.rotatedPosition(cell.relative, rotation)));
+            glyphs.add(new Glyph(cell, rotation, data.rotatedPosition(cell.relative, rotation), textures));
         cachedRotation = rotation;
         inspected = null;
     }
 
     private void inspect(BlockPos origin) {
         for (Glyph glyph : glyphs) {
-            BlockPos p = data.place(glyph.cell.relative, origin, cachedRotation);
+            BlockPos p = new BlockPos(
+                origin.x + glyph.relative.x,
+                origin.y + glyph.relative.y,
+                origin.z + glyph.relative.z);
+            if (!origin.equals(inspected))
+                glyph.bounds = AxisAlignedBB.getBoundingBox(p.x, p.y, p.z, p.x + 1, p.y + 1, p.z + 1);
+            glyph.hidden = false;
             if (!mc.theWorld.blockExists(p.x, p.y, p.z)) glyph.color = 0xFFAA44;
             else {
                 Block block = mc.theWorld.getBlock(p.x, p.y, p.z);
@@ -162,6 +183,7 @@ public final class BlueprintClient {
         double z = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * event.partialTicks;
         try (PreviewRenderState state = new PreviewRenderState()) {
             GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_ALPHA_TEST);
             GL11.glEnable(GL11.GL_BLEND);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glDepthMask(false);
@@ -204,30 +226,50 @@ public final class BlueprintClient {
             if (rotation != cachedRotation) rebuild(rotation);
             BlockPos origin = anchor();
             if (!origin.equals(inspected) || ticks - inspectedTick >= 10) inspect(origin);
+            Frustrum frustum = new Frustrum();
+            frustum.setPosition(x, y, z);
+            visible.clear();
+            for (Glyph glyph : glyphs) {
+                if (glyph.hidden) continue;
+                int px = origin.x + glyph.relative.x, py = origin.y + glyph.relative.y,
+                    pz = origin.z + glyph.relative.z;
+                if (!frustum.isBoundingBoxInFrustum(glyph.bounds)) continue;
+                glyph.distance = (px + 0.5 - x) * (px + 0.5 - x) + (py + 0.5 - y) * (py + 0.5 - y)
+                    + (pz + 0.5 - z) * (pz + 0.5 - z);
+                visible.add(glyph);
+            }
+            visible.sort(
+                Comparator.comparingDouble((Glyph glyph) -> glyph.distance)
+                    .reversed());
             mc.getTextureManager()
                 .bindTexture(TextureMap.locationBlocksTexture);
             GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glDepthMask(true);
+            int alpha = Math.max(0, Math.min(255, ConfigurationHandler.INSTANCE.getHintTransparency()));
             Tessellator t = Tessellator.instance;
             t.startDrawingQuads();
             try {
                 t.setBrightness(15728880);
-                for (Glyph glyph : glyphs) {
+                for (Glyph glyph : visible) {
                     if (glyph.hidden || glyph.cell.air()) continue;
                     BlockPos p = new BlockPos(
                         origin.x + glyph.relative.x,
                         origin.y + glyph.relative.y,
                         origin.z + glyph.relative.z);
-                    t.setColorRGBA_I(glyph.color, 110);
-                    texturedCube(t, p, glyph.icons);
+                    texturedCube(t, p, glyph.faces, alpha);
                 }
             } finally {
                 t.draw();
             }
             state.disableTextures();
+            GL11.glDepthMask(false);
             GL11.glLineWidth(1.25F);
             t.startDrawing(GL11.GL_LINES);
             try {
-                for (Glyph glyph : glyphs) {
+                for (Glyph glyph : visible) {
                     if (glyph.hidden) continue;
                     BlockPos p = new BlockPos(
                         origin.x + glyph.relative.x,
@@ -235,12 +277,12 @@ public final class BlueprintClient {
                         origin.z + glyph.relative.z);
                     vertices(
                         t,
-                        p.x + 0.002,
-                        p.y + 0.002,
-                        p.z + 0.002,
-                        p.x + 0.998,
-                        p.y + 0.998,
-                        p.z + 0.998,
+                        p.x + (glyph.cell.air() ? 0.002 : 0.248),
+                        p.y + (glyph.cell.air() ? 0.002 : 0.248),
+                        p.z + (glyph.cell.air() ? 0.002 : 0.248),
+                        p.x + (glyph.cell.air() ? 0.998 : 0.752),
+                        p.y + (glyph.cell.air() ? 0.998 : 0.752),
+                        p.z + (glyph.cell.air() ? 0.998 : 0.752),
                         glyph.color,
                         205,
                         false);
@@ -318,18 +360,26 @@ public final class BlueprintClient {
         return StatCollector.translateToLocal("factoryautomation.blueprint." + key);
     }
 
-    private static void texturedCube(Tessellator t, BlockPos p, IIcon[] icons) {
+    private static void texturedCube(Tessellator t, BlockPos p, List<BlueprintGhostTextures.Layer>[] faces, int alpha) {
         for (int i = 0; i < 6; i++) {
-            IIcon icon = icons[i];
-            if (icon == null) continue;
-            for (int j = 0; j < 4; j++) {
-                int[] corner = CORNERS[FACES[i][j]];
-                t.addVertexWithUV(
-                    p.x + corner[0],
-                    p.y + corner[1],
-                    p.z + corner[2],
-                    j == 0 || j == 3 ? icon.getMinU() : icon.getMaxU(),
-                    j < 2 ? icon.getMinV() : icon.getMaxV());
+            float shade = i == 1 ? 1 : i == 0 ? 0.65F : i < 4 ? 0.9F : 0.8F;
+            for (BlueprintGhostTextures.Layer layer : faces[i]) {
+                int r = (int) ((layer.color >> 16 & 255) * shade * 0.9F);
+                int g = (int) ((layer.color >> 8 & 255) * shade * 0.95F);
+                int b = (int) ((layer.color & 255) * shade);
+                t.setColorRGBA(r, g, b, alpha);
+                for (int j = 0; j < 4; j++) {
+                    int[] corner = CORNERS[FACES[i][j]];
+                    int u = i < 2 ? corner[0]
+                        : i == 2 ? 1 - corner[0] : i == 3 ? corner[0] : i == 4 ? corner[2] : 1 - corner[2];
+                    int v = i == 0 ? 1 - corner[2] : i == 1 ? corner[2] : 1 - corner[1];
+                    t.addVertexWithUV(
+                        p.x + 0.25 + corner[0] * 0.5,
+                        p.y + 0.25 + corner[1] * 0.5,
+                        p.z + 0.25 + corner[2] * 0.5,
+                        u == 0 ? layer.icon.getMinU() : layer.icon.getMaxU(),
+                        v == 0 ? layer.icon.getMinV() : layer.icon.getMaxV());
+                }
             }
         }
     }
@@ -358,16 +408,22 @@ public final class BlueprintClient {
 
         final BlueprintData.Cell cell;
         final BlockPos relative;
-        final IIcon[] icons = new IIcon[6];
+        final List<BlueprintGhostTextures.Layer>[] faces;
         int color = 0x88D8FF;
         boolean hidden;
+        double distance;
+        AxisAlignedBB bounds;
 
-        Glyph(BlueprintData.Cell source, int rotation, BlockPos relative) {
+        Glyph(BlueprintData.Cell source, int rotation, BlockPos relative,
+            Map<String, List<BlueprintGhostTextures.Layer>[]> textures) {
             cell = dev.gtnh.factoryautomation.blueprint.BlueprintState.rotated(source, rotation);
             this.relative = relative;
-            if (cell.air()) return;
-            Block block = (Block) Block.blockRegistry.getObject(cell.block);
-            if (block != null) for (int i = 0; i < 6; i++) icons[i] = block.getIcon(i, cell.meta);
+            NBTTagCompound config = cell.settings.getCompoundTag("config");
+            for (String key : new String[] { "mFacing", "mMainFacing" }) if (config.hasKey(key))
+                config.setByte(key, (byte) BlueprintGeometry.facing(config.getByte(key), rotation));
+            faces = cell.air() ? null
+                : textures
+                    .computeIfAbsent(BlueprintGhostTextures.key(cell), key -> BlueprintGhostTextures.create(cell));
         }
     }
 }

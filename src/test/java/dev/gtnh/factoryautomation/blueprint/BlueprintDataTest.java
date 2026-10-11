@@ -2,8 +2,10 @@ package dev.gtnh.factoryautomation.blueprint;
 
 import static org.junit.Assert.*;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
@@ -213,5 +215,105 @@ public class BlueprintDataTest {
             BlueprintState.contents(settings)
                 .get(0).stackSize);
         assertEquals(12, chest.getStackInSlot(2).stackSize);
+    }
+
+    @Test
+    public void fullSizeBlueprintSharesRepeatedDescriptionsAndKeepsEveryPosition() throws Exception {
+        List<BlueprintData.Cell> cells = new ArrayList<>();
+        NBTTagCompound settings = new NBTTagCompound();
+        settings.setString("adapter", "gt");
+        settings.setInteger("machine", 2000);
+        ItemStack material = ToolBagTestItems.ordinary(1);
+        for (BlockPos p : BlueprintGeometry.region(new BlockPos(0, 0, 0), new BlockPos(511, 31, 15)))
+            cells.add(new BlueprintData.Cell(p, "gregtech:machine", 0, material, settings));
+        BlueprintData original = new BlueprintData("大型机器", cells);
+        byte[] bytes = original.encode();
+        NBTTagCompound encoded = CompressedStreamTools
+            .func_152457_a(bytes, new NBTSizeTracker(BlueprintData.MAX_EXPANDED_BYTES));
+        assertEquals(2, encoded.getInteger("version"));
+        assertEquals(
+            1,
+            encoded.getTagList("palette", 10)
+                .tagCount());
+        assertFalse(encoded.hasKey("cells"));
+        assertTrue(bytes.length < BlueprintData.MAX_BYTES);
+        BlueprintData restored = BlueprintData.decode(bytes);
+        assertEquals(BlueprintGeometry.MAX_CELLS, restored.cells.size());
+        assertEquals(
+            original.cells.get(0)
+                .write(),
+            restored.cells.get(0)
+                .write());
+        assertEquals(
+            original.cells.get(cells.size() - 1)
+                .write(),
+            restored.cellAt(new BlockPos(511, 31, 15))
+                .write());
+        restored.cells.get(0).settings.setInteger("machine", 3000);
+        assertEquals(2000, restored.cells.get(1).settings.getInteger("machine"));
+    }
+
+    @Test
+    public void legacyVersionOneBlueprintStillLoadsWithExactConfiguration() throws Exception {
+        NBTTagCompound settings = new NBTTagCompound();
+        settings.setString("customName", "中文配置");
+        BlueprintData.Cell cell = new BlueprintData.Cell(
+            new BlockPos(2, 1, -4),
+            "test:block",
+            5,
+            ToolBagTestItems.ordinary(1),
+            settings);
+        NBTTagCompound legacy = new NBTTagCompound();
+        legacy.setInteger("version", 1);
+        legacy.setString("id", "old-blueprint");
+        legacy.setString("name", "旧机器");
+        NBTTagList cells = new NBTTagList();
+        cells.appendTag(cell.write());
+        legacy.setTag("cells", cells);
+        BlueprintData restored = BlueprintData.decode(CompressedStreamTools.compress(legacy));
+        assertEquals(
+            cell.write(),
+            restored.cells.get(0)
+                .write());
+        assertEquals("old-blueprint", restored.id);
+    }
+
+    @Test
+    public void invalidPaletteIndicesIncompletePositionsAndDuplicatesAreRejected() throws Exception {
+        BlueprintData data = new BlueprintData(
+            "test",
+            Collections.singletonList(
+                new BlueprintData.Cell(
+                    new BlockPos(0, 0, 0),
+                    "test:block",
+                    0,
+                    ToolBagTestItems.ordinary(1),
+                    new NBTTagCompound())));
+        NBTTagCompound encoded = CompressedStreamTools
+            .func_152457_a(data.encode(), new NBTSizeTracker(BlueprintData.MAX_EXPANDED_BYTES));
+        for (int[] positions : new int[][] { { 0, 0, 0, 1 }, { 0, 0, 0, -1 }, { 0, 0, 0 },
+            { 0, 0, 0, 0, 0, 0, 0, 0 } }) {
+            encoded.setIntArray("positions", positions);
+            byte[] invalid = CompressedStreamTools.compress(encoded);
+            assertThrows(IllegalArgumentException.class, () -> BlueprintData.decode(invalid));
+        }
+    }
+
+    @Test
+    public void cachedItemReadDetectsReplacedPayloadAndClear() {
+        FactoryAutomation.blueprintTool = ToolBagTestItems.register(new MachineBlueprintItem());
+        ItemStack tool = new ItemStack(FactoryAutomation.blueprintTool);
+        BlueprintData first = new BlueprintData(
+            "first",
+            Collections.singletonList(
+                new BlueprintData.Cell(new BlockPos(0, 0, 0), "minecraft:air", 0, null, new NBTTagCompound())));
+        BlueprintData second = new BlueprintData("second", first.cells);
+        BlueprintTool.save(tool, first);
+        assertSame(BlueprintTool.read(tool), BlueprintTool.read(tool));
+        BlueprintTool.tag(tool)
+            .setByteArray("data", second.encode());
+        assertEquals(second.id, BlueprintTool.read(tool).id);
+        BlueprintTool.clear(tool);
+        assertNull(BlueprintTool.read(tool));
     }
 }

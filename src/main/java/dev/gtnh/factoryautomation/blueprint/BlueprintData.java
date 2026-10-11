@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,14 +21,15 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 /** Portable descriptions only: material stacks describe requirements and never contain paid resources. */
 public final class BlueprintData {
 
-    public static final int MAX_BYTES = 512 * 1024;
-    public static final int MAX_EXPANDED_BYTES = 2 * 1024 * 1024;
+    public static final int MAX_BYTES = 1024 * 1024;
+    public static final int MAX_EXPANDED_BYTES = 64 * 1024 * 1024;
     public final String id;
     public final String name;
     public final List<Cell> cells;
     public final boolean machineCapture;
     public final int frontFacing;
     public final BlockPos horizontalCenterTwice;
+    private final Map<BlockPos, Cell> positions = new LinkedHashMap<>();
 
     public BlueprintData(String name, List<Cell> cells) {
         this(name, cells, false);
@@ -60,6 +63,7 @@ public final class BlueprintData {
             maxX = Math.max(maxX, cell.relative.x);
             minZ = Math.min(minZ, cell.relative.z);
             maxZ = Math.max(maxZ, cell.relative.z);
+            positions.put(cell.relative, cell);
         }
         this.id = id;
         this.name = name;
@@ -79,16 +83,37 @@ public final class BlueprintData {
         return BlueprintGeometry.place(relative, origin, turns, horizontalCenterTwice);
     }
 
+    public Cell cellAt(BlockPos relative) {
+        return positions.get(relative);
+    }
+
     public byte[] encode() {
         NBTTagCompound tag = new NBTTagCompound();
-        tag.setInteger("version", 1);
+        tag.setInteger("version", 2);
         tag.setString("id", id);
         tag.setString("name", name);
         tag.setBoolean("machineCapture", machineCapture);
         tag.setInteger("frontFacing", frontFacing);
-        NBTTagList list = new NBTTagList();
-        for (Cell cell : cells) list.appendTag(cell.write());
-        tag.setTag("cells", list);
+        NBTTagList palette = new NBTTagList();
+        Map<NBTTagCompound, Integer> indices = new LinkedHashMap<>();
+        int[] packed = new int[cells.size() * 4];
+        int offset = 0;
+        for (Cell cell : cells) {
+            NBTTagCompound description = cell.write();
+            description.removeTag("position");
+            Integer index = indices.get(description);
+            if (index == null) {
+                index = indices.size();
+                indices.put(description, index);
+                palette.appendTag(description);
+            }
+            packed[offset++] = cell.relative.x;
+            packed[offset++] = cell.relative.y;
+            packed[offset++] = cell.relative.z;
+            packed[offset++] = index;
+        }
+        tag.setTag("palette", palette);
+        tag.setIntArray("positions", packed);
         try {
             byte[] bytes = CompressedStreamTools.compress(tag);
             if (bytes.length > MAX_BYTES) throw new IllegalArgumentException("factoryautomation.blueprint.too_large");
@@ -105,16 +130,37 @@ public final class BlueprintData {
             throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
         try {
             NBTTagCompound tag = CompressedStreamTools.func_152457_a(bytes, new NBTSizeTracker(MAX_EXPANDED_BYTES));
-            if (tag.getInteger("version") != 1 || tag.getString("id")
+            int version = tag.getInteger("version");
+            if ((version != 1 && version != 2) || tag.getString("id")
                 .length() > 40
                 || tag.getString("name")
                     .length() > 128)
                 throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
-            NBTTagList list = tag.getTagList("cells", 10);
             List<Cell> cells = new ArrayList<>();
-            if (list.tagCount() > BlueprintGeometry.MAX_CELLS)
-                throw new IllegalArgumentException("factoryautomation.blueprint.too_large");
-            for (int i = 0; i < list.tagCount(); i++) cells.add(Cell.read(list.getCompoundTagAt(i)));
+            if (version == 1) {
+                NBTTagList list = tag.getTagList("cells", 10);
+                if (list.tagCount() > BlueprintGeometry.MAX_CELLS)
+                    throw new IllegalArgumentException("factoryautomation.blueprint.too_large");
+                for (int i = 0; i < list.tagCount(); i++) cells.add(Cell.read(list.getCompoundTagAt(i)));
+            } else {
+                int[] packed = tag.getIntArray("positions");
+                NBTTagList palette = tag.getTagList("palette", 10);
+                if (packed.length % 4 != 0 || packed.length == 0
+                    || palette.tagCount() == 0
+                    || palette.tagCount() > packed.length / 4)
+                    throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+                if (packed.length / 4 > BlueprintGeometry.MAX_CELLS)
+                    throw new IllegalArgumentException("factoryautomation.blueprint.too_large");
+                for (int i = 0; i < packed.length; i += 4) {
+                    int index = packed[i + 3];
+                    if (index < 0 || index >= palette.tagCount())
+                        throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+                    NBTTagCompound cell = (NBTTagCompound) palette.getCompoundTagAt(index)
+                        .copy();
+                    cell.setIntArray("position", new int[] { packed[i], packed[i + 1], packed[i + 2] });
+                    cells.add(Cell.read(cell));
+                }
+            }
             return new BlueprintData(
                 tag.getString("id"),
                 tag.getString("name"),

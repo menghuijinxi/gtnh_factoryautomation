@@ -53,6 +53,7 @@ public final class BlueprintCapture {
                 Piece piece = trace.pieces.get(i);
                 if (!(machine instanceof MTEAssemblyLine) || i == 0 || piece.group == finalGroup)
                     positions.addAll(piece.positions);
+                if (positions.size() > BlueprintGeometry.MAX_CELLS) throw BlueprintState.error("too_large", origin);
             }
             ItemStack controller = new ItemStack(gregtech.api.GregTechAPI.sBlockMachines, 1, base.getMetaTileID());
             return capture(player, origin, new ArrayList<>(positions), controller.getDisplayName(), true);
@@ -69,6 +70,7 @@ public final class BlueprintCapture {
             if (!player.worldObj.canMineBlock(player, p.x, p.y, p.z)) throw BlueprintState.error("permission", p);
             cells.add(BlueprintState.capture(player.worldObj, p, origin, player));
         }
+        BlueprintInputMirror.captureReferences(cells, origin);
         int frontFacing = BlueprintGeometry.facingPlayer(player.rotationYaw);
         // Regions may start at a casing or contain accessories before their controller.
         BlockPos reference = origin;

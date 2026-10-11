@@ -8,8 +8,8 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 /** Integer transforms shared by capture, the client projection and the server placement plan. */
 public final class BlueprintGeometry {
 
-    public static final int MAX_CELLS = 4096;
-    public static final int MAX_EDGE = 64;
+    public static final int MAX_CELLS = 262144;
+    public static final int MAX_EDGE = 512;
 
     private BlueprintGeometry() {}
 
@@ -19,7 +19,7 @@ public final class BlueprintGeometry {
         long dz = Math.abs((long) first.z - second.z) + 1;
         if (dx > MAX_EDGE || dy > MAX_EDGE || dz > MAX_EDGE || dx * dy * dz > MAX_CELLS)
             throw new IllegalArgumentException("factoryautomation.blueprint.too_large");
-        List<BlockPos> positions = new ArrayList<>();
+        List<BlockPos> positions = new ArrayList<>((int) (dx * dy * dz));
         for (int iy = 0; iy < dy; iy++) {
             for (int iz = 0; iz < dz; iz++) {
                 for (int ix = 0; ix < dx; ix++) positions.add(

@@ -47,6 +47,7 @@ public final class BlueprintPlan {
                 throw BlueprintState.error("permission", p);
             BlueprintState.verifyBinding(source.settings, player);
             BlueprintData.Cell target = BlueprintState.rotated(source, rotation);
+            BlueprintInputMirror.relocate(target.settings, data, origin, rotation);
             BlueprintData.Cell old = BlueprintState.capture(world, p, p, player);
             if (target.air() && old.air()) continue;
             boolean same = BlueprintState.same(target, old);

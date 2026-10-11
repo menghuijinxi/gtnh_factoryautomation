@@ -31,14 +31,24 @@ public class BlueprintGeometryTest {
     public void largeVolumeAndLongThinRegionsAreRejectedBeforeAllocation() {
         assertThrows(
             IllegalArgumentException.class,
-            () -> BlueprintGeometry.region(new BlockPos(0, 0, 0), new BlockPos(16, 16, 16)));
+            () -> BlueprintGeometry.region(new BlockPos(0, 0, 0), new BlockPos(63, 63, 64)));
         assertThrows(
             IllegalArgumentException.class,
-            () -> BlueprintGeometry.region(new BlockPos(0, 0, 0), new BlockPos(64, 0, 0)));
+            () -> BlueprintGeometry.region(new BlockPos(0, 0, 0), new BlockPos(BlueprintGeometry.MAX_EDGE, 0, 0)));
         assertThrows(
             IllegalArgumentException.class,
             () -> BlueprintGeometry
                 .region(new BlockPos(Integer.MIN_VALUE, 0, 0), new BlockPos(Integer.MAX_VALUE, 0, 0)));
+    }
+
+    @Test
+    public void largeMachinesAndFullLimitRegionsFitWithoutTruncation() {
+        List<BlockPos> cube = BlueprintGeometry.region(new BlockPos(0, 0, 0), new BlockPos(31, 31, 31));
+        assertEquals(32768, cube.size());
+        List<BlockPos> maximum = BlueprintGeometry.region(new BlockPos(-255, 0, 0), new BlockPos(256, 31, 15));
+        assertEquals(BlueprintGeometry.MAX_CELLS, maximum.size());
+        assertEquals(new BlockPos(-255, 0, 0), maximum.get(0));
+        assertEquals(new BlockPos(256, 31, 15), maximum.get(maximum.size() - 1));
     }
 
     @Test

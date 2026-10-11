@@ -422,6 +422,7 @@ public final class BlueprintState {
 
     public static boolean restored(BlueprintData.Cell expected, BlueprintData.Cell actual) {
         if (!same(expected, actual)) return false;
+        if (!BlueprintInputMirror.restored(expected.settings, actual.settings)) return false;
         if (BlueprintParts.isMultipart(expected.settings)) return BlueprintParts.parts(expected.settings)
             .equals(BlueprintParts.parts(actual.settings))
             && BlueprintParts.facades(expected.settings)

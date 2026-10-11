@@ -130,6 +130,11 @@ public final class BlueprintPlacement {
             if (snapshots.size() > 1 && MinecraftForge.EVENT_BUS.post(
                 new BlockEvent.MultiPlaceEvent(snapshots, backups.get(plan.changes.get(0).position).block, player)))
                 throw new IllegalArgumentException("factoryautomation.blueprint.permission");
+            // All masters must finish configuration before mirrors cache their new MetaTileEntity instances.
+            for (BlueprintPlan.Change change : plan.changes) {
+                BlockPos p = change.position;
+                BlueprintInputMirror.finish(world.getTileEntity(p.x, p.y, p.z), change.target.settings);
+            }
             for (BlueprintPlan.Change change : plan.changes) {
                 BlueprintData.Cell actual = BlueprintState.capture(world, change.position, change.position, player);
                 if (!BlueprintState.restored(change.target, actual))

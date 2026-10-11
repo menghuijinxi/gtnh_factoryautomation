@@ -1,5 +1,9 @@
 package dev.gtnh.factoryautomation.blueprint;
 
+import java.util.Arrays;
+import java.util.Map;
+import java.util.WeakHashMap;
+
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -10,6 +14,7 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 public final class BlueprintTool {
 
     private static final String KEY = "factoryBlueprint";
+    private static final Map<ItemStack, CachedData> CACHE = new WeakHashMap<>();
 
     private BlueprintTool() {}
 
@@ -34,7 +39,14 @@ public final class BlueprintTool {
 
     public static BlueprintData read(ItemStack stack) {
         byte[] data = tag(stack).getByteArray("data");
-        return data.length == 0 ? null : BlueprintData.decode(data);
+        if (data.length == 0) return null;
+        synchronized (CACHE) {
+            CachedData cached = CACHE.get(stack);
+            if (cached != null && Arrays.equals(cached.encoded, data)) return cached.data;
+            BlueprintData decoded = BlueprintData.decode(data);
+            CACHE.put(stack, new CachedData(data, decoded));
+            return decoded;
+        }
     }
 
     public static void save(ItemStack stack, BlueprintData blueprint) {
@@ -45,6 +57,9 @@ public final class BlueprintTool {
         tag.setInteger("count", blueprint.cells.size());
         tag.removeTag("start");
         write(stack, tag);
+        synchronized (CACHE) {
+            CACHE.put(stack, new CachedData(encoded, blueprint));
+        }
     }
 
     public static void clear(ItemStack stack) {
@@ -54,6 +69,9 @@ public final class BlueprintTool {
         tag.removeTag("count");
         tag.removeTag("start");
         write(stack, tag);
+        synchronized (CACHE) {
+            CACHE.remove(stack);
+        }
     }
 
     public static BlockPos start(ItemStack stack, int dimension) {
@@ -104,5 +122,16 @@ public final class BlueprintTool {
         } else if (action == 7 || action == 8)
             tag.setInteger("rotation", Math.floorMod(rotation(stack) + (action == 7 ? 1 : -1), 4));
         write(stack, tag);
+    }
+
+    private static final class CachedData {
+
+        final byte[] encoded;
+        final BlueprintData data;
+
+        CachedData(byte[] encoded, BlueprintData data) {
+            this.encoded = Arrays.copyOf(encoded, encoded.length);
+            this.data = data;
+        }
     }
 }
