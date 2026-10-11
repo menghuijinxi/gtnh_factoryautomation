@@ -1,6 +1,8 @@
 package dev.gtnh.factoryautomation.toolbag;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -49,6 +51,29 @@ public final class ToolBagRuntime {
     public static void applySnapshot(EntityPlayer player, ToolBagSession session) {
         if (session == null) forget(player);
         else save(player, session);
+    }
+
+    /** Stored items remain carried while a selected item temporarily occupies the bag's inventory slot. */
+    public static List<ItemStack> carriedBags(EntityPlayer player) {
+        List<ItemStack> bags = new ArrayList<>();
+        if (player == null) return bags;
+        ToolBagSession active = session(player);
+        boolean containsActive = false;
+        for (ItemStack stack : player.inventory.mainInventory) {
+            if (!ToolBagContents.isBag(stack) || stack.stackSize <= 0) continue;
+            bags.add(stack);
+            containsActive |= active != null && ToolBagContents.identity(stack)
+                .equals(ToolBagContents.identity(active.bag));
+        }
+        if (active != null && !containsActive) bags.add(active.bag);
+        return bags;
+    }
+
+    /** Persist extraction from the hidden active bag as well as ordinary bag stacks, then synchronize once. */
+    public static void storageChanged(EntityPlayer player) {
+        ToolBagSession active = session(player);
+        if (active != null) save(player, active);
+        synchronize(player);
     }
 
     private static void forget(EntityPlayer player) {

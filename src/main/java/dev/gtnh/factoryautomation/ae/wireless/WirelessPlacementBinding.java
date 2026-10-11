@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.config.Configuration;
@@ -11,8 +12,10 @@ import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.event.world.BlockEvent;
 
 import dev.gtnh.factoryautomation.gui.ContainerWireless;
+import dev.gtnh.factoryautomation.toolbag.ToolBagContents;
+import dev.gtnh.factoryautomation.toolbag.ToolBagRuntime;
 
-/** Read only the placing player's carried inventory, never storage or item-source providers. */
+/** Read carried cards and our tool bags without querying remote storage or consuming the card. */
 public final class WirelessPlacementBinding {
 
     private static boolean enabled = true;
@@ -26,7 +29,8 @@ public final class WirelessPlacementBinding {
             "behavior",
             true,
             "Automatically bind placed wireless AE devices and GT hatches using the first AE memory card in the "
-                + "player's hotbar, then main backpack (slots 0-35). Never searches AE storage or other inventories. "
+                + "player's hotbar, then main backpack (slots 0-35), then carried Universal Tool Bags. "
+                + "Never searches AE storage or other inventories. "
                 + "An invalid first card does not fall back to later cards. Restart to apply changes.");
     }
 
@@ -34,6 +38,19 @@ public final class WirelessPlacementBinding {
         if (!enabled) return null;
         for (ItemStack stack : inventory) {
             if (stack != null && stack.stackSize > 0 && WirelessMemoryCards.isCard(stack)) return stack;
+        }
+        return null;
+    }
+
+    static ItemStack firstCard(EntityPlayer player) {
+        ItemStack loose = firstCard(player.inventory.mainInventory);
+        if (loose != null || !enabled) return loose;
+        for (ItemStack bag : ToolBagRuntime.carriedBags(player)) {
+            ToolBagContents contents = ToolBagContents.read(bag);
+            for (int slot = 0; slot < ToolBagContents.SIZE; slot++) {
+                ItemStack stack = contents.get(slot);
+                if (WirelessMemoryCards.isCard(stack)) return stack;
+            }
         }
         return null;
     }
@@ -50,7 +67,7 @@ public final class WirelessPlacementBinding {
     private static void queue(BlockEvent.PlaceEvent event, int x, int y, int z) {
         WirelessBinding binding = WirelessRuntime.binding(event.world.getTileEntity(x, y, z));
         if (binding == null) return;
-        ItemStack card = firstCard(event.player.inventory.mainInventory);
+        ItemStack card = firstCard(event.player);
         if (card != null) pending.add(new Placement(event, binding, card.copy()));
     }
 

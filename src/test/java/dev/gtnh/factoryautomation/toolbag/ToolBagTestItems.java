@@ -1,10 +1,18 @@
 package dev.gtnh.factoryautomation.toolbag;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.entity.player.PlayerCapabilities;
+import net.minecraft.inventory.Container;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.world.WorldServer;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.item.ToolBagItem;
@@ -54,5 +62,41 @@ public final class ToolBagTestItems {
             register(
                 new Item().setMaxStackSize(1)
                     .setMaxDamage(100)));
+    }
+
+    public static EntityPlayerMP player() throws ReflectiveOperationException {
+        Class<?> allocator = Class.forName("sun.misc.Unsafe");
+        Field field = allocator.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        Object instance = field.get(null);
+        Method allocate = allocator.getMethod("allocateInstance", Class.class);
+        BagPlayer player = (BagPlayer) allocate.invoke(instance, BagPlayer.class);
+        player.id = UUID.randomUUID();
+        player.inventory = new InventoryPlayer(player);
+        player.capabilities = new PlayerCapabilities();
+        player.worldObj = (WorldServer) allocate.invoke(instance, WorldServer.class);
+        player.inventoryContainer = new Container() {
+
+            @Override
+            public boolean canInteractWith(EntityPlayer owner) {
+                return true;
+            }
+        };
+        player.openContainer = player.inventoryContainer;
+        return player;
+    }
+
+    private static final class BagPlayer extends EntityPlayerMP {
+
+        private UUID id;
+
+        private BagPlayer() {
+            super(null, null, null, null);
+        }
+
+        @Override
+        public UUID getUniqueID() {
+            return id;
+        }
     }
 }

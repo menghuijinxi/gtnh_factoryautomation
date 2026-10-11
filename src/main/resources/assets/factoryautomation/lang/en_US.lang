@@ -235,3 +235,5 @@ factoryautomation.tool_bag.title=Universal Tool Bag
 factoryautomation.tool_bag.return=Stow
 factoryautomation.tool_bag.empty=Empty bag. Right-click to store items.
 factoryautomation.tool_bag.wheel_help=Release %s to equip - Wheel: %s / %s - Esc: cancel
+structurelib.sortedregistry.inventoryproviders.6000-factoryautomation-tool-bags=Universal Tool Bags
+structurelib.sortedregistry.inventoryproviders.6000-factoryautomation-tool-bags.tooltip=Materials and terminals in carried tool bags, including the active bag. Equipped items are counted only once.

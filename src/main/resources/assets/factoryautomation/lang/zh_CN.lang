@@ -235,3 +235,5 @@ factoryautomation.tool_bag.title=通用工具包
 factoryautomation.tool_bag.return=收起
 factoryautomation.tool_bag.empty=工具包是空的，右键放入物品
 factoryautomation.tool_bag.wheel_help=松开 %s 使用 · 滚轮翻页 %s / %s · Esc 取消
+structurelib.sortedregistry.inventoryproviders.6000-factoryautomation-tool-bags=通用工具包
+structurelib.sortedregistry.inventoryproviders.6000-factoryautomation-tool-bags.tooltip=随身通用工具包中的材料与终端，包括正在使用的工具包；手持物品不重复统计。

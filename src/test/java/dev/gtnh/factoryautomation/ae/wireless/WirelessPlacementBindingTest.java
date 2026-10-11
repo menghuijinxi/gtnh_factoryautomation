@@ -14,6 +14,7 @@ import net.minecraftforge.common.config.Configuration;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -21,6 +22,10 @@ import org.junit.rules.TemporaryFolder;
 import appeng.api.implementations.items.IMemoryCard;
 import appeng.api.implementations.items.MemoryCardMessages;
 import cpw.mods.fml.relauncher.FMLInjectionData;
+import dev.gtnh.factoryautomation.toolbag.ToolBagContents;
+import dev.gtnh.factoryautomation.toolbag.ToolBagRuntime;
+import dev.gtnh.factoryautomation.toolbag.ToolBagSession;
+import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 
 public class WirelessPlacementBindingTest {
 
@@ -32,6 +37,11 @@ public class WirelessPlacementBindingTest {
         .create(UUID.randomUUID());
     private Field minecraftHome;
     private Object originalHome;
+
+    @BeforeClass
+    public static void initializeBagFixtures() throws ReflectiveOperationException {
+        ToolBagTestItems.initializeVanillaHelper();
+    }
 
     @Before
     public void enableBinding() throws ReflectiveOperationException {
@@ -48,6 +58,7 @@ public class WirelessPlacementBindingTest {
     public void resetBinding() throws ReflectiveOperationException {
         WirelessPlacementBinding.configure(new Configuration());
         WirelessPlacementBinding.clear();
+        ToolBagRuntime.clear();
         minecraftHome.set(null, originalHome);
     }
 
@@ -141,6 +152,78 @@ public class WirelessPlacementBindingTest {
     }
 
     @Test
+    public void cardStoredInToolBagBindsWithoutSelectingOrConsumingIt() throws Exception {
+        EntityPlayer player = ToolBagTestItems.player();
+        ItemStack bag = bag(card(network));
+        player.inventory.setInventorySlotContents(12, bag);
+        NBTTagCompound original = (NBTTagCompound) bag.getTagCompound()
+            .copy();
+        assertEquals(network.id, selectedNetwork(player));
+        assertEquals(original, bag.getTagCompound());
+        assertEquals(
+            1,
+            ToolBagContents.read(bag)
+                .get(0).stackSize);
+    }
+
+    @Test
+    public void everyLooseCardKeepsPriorityOverCardsInEarlierToolBagSlots() throws Exception {
+        EntityPlayer player = ToolBagTestItems.player();
+        NetworkDirectory.Entry other = data.directory()
+            .create(network.owner);
+        player.inventory.setInventorySlotContents(0, bag(card(network)));
+        player.inventory.setInventorySlotContents(35, card(other));
+        assertEquals(other.id, selectedNetwork(player));
+        player.inventory.setInventorySlotContents(35, new ItemStack(new MemoryCard()));
+        assertNull(selectedNetwork(player));
+    }
+
+    @Test
+    public void storedCardsFollowBagAndInternalSlotOrderWithoutFallingBackFromInvalidFirstCard() throws Exception {
+        EntityPlayer player = ToolBagTestItems.player();
+        NetworkDirectory.Entry other = data.directory()
+            .create(network.owner);
+        player.inventory.setInventorySlotContents(30, bag(card(other)));
+        ItemStack first = bag(ToolBagTestItems.ordinary(5), card(network), card(other));
+        player.inventory.setInventorySlotContents(8, first);
+        assertEquals(network.id, selectedNetwork(player));
+        ToolBagContents contents = ToolBagContents.read(first);
+        contents.set(0, new ItemStack(ToolBagTestItems.register(new MemoryCard())));
+        contents.write(first);
+        assertNull(selectedNetwork(player));
+        contents.set(0, card(network));
+        contents.get(0)
+            .getTagCompound()
+            .setString("world", "other-world");
+        contents.write(first);
+        assertNull(selectedNetwork(player));
+    }
+
+    @Test
+    public void activeBagCardIsFoundWhileItsSelectedBlockOccupiesTheHotbar() throws Exception {
+        EntityPlayer player = ToolBagTestItems.player();
+        ItemStack bag = bag(ToolBagTestItems.ordinary(5), card(network));
+        ToolBagSession session = new ToolBagSession(bag, 2);
+        ItemStack selected = session.select(0, null);
+        player.inventory.setInventorySlotContents(2, selected);
+        ToolBagRuntime.applySnapshot(player, session);
+        assertEquals(network.id, selectedNetwork(player));
+        assertSame(selected, player.inventory.getStackInSlot(2));
+        assertEquals(5, selected.stackSize);
+    }
+
+    @Test
+    public void disabledPlacementBindingDoesNotSearchToolBags() throws Exception {
+        EntityPlayer player = ToolBagTestItems.player();
+        player.inventory.setInventorySlotContents(4, bag(card(network)));
+        Configuration config = new Configuration();
+        config.get("behavior", "autoBindFromFirstMemoryCard", true)
+            .set(false);
+        WirelessPlacementBinding.configure(config);
+        assertNull(selectedNetwork(player));
+    }
+
+    @Test
     public void configDefaultsToEnabledAndPersistsExplicitDisableAlongsideExistingRegistration() throws Exception {
         File file = new File(temporary.getRoot(), "factoryautomation-wireless.cfg");
         Configuration config = new Configuration(file);
@@ -170,8 +253,20 @@ public class WirelessPlacementBindingTest {
         return WirelessMemoryCards.readNetwork(WirelessPlacementBinding.firstCard(carried), data, entry -> true);
     }
 
+    private UUID selectedNetwork(EntityPlayer player) {
+        return WirelessMemoryCards.readNetwork(WirelessPlacementBinding.firstCard(player), data, entry -> true);
+    }
+
+    private static ItemStack bag(ItemStack... items) {
+        ItemStack bag = ToolBagTestItems.bag();
+        ToolBagContents contents = new ToolBagContents();
+        for (int slot = 0; slot < items.length; slot++) contents.set(slot, items[slot]);
+        contents.write(bag);
+        return bag;
+    }
+
     private ItemStack card(NetworkDirectory.Entry entry) {
-        ItemStack stack = new ItemStack(new MemoryCard());
+        ItemStack stack = new ItemStack(ToolBagTestItems.register(new MemoryCard()));
         ((IMemoryCard) stack.getItem())
             .setMemoryCardContents(stack, WirelessCardData.SETTINGS, WirelessCardData.save(data.worldId(), entry));
         return stack;

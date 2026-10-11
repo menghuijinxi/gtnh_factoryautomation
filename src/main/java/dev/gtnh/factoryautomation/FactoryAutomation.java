@@ -27,6 +27,7 @@ import dev.gtnh.factoryautomation.network.PreviewNetwork;
 import dev.gtnh.factoryautomation.network.ToolBagNetwork;
 import dev.gtnh.factoryautomation.network.WirelessNetwork;
 import dev.gtnh.factoryautomation.proxy.CommonProxy;
+import dev.gtnh.factoryautomation.toolbag.ToolBagMaterials;
 import dev.gtnh.factoryautomation.toolbag.ToolBagRuntime;
 import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 import dev.gtnh.factoryautomation.upgrade.UpgradeService;
@@ -77,6 +78,7 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         WirelessContent.init();
+        ToolBagMaterials.register();
         cpw.mods.fml.common.event.FMLInterModComms
             .sendMessage("Waila", "register", "dev.gtnh.factoryautomation.ae.wireless.WirelessWaila.register");
         WirelessRuntime wireless = new WirelessRuntime();
