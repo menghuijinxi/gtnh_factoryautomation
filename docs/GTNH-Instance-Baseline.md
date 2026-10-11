@@ -34,6 +34,8 @@
 
 2026-10-08 补充 CropsNH `2.0.129`：日常实例及 modTest 的 JAR 文件名一致，已读取 modTest 的 `mcmod.info` 并用本地 JAR 和对应 tag 源码核对分级农场组件 API，详见[CropsNH 适配说明](CropsNH-Tiered-Components.md)。
 
+2026-10-12 补充 ServerUtilities `2.4.13`：只读核对日常实例 JAR 的 `mcmod.info`，并用 `javap` 和对应 tag 源码核对团队 API，作为[网页设备团队适配设计](Web-Device-API-and-AE-Design.md)的基线。
+
 | 项目 | 已安装版本 | `.minecraft/mods` 中的文件 |
 | --- | --- | --- |
 | GT5-Unofficial / GregTech | **5.09.54.183** | `gregtech-5.09.54.183.jar` |
@@ -47,6 +49,7 @@
 | NotEnoughItems | `2.8.145-GTNH` | `NotEnoughItems-2.8.145-GTNH.jar` |
 | IndustrialCraft 2 | `2.2.828-experimental` | `industrialcraft-2-2.2.828-experimental.jar` |
 | Applied Energistics 2 | `rv3-beta-1073-GTNH` | `appliedenergistics2-rv3-beta-1073-GTNH.jar` |
+| ServerUtilities | `2.4.13` | `ServerUtilities-2.4.13.jar` |
 | lwjgl3ify | `3.0.35` | `lwjgl3ify-3.0.35.jar` |
 | Hodgepodge | `2.7.211` | `hodgepodge-2.7.211.jar` |
 | UniMixins | 文件名标识 `0.3.1` | `+unimixins-all-1.7.10-0.3.1.jar` |
