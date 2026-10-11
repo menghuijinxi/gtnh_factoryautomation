@@ -2,6 +2,7 @@ package dev.gtnh.portprobe;
 
 import java.nio.charset.StandardCharsets;
 
+import dev.gtnh.portprobe.updates.UpdateHttp;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
@@ -15,6 +16,7 @@ import io.netty.handler.codec.http.QueryStringDecoder;
 
 public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 
+    private boolean answered;
     private static final String PAGE = "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\">"
         + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         + "<title>同端口 HTTP 测试</title><style>body{font:18px system-ui;margin:60px auto;padding:0 24px;max-width:760px;line-height:1.7;background:#f4f7fa;color:#203040}"
@@ -27,6 +29,9 @@ public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttp
 
     @Override
     protected void channelRead0(ChannelHandlerContext context, FullHttpRequest request) {
+        // Every response closes the connection. Ignore pipelined requests while an async download runs.
+        if (answered) return;
+        answered = true;
         HttpResponseStatus status = HttpResponseStatus.OK;
         String contentType = "application/json; charset=utf-8";
         String body;
@@ -47,6 +52,7 @@ public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttp
                 reply(context, head, HttpResponseStatus.BAD_REQUEST, contentType, "{\"error\":\"bad_request\"}", false);
                 return;
             }
+            if (UpdateHttp.handle(context, path, head)) return;
             if ("/".equals(path)) {
                 contentType = "text/html; charset=utf-8";
                 body = PAGE;

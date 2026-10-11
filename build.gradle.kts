@@ -37,11 +37,13 @@ val testPortProbe = tasks.register<Test>("testPortProbe") {
     description = "Verify the standalone Minecraft-port HTTP probe."
     testClassesDirs = portProbeTest.output.classesDirs
     classpath = portProbeTest.runtimeClasspath
+    inputs.files(fileTree("build/libs") { include("gtnh-mod-sync-*.exe") })
+    inputs.files(fileTree("build/updater/Release") { include("sync_tests.exe") })
 }
 tasks.register<Jar>("portProbeJar") {
     description = "Build the standalone server-only HTTP probe without bundling Factory Automation."
     dependsOn(testPortProbe)
-    archiveFileName.set("singleport-http-probe-0.1.0.jar")
+    archiveFileName.set("singleport-http-probe-0.2.0.jar")
     from(portProbe.output)
     manifest.attributes(
         "FMLCorePlugin" to "dev.gtnh.portprobe.core.PortProbeLoadingPlugin",

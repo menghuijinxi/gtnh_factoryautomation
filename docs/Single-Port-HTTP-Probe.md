@@ -1,14 +1,14 @@
 # 同端口 HTTP 测试 mod
 
-日期：2026-10-11。目标：GTNH 2.9.0-RC-1、Forge 10.13.4.1614、Minecraft 1.7.10、Java 25。
+日期：2026-10-12。目标：GTNH 2.9.0-RC-1、Forge 10.13.4.1614、Minecraft 1.7.10、Java 25。
 
-发行文件：`build/libs/singleport-http-probe-0.1.0.jar`。
+发行文件：`build/libs/singleport-http-probe-0.2.0.jar`。
 
-这是单独的服务端测试 mod，mod ID 为 `singleporthttpprobe`。客户端不需要安装，可以与 Factory Automation 一起使用。它在原有 Minecraft TCP 监听入口识别 HTTP，然后返回一个静态页面和只读状态 JSON；没有端口配置，也不创建新的监听端口。
+这是单独的服务端 mod，mod ID 为 `singleporthttpprobe`。客户端不需要安装，可以与 Factory Automation 一起使用。它在原有 Minecraft TCP 监听入口识别 HTTP，然后提供页面、只读状态 JSON 和共用 mod 更新服务；没有端口配置，也不创建新的监听端口。0.2.0 的更新功能及 C++ EXE 见[安装与使用](Client-Mod-Sync.md)。
 
 ## 安装与访问
 
-1. 停止服务器，在服务端 `mods/` 目录放入 `singleport-http-probe-0.1.0.jar`，再启动服务器。先使用独立测试实例验证安装；不要在游戏运行时替换 JAR。
+1. 停止服务器，移出旧的 0.1.0，在服务端 `mods/` 目录放入 `singleport-http-probe-0.2.0.jar`，再启动服务器。先使用独立测试实例验证安装；不要在游戏运行时替换 JAR。
 2. 查看启动日志，应出现 `HTTP probe hook installed` 和 `HTTP probe attached to the existing Minecraft TCP listener`。如果提示 `hook was NOT installed`，连接入口不匹配，需要提供该段日志排查。
 3. 浏览器明确输入 **[http://vat-n68.mutong1.com:21134/](http://vat-n68.mutong1.com:21134/)**，应显示“同端口 HTTP 访问成功”。本测试版只提供 HTTP，地址不要写成 HTTPS；浏览器自动升级为 HTTPS 时，需要允许该地址使用 HTTP。
 4. 状态接口：**[http://vat-n68.mutong1.com:21134/api/v1/status](http://vat-n68.mutong1.com:21134/api/v1/status)**。
@@ -16,10 +16,10 @@
 状态成功示例：
 
 ```json
-{"ok":true,"mod":"singleporthttpprobe","version":"0.1.0","minecraft":"1.7.10","transport":"http","sharedMinecraftPort":true}
+{"ok":true,"mod":"singleporthttpprobe","version":"0.2.0","minecraft":"1.7.10","transport":"http","sharedMinecraftPort":true}
 ```
 
-服务器停止后页面与接口也会停止。此阶段仅验证 HTTP 可达性，后续 HTTPS、更新下载、身份认证及 AE 功能见[可行性报告](Single-Port-HTTP-Launcher-and-AE-Feasibility.md)。
+服务器停止后页面与接口也会停止。0.1.0 已验证公网 HTTP 可达性；0.2.0 新增签名清单和下载，HTTPS、身份认证及 AE 功能仍见[可行性报告](Single-Port-HTTP-Launcher-and-AE-Feasibility.md)。
 
 ## 如何判断结果
 
@@ -60,6 +60,6 @@ GET/HEAD 支持页面与状态接口；未知路径返回 404，其他方法返�
 
 ## 验证范围
 
-Java 25 运行的 7 项测试已通过，覆盖 HTTP 分片、Minecraft 分片及数据保留、旧版 ping、连接激活次数、HTTP 状态/HEAD/错误路由、配置关闭和目标 Forge 入口字节码转换。
+Java 25 运行的 11 项测试已通过，覆盖 HTTP 分片、Minecraft 分片及数据保留、旧版 ping、连接激活次数、HTTP 状态/HEAD/错误路由、配置关闭、目标 Forge 入口字节码转换、自动签名快照、实际 C++ EXE 下载与版本同步、Prism 包装命令和 246 个实际 GTNH JAR 的身份校验。更新器 CTest 另验证匹配、冲突、路径安全、摘要和中断恢复。
 
 另在测试进程中加载经过转换的实际 Forge `NetworkSystem` 和其 TCP 初始化器，使用真实回环 TCP 连接确认：同一个监听端口返回状态 JSON；HTTP 不创建 `NetworkManager`；游戏分支正确进入 `HANDSHAKING` 并保留原分包器和连接管理器。该测试不启动整合包或加载存档，不能替代目标托管服务器的 Forge 入服、其他 coremod 兼容性及公网验收。
