@@ -103,7 +103,7 @@ timeout → legacy_query → splitter → decoder → prepender → encoder → 
 
 优先研究在确定协议之后再创建对应的业务管线；若采用先建立原管线再切换的方式，必须证明 Minecraft 管理对象及处理器被完整清理。早期分流器应限制在服务器 TCP 入口，避免影响客户端出站连接和单人游戏的本地内存连接。
 
-建议把职责划成连接分流、HTTP 路由、更新文件服务、网页会话、AE 适配五个模块。更新接口不依赖 AE 网络是否上线；AE 接口通过独立服务边界复用现有接入点与网络目录。
+连接分流、HTTP 路由、更新文件服务、网页会话、通用设备 API、权限和团队等公共功能统一放入现有仅服务端更新 mod；ME 网页接口方块及 AE 提供者放入现有 Factory Automation，通过服务端 Java API 注册，部署沿用两个现有 mod。更新接口不依赖 AE 网络是否上线；AE 提供者按当前实际网格执行授权与操作。
 
 本项目已有 `WirelessNetwork` 在 Netty 消息处理时入队、在 `ServerTickEvent` 执行世界操作的模式，适合沿用，但 Web 请求需要另设有界队列、超时和用户配额。
 

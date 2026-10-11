@@ -6,9 +6,9 @@
 
 ## 1. 选定方案
 
-在现有同端口服务上增加通用网页设备平台。其他 mod 注册设备类型、视图、操作和权限判断，并登记实际设备实例；平台统一负责登录、会话、团队判断、路由、主线程调度和前端展示。
+在现有仅服务端更新 mod **Single Port HTTP Probe** 内增加通用网页设备平台和公开 Java API。其他 mod 注册设备类型、视图、操作和权限判断，并登记实际设备实例；平台统一负责登录、会话、团队判断、路由、主线程调度和前端展示。
 
-首个设备为新的 **ME 网页接口方块**：用线缆接入 AE，网页展示库存、可合成目录、CPU 和合成进度，支持预览与确认下单。合成成品留在原 AE 网络。方块自动出现在有权限玩家的页面中，玩家无需逐个绑定网络。
+首个设备为现有双端 mod **Factory Automation** 内新增的 **ME 网页接口方块**：用线缆接入 AE，网页展示库存、可合成目录、CPU 和合成进度，支持预览与确认下单。合成成品留在原 AE 网络。方块自动出现在有权限玩家的页面中，玩家无需逐个绑定网络。部署沿用这两个现有 mod。
 
 浏览器通过微软登录证明 Minecraft Java 身份，取得的正版 UUID 作为唯一权限主体。**AE 网页访问默认开启“仅同团队访问”，同时检查当前 AE 权限；只有玩家手动关闭该选项后才解除团队限制。** 其他设备可选仅本人、指定团队或所有已登录玩家可见。团队条件与设备自身权限同时满足才允许访问。
 
@@ -18,26 +18,34 @@ flowchart LR
     Game[游戏客户端] --> Port
     Port --> MC[原 Minecraft 协议管线]
     Port --> Web[HTTP / HTTPS 网页平台]
+    subgraph ServerMod[仅服务端更新 mod：Single Port HTTP Probe]
     Web --> Auth[微软登录与 Minecraft UUID]
     Web --> Queue[有界主线程任务队列]
     Queue --> Registry[设备注册与访问策略]
-    Registry --> AE[ME 网页接口方块]
-    Registry --> Other[其他 mod 的设备提供者]
     Registry --> Teams[可注册的团队提供者]
+    end
+    subgraph SharedMod[现有双端 mod：Factory Automation]
+    AE[ME 网页接口方块与 AE 适配]
+    end
+    Registry --> AE
+    Registry --> Other[其他 mod 的设备提供者]
     AE --> Grid[当前连接的 AE 网络]
 ```
 
 ## 2. 代码与制品边界
 
-| 部分 | 职责与依赖 |
-| --- | --- |
-| `web-api` | 稳定 Java 接口和不可变 DTO；不依赖 AE、ServerUtilities、Netty 或前端框架 |
-| 同端口网页平台 | 扩展现有服务端专用 JAR，运行时包含一份 API；处理 HTTP/HTTPS、身份、设备目录、会话与任务调度 |
-| Factory Automation 的 AE 适配 | 注册方块、TileEntity、配方、游戏内设置界面和 AE 提供者；新增方块需客户端与服务端都有对应版本 |
-| ServerUtilities 团队适配 | 可选服务端适配，固定 2.4.13 API；未安装时其他权限模式仍可使用 |
-| 静态前端 | 随平台 JAR 发布；按设备类型的视图描述展示数据和允许的操作 |
+| 现有 mod | 安装位置 | 职责 |
+| --- | --- | --- |
+| Single Port HTTP Probe，`singleporthttpprobe` | 仅服务器 | 现有同端口分流和更新服务；公开设备 API/DTO、登录与会话、通用权限策略、团队提供者注册、ServerUtilities 适配、设备目录、任务调度、通用订单日志与静态网页 |
+| Factory Automation，`factoryautomation` | 客户端和服务器 | ME 网页接口方块、物品、TileEntity、配方与游戏内界面；服务端 AE 提供者负责当前网格、AE 权限、库存、合成规划/提交、CPU 状态及 crafting ID 恢复 |
 
-其他 mod 编译时引用单独发布的 API 开发制品，运行时使用平台提供的类，不把 API 重复打包进各自 JAR。注册代码隔离在服务端适配类中，确认平台存在后再加载；客户端入口、公共字段和方法签名不引用仅在服务端提供的 API。平台未安装时，原 mod 和游戏方块仍可正常加载。
+API 是更新 mod 内的代码包，建议位置 `port-probe/src/main/java/dev/gtnh/portprobe/api/web/`；稳定接口和不可变 DTO 不依赖 AE、ServerUtilities、Netty 或前端框架。通用实现放在同一源码集的 `web/`、`auth/`、`teams/` 等包中，静态页面随该 JAR 发布。AE 方块和提供者放在现有 `src/main/java/dev/gtnh/factoryautomation/ae/web/`。这些位置为待实现的组织约定，部署制品沿用现有两个 JAR。
+
+其他 mod 编译时以 `compileOnly` 引用现有更新 mod 的开发 JAR，运行时使用它提供的 API；API 类只打包到更新 mod。Factory Automation 可选地声明 `after:singleporthttpprobe`，在服务端确认更新 mod 存在后才加载 AE 网页注册适配类。方块本体、客户端入口、公共字段和方法签名不引用该服务端 API；客户端继续仅安装 Factory Automation，更新 mod 不加入客户端同步清单。缺少更新 mod 时方块保留但网页功能不可用。
+
+更新 mod 的公共实现通过已注册的提供者调用设备，不直接引用 AE 类，因此单独安装时仍可提供更新及其他设备服务。通用订单持久化和玩家代理生命周期由它维护，AE 的 `PlayerSource`、规划对象和 crafting link 操作封装在 Factory Automation 的服务端适配中。ServerUtilities 适配在更新 mod 内按是否安装可选加载；其他团队 mod 也通过同一 API 注册。
+
+构建继续使用现有 `portProbe` 与 `main` 源码集及各自 JAR 任务。增加实际 Minecraft 类或成员访问后，为服务端源码集配置相应重混淆发布流程；当前 HTTP 探测 JAR 无这些成员引用，不能以原构建假定新增世界功能已可在正式环境运行。
 
 设备提供者作为服务端受信任的 mod 代码运行，注册权限判断不能替代平台的会话检查。第一版不向其他 mod 开放任意网页脚本执行；通用视图覆盖表格、字段、状态、进度和表单，AE 使用平台自带的专用面板。
 
@@ -211,13 +219,14 @@ AE 注册 `items`、`craftables`、`cpus`、`crafting` 视图以及 `craft.plan`
 
 ## 10. 实施顺序与验收
 
-1. 实现 API、设备目录、主线程调度及 ServerUtilities 团队适配；用示例设备验证第三方类型注册、实例卸载和团队权限。
-2. 实现 HTTPS 与微软 Minecraft 身份验证；用真实正版账号核对 UUID，确认公网仍只监听游戏端口并且原入服正常。
-3. 增加 ME 网页接口方块和只读视图，验证默认团队限制、手动关闭与重新开启、不同安全卡、无安全终端、退队、多个接口、合网及分网。
-4. 实现预览、提交、离线 Web 玩家代理、独立玩家订单日志及恢复；在独立 GTNH 副本完成下列操作验收后发布第一版。
+1. 在现有更新 mod 内实现 API、设备目录、主线程调度及 ServerUtilities 团队适配；用测试提供者验证第三方类型注册、实例卸载和团队权限。
+2. 在该更新 mod 内实现 HTTPS 与微软 Minecraft 身份验证；用真实正版账号核对 UUID，确认公网仍只监听游戏端口并且原入服正常。
+3. 在 Factory Automation 内增加 ME 网页接口方块、服务端注册适配及只读视图，验证默认团队限制、手动关闭与重新开启、不同安全卡、无安全终端、退队、多个接口、合网及分网。
+4. 更新 mod 提供通用任务、玩家代理与订单日志，Factory Automation 完成 AE 预览、提交及状态恢复；在独立 GTNH 副本完成下列操作验收后发布第一版。
 
 | 必须验证的行为 | 通过标准 |
 | --- | --- |
+| 两个现有 mod 的部署边界 | 服务器安装两个现有 JAR，客户端仅安装 Factory Automation；客户端缺少更新 mod 时正常加载；公共 API 只存在于更新 JAR；更新服务可独立于 AE 方块提供者启动 |
 | 本人、其他玩家与同团队 | 每个视图与操作权限正确；知道设备/任务 ID 也不能越权 |
 | 默认团队限制与开关 | 新设备和缺失 NBT 字段时默认开启；关闭后解除团队条件但保留 AE 检查；重新开启或退队后未授权访问及预览立即失效 |
 | 无安全终端及安全缓存启动 | 无终端时仍默认拒绝非同团队玩家；手动关闭团队限制后遵循 AE 开放规则；初始化期间不短暂泄漏 |
