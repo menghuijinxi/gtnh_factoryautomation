@@ -43,7 +43,7 @@ val testPortProbe = tasks.register<Test>("testPortProbe") {
 tasks.register<Jar>("portProbeJar") {
     description = "Build the standalone server-only HTTP probe without bundling Factory Automation."
     dependsOn(testPortProbe)
-    archiveFileName.set("singleport-http-probe-0.2.0.jar")
+    archiveFileName.set("singleport-http-probe-0.3.0.jar")
     from(portProbe.output)
     manifest.attributes(
         "FMLCorePlugin" to "dev.gtnh.portprobe.core.PortProbeLoadingPlugin",

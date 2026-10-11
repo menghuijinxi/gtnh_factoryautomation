@@ -9,6 +9,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.ByteToMessageDecoder;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.ssl.SslHandler;
 
 public final class ProtocolDetector extends ByteToMessageDecoder {
 
@@ -34,6 +35,32 @@ public final class ProtocolDetector extends ByteToMessageDecoder {
         boolean possibleHttp = false;
         int size = input.readableBytes();
         if (size == 0) return;
+        int tls = clientHello(input);
+        if (tls == 0) return;
+        if (tls > 0) {
+            SslHandler handler = ProbeTls.handler();
+            ProbeSettings.tls(
+                context.channel()
+                    .remoteAddress(),
+                handler == null ? "certificate_not_configured" : "client_hello_detected");
+            if (handler == null) {
+                input.skipBytes(size);
+                context.close();
+                return;
+            }
+            handler.handshakeFuture()
+                .addListener(
+                    future -> ProbeSettings.tls(
+                        context.channel()
+                            .remoteAddress(),
+                        future.isSuccess() ? "handshake_succeeded" : "handshake_failed"));
+            context.pipeline()
+                .addAfter(context.name(), "http_probe_tls", handler);
+            installHttp(context, "http_probe_tls");
+            context.pipeline()
+                .remove(this);
+            return;
+        }
         for (byte[] method : METHODS) {
             boolean matches = true;
             for (int i = 0; i < Math.min(size, method.length); i++) {
@@ -47,12 +74,7 @@ public final class ProtocolDetector extends ByteToMessageDecoder {
                 ProbeSettings.detected(
                     context.channel()
                         .remoteAddress());
-                context.pipeline()
-                    .addAfter(context.name(), "http_probe_codec", new HttpServerCodec(4096, 8192, 4096));
-                context.pipeline()
-                    .addAfter("http_probe_codec", "http_probe_body", new HttpObjectAggregator(4096));
-                context.pipeline()
-                    .addAfter("http_probe_body", "http_probe_request", new ProbeHttpHandler());
+                installHttp(context, context.name());
                 context.pipeline()
                     .remove(this);
                 return;
@@ -73,6 +95,46 @@ public final class ProtocolDetector extends ByteToMessageDecoder {
         // ByteToMessageDecoder forwards its unread cumulative bytes on removal.
         context.pipeline()
             .remove(this);
+    }
+
+    // -1: Minecraft/HTTP; 0: incomplete TLS prefix; 1: TLS handshake record starting with ClientHello.
+    private static int clientHello(ByteBuf input) {
+        int size = input.readableBytes();
+        int start = input.readerIndex();
+        if (input.getUnsignedByte(start) != 22) return -1;
+        if (size < 2) return 0;
+        // A Minecraft packet of length 22 starts with packet ID 0, not TLS's version major 3.
+        if (input.getUnsignedByte(start + 1) != 3) return -1;
+        if (size < 3) return 0;
+        int minor = input.getUnsignedByte(start + 2);
+        if (minor < 1 || minor > 3) return -1;
+        if (size < 5) return 0;
+        int recordLength = input.getUnsignedShort(start + 3);
+        if (recordLength < 1 || recordLength > 16384) return -1;
+        if (size < 6) return 0;
+        if (input.getUnsignedByte(start + 5) != 1) return -1;
+        // Handshake messages may span TLS records; only inspect bytes contained in the first record.
+        if (recordLength >= 4) {
+            if (size < 9) return 0;
+            int helloLength = input.getUnsignedMedium(start + 6);
+            if (helloLength < 41 || helloLength > 131072) return -1;
+        }
+        if (recordLength >= 6) {
+            if (size < 11) return 0;
+            if (input.getUnsignedByte(start + 9) != 3) return -1;
+            int helloMinor = input.getUnsignedByte(start + 10);
+            if (helloMinor < 1 || helloMinor > 3) return -1;
+        }
+        return 1;
+    }
+
+    private static void installHttp(ChannelHandlerContext context, String previous) {
+        context.pipeline()
+            .addAfter(previous, "http_probe_codec", new HttpServerCodec(4096, 8192, 4096));
+        context.pipeline()
+            .addAfter("http_probe_codec", "http_probe_body", new HttpObjectAggregator(4096));
+        context.pipeline()
+            .addAfter("http_probe_body", "http_probe_request", new ProbeHttpHandler());
     }
 
     @Override

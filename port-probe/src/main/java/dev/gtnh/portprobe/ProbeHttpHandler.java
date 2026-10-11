@@ -13,25 +13,28 @@ import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.QueryStringDecoder;
+import io.netty.handler.ssl.SslHandler;
 
 public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 
     private boolean answered;
     private static final String PAGE = "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\">"
         + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        + "<title>同端口 HTTP 测试</title><style>body{font:18px system-ui;margin:60px auto;padding:0 24px;max-width:760px;line-height:1.7;background:#f4f7fa;color:#203040}"
+        + "<title>同端口 %s 测试</title><style>body{font:18px system-ui;margin:60px auto;padding:0 24px;max-width:760px;line-height:1.7;background:#f4f7fa;color:#203040}"
         + "article{background:white;padding:32px;border-radius:16px}h1{color:#15803d}a{color:#2563eb}</style>"
-        + "<article><h1>同端口 HTTP 访问成功</h1><p>你已通过 Minecraft 的 TCP 端口访问到服务器中的测试 mod。</p>"
+        + "<article><h1>同端口 %s 访问成功</h1><p>你已通过 Minecraft 的 TCP 端口访问到服务器中的测试 mod。</p>"
         + "<p>版本："
         + ProbeSettings.VERSION
         + "</p><p><a href=\"/api/v1/status\">查看状态接口</a></p>"
-        + "<p>这表示当前入口允许本次 HTTP 请求到达游戏进程。后续可在此基础上增加更新下载和 AE 网页操作。</p></article></html>";
+        + "<p>后续可在此基础上增加 AE 网页操作。</p></article></html>";
 
     @Override
     protected void channelRead0(ChannelHandlerContext context, FullHttpRequest request) {
         // Every response closes the connection. Ignore pipelined requests while an async download runs.
         if (answered) return;
         answered = true;
+        boolean https = context.pipeline()
+            .get(SslHandler.class) != null;
         HttpResponseStatus status = HttpResponseStatus.OK;
         String contentType = "application/json; charset=utf-8";
         String body;
@@ -55,10 +58,14 @@ public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttp
             if (UpdateHttp.handle(context, path, head)) return;
             if ("/".equals(path)) {
                 contentType = "text/html; charset=utf-8";
-                body = PAGE;
+                body = String.format(PAGE, https ? "HTTPS" : "HTTP", https ? "HTTPS" : "HTTP");
             } else if ("/api/v1/status".equals(path)) {
                 body = "{\"ok\":true,\"mod\":\"singleporthttpprobe\",\"version\":\"" + ProbeSettings.VERSION
-                    + "\",\"minecraft\":\"1.7.10\",\"transport\":\"http\",\"sharedMinecraftPort\":true}";
+                    + "\",\"minecraft\":\"1.7.10\",\"transport\":\""
+                    + (https ? "https" : "http")
+                    + "\",\"tlsAvailable\":"
+                    + ProbeTls.available()
+                    + ",\"sharedMinecraftPort\":true}";
             } else {
                 status = HttpResponseStatus.NOT_FOUND;
                 body = "{\"error\":\"not_found\"}";

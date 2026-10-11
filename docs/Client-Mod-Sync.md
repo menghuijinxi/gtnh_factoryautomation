@@ -1,6 +1,6 @@
 # 共用 mod 自动同步：安装与使用
 
-当前版本：服务端 `singleport-http-probe-0.2.0.jar`，Windows x64 更新器 `gtnh-mod-sync-0.1.1.exe`。默认填写服务器地址、选择实例即可同步，无需填写公钥指纹。目标基线为 GTNH 2.9.0-RC-1 / Minecraft 1.7.10。更新器使用 C++20、原生 Win32 界面和 MSVC Release `/MT`，C/C++ 运行库、标准库、JSON 和 ZIP 库均静态链接；仅调用 Windows 10/11 自带系统 DLL，无需安装 VC 运行库、Qt 或其他依赖。
+当前版本：服务端 `singleport-http-probe-0.3.0.jar`，Windows x64 更新器 `gtnh-mod-sync-0.1.1.exe`。0.3.0 保留 0.2.0 的更新协议，新增可选同端口 HTTPS，测试方式见[探测说明](Single-Port-HTTP-Probe.md)。默认填写服务器地址、选择实例即可同步，无需填写公钥指纹。目标基线为 GTNH 2.9.0-RC-1 / Minecraft 1.7.10。更新器使用 C++20、原生 Win32 界面和 MSVC Release `/MT`，C/C++ 运行库、标准库、JSON 和 ZIP 库均静态链接；仅调用 Windows 10/11 自带系统 DLL，无需安装 VC 运行库、Qt 或其他依赖。
 
 ## 同步规则
 
@@ -13,7 +13,7 @@
 
 ## 服务端安装
 
-1. 停服，将旧的 `singleport-http-probe-0.1.0.jar` 移出 `mods/`，放入新的 `singleport-http-probe-0.2.0.jar`。同一 mod ID 只保留一个版本，客户端不用安装它。
+1. 停服，将旧版本移出 `mods/`，放入新的 `singleport-http-probe-0.3.0.jar`。同一 mod ID 只保留一个版本，客户端不用安装它。
 2. 启动服务器。日志应包含 `HTTP probe hook installed`、`HTTP probe attached to the existing Minecraft TCP listener`，随后出现 `Common-mod update snapshot ready. TRUSTED KEY FINGERPRINT: <64位十六进制>`。清单准备期间更新接口返回 503，失败则日志记录原因并拒绝发布不完整清单。
 3. 已有地址继续使用 `http://vat-n68.mutong1.com:21134`，没有新增端口。EXE 使用 `/updates/v1/manifest` 和 `/updates/v1/objects/<sha256>`，无需向玩家分发公钥指纹。
 
@@ -81,7 +81,7 @@ Prism 变量和包装机制依据：[官方自定义命令文档](https://prisml
 
 替换前把原 JAR 移入 `.gtnh-mod-sync/backup/`，记录 `transaction.json`。安装失败立即恢复；进程被杀后，下次同步先回滚未完成事务，再重新检查。包装命令遇到未完成事务会拒绝启动。备份保留最近一轮替换文件；后续同步可能覆盖旧备份。不要在游戏运行或事务未完成时手动删除这个工作目录。
 
-清单签名和文件 SHA-256 由程序自动校验。默认信任填写的服务器地址，不核对发布者身份；需要严格身份校验时，可选择在配置文件填写 `fingerprint` 或使用 `--fingerprint <64位指纹>`，不影响默认使用流程。HTTP 上的文件是公开传输，不包含账号或世界数据；HTTPS 和 AE 网页操作仍未实现。
+清单签名和文件 SHA-256 由程序自动校验。默认信任填写的服务器地址，不核对发布者身份；需要严格身份校验时，可选择在配置文件填写 `fingerprint` 或使用 `--fingerprint <64位指纹>`，不影响默认使用流程。HTTP 上的文件是公开传输，不包含账号或世界数据；0.3.0 的 HTTPS 已本地验证，正式证书、公网 HTTPS 与 AE 网页操作仍待验收或实现。自签探测证书只用于测试，更新器继续使用原来的 HTTP 地址。
 
 ## 构建与验证
 

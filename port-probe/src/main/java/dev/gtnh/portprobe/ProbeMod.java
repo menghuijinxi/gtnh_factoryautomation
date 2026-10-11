@@ -1,5 +1,6 @@
 package dev.gtnh.portprobe;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -78,14 +79,56 @@ public final class ProbeMod {
             16777216,
             "Per-download bandwidth limit; at most two update IO workers.");
         if (config.hasChanged()) config.save();
+        configureTls(event);
+    }
+
+    private void configureTls(FMLPreInitializationEvent event) {
+        Configuration config = new Configuration(
+            new File(event.getModConfigurationDirectory(), "singleporthttpprobe-tls.cfg"));
+        config.load();
+        boolean enabled = config
+            .getBoolean("enabled", "tls", false, "Enable HTTPS on the existing game port. Restart required.");
+        String file = config.getString(
+            "keyStoreFile",
+            "tls",
+            "config/singleporthttpprobe-tls.p12",
+            "PKCS12 certificate and private key; path relative to the game directory, or an absolute path.");
+        String password = config.getString(
+            "keyStorePassword",
+            "tls",
+            "",
+            "PKCS12 password. Keep this configuration private; do not place it in update files.");
+        if (config.hasChanged()) config.save();
+        ProbeTls.clear();
+        if (!enabled || !ProbeSettings.enabled
+            || !FMLCommonHandler.instance()
+                .getSide()
+                .isServer())
+            return;
+        char[] secret = password.toCharArray();
+        try {
+            ProbeTls.load(
+                game.resolve(file)
+                    .normalize(),
+                secret);
+            ProbeSettings.LOG
+                .info("TLS 1.2 ready on the existing Minecraft TCP port. Certificate loaded from {}", file);
+        } catch (Exception error) {
+            ProbeSettings.LOG.error(
+                "TLS certificate could not be loaded; HTTPS is unavailable. HTTP and Minecraft remain available.",
+                error);
+        } finally {
+            Arrays.fill(secret, '\0');
+        }
     }
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
         ProbeSettings.LOG.info(
-            "Single Port HTTP Probe {}: enabled={}. Open http://<game-host>:<game-port>/ ; HTTP only.",
+            "Single Port HTTP Probe {}: enabled={}, HTTPS ready={}. Use the existing Minecraft TCP port for HTTP/HTTPS.",
             ProbeSettings.VERSION,
-            ProbeSettings.enabled);
+            ProbeSettings.enabled,
+            ProbeTls.available());
     }
 
     @Mod.EventHandler
@@ -138,6 +181,7 @@ public final class ProbeMod {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        ProbeTls.clear();
         UpdateRepository.active = null;
         UpdateRepository.error = "server_stopped";
     }

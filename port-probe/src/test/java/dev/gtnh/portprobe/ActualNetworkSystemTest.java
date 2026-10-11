@@ -12,6 +12,8 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import javax.net.ssl.SSLSocket;
+
 import org.junit.Test;
 
 import dev.gtnh.portprobe.core.NetworkSystemTransformer;
@@ -70,12 +72,29 @@ public class ActualNetworkSystemTest {
         }
     }
 
+    private static String https(TlsTestSupport tls, int port, String request) throws Exception {
+        try (SSLSocket socket = tls.connect(port)) {
+            assertEquals(
+                "TLSv1.2",
+                socket.getSession()
+                    .getProtocol());
+            socket.getOutputStream()
+                .write(request.getBytes(StandardCharsets.US_ASCII));
+            ByteArrayOutputStream response = new ByteArrayOutputStream();
+            InputStream input = socket.getInputStream();
+            byte[] buffer = new byte[4096];
+            for (int size = input.read(buffer); size != -1; size = input.read(buffer)) response.write(buffer, 0, size);
+            return new String(response.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
     @Test
     public void actualForgeInitializerSharesOneTcpEndpointWithoutHttpNetworkManagers() throws Exception {
         Class<?> type = new PatchedLoader().loadClass(SYSTEM);
         Object system = type.getConstructors()[0].newInstance(new Object[] { null });
         NioEventLoopGroup group = (NioEventLoopGroup) field(type, "eventLoops").get(null);
-        try {
+        try (TlsTestSupport tls = new TlsTestSupport()) {
+            ProbeTls.load(tls.keys, TlsTestSupport.PASSWORD);
             type.getMethod("addLanEndpoint", InetAddress.class, int.class)
                 .invoke(system, InetAddress.getLoopbackAddress(), 0);
             List<?> endpoints = (List<?>) field(type, "endpoints").get(system);
@@ -85,6 +104,26 @@ public class ActualNetworkSystemTest {
             String response = http(port, "GET /api/v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n");
             assertTrue(response, response.startsWith("HTTP/1.1 200 OK"));
             assertTrue(response, response.contains("\"sharedMinecraftPort\":true"));
+            assertTrue(response, response.contains("\"transport\":\"http\""));
+            String secure = https(tls, port, "GET /api/v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            assertTrue(secure, secure.startsWith("HTTP/1.1 200 OK"));
+            assertTrue(secure, secure.contains("\"transport\":\"https\""));
+            assertTrue(secure, secure.contains("\"tlsAvailable\":true"));
+            String page = https(tls, port, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            assertTrue(page, page.contains("同端口 HTTPS 访问成功"));
+            String head = https(tls, port, "HEAD /api/v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            assertTrue(head, head.startsWith("HTTP/1.1 200 OK"));
+            assertEquals("", head.substring(head.indexOf("\r\n\r\n") + 4));
+            // A broken replacement certificate must not discard the previously loaded valid identity.
+            try {
+                ProbeTls.load(tls.keys, "wrong-password".toCharArray());
+                throw new AssertionError("Invalid PKCS12 password was accepted");
+            } catch (java.io.IOException expected) {
+                assertTrue(ProbeTls.available());
+            }
+            assertTrue(
+                https(tls, port, "GET /api/v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                    .contains("\"transport\":\"https\""));
             List<?> managers = (List<?>) field(type, "networkManagers").get(system);
             assertEquals(0, managers.size());
             try (Socket game = new Socket()) {
@@ -136,6 +175,7 @@ public class ActualNetworkSystemTest {
             }
             assertEquals(1, endpoints.size());
         } finally {
+            ProbeTls.clear();
             type.getMethod("terminateEndpoints")
                 .invoke(system);
             group.shutdownGracefully(0, 1, java.util.concurrent.TimeUnit.SECONDS)

@@ -140,6 +140,48 @@ public class ProtocolDetectorTest {
     }
 
     @Test
+    public void minecraftLengthEqualToTlsHandshakeTypeStillActivatesMinecraft() {
+        AtomicInteger initialized = new AtomicInteger();
+        AtomicInteger activated = new AtomicInteger();
+        EmbeddedChannel channel = probe(original(initialized, activated));
+        try {
+            channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { 22 }));
+            assertEquals(0, initialized.get());
+            channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { 0, 5 }));
+            ByteBuf bytes = (ByteBuf) channel.readInbound();
+            assertEquals(3, bytes.readableBytes());
+            assertEquals(22, bytes.readUnsignedByte());
+            assertEquals(0, bytes.readUnsignedByte());
+            assertEquals(5, bytes.readUnsignedByte());
+            bytes.release();
+            assertEquals(1, initialized.get());
+            assertEquals(1, activated.get());
+        } finally {
+            channel.finish();
+        }
+    }
+
+    @Test
+    public void fragmentedClientHelloWithoutCertificateClosesWithoutCreatingMinecraft() {
+        AtomicInteger initialized = new AtomicInteger();
+        AtomicInteger activated = new AtomicInteger();
+        EmbeddedChannel channel = probe(original(initialized, activated));
+        ProbeTls.clear();
+        try {
+            byte[] prefix = { 22, 3, 1, 0, 45, 1, 0, 0, 41, 3, 3 };
+            for (int i = 0; i < prefix.length; i++) {
+                channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { prefix[i] }));
+                assertEquals(0, initialized.get());
+                if (i < prefix.length - 1) assertTrue(channel.isOpen());
+            }
+            assertEquals(0, activated.get());
+            assertFalse(channel.isOpen());
+        } finally {
+            channel.finish();
+        }
+    }
+
+    @Test
     public void headAndUnknownRoutesAndUnsupportedMethodsReturnBoundedResponses() {
         String[] requests = { "HEAD /api/v1/status HTTP/1.1\r\nHost: test\r\n\r\n",
             "GET /missing HTTP/1.1\r\nHost: test\r\n\r\n",
