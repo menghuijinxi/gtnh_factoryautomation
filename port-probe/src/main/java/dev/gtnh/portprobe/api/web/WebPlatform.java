@@ -106,6 +106,12 @@ public final class WebPlatform {
                 call.result.complete(dispatch(call));
             } catch (Exception failure) {
                 call.result.completeExceptionally(failure);
+            } catch (LinkageError unavailable) {
+                dev.gtnh.portprobe.ProbeSettings.LOG.warn(
+                    "Web request {} could not resolve a server-side class; this request was isolated",
+                    call.path,
+                    unavailable);
+                call.result.completeExceptionally(new WebFailure(503, "web_provider_unavailable"));
             } finally {
                 synchronized (pending) {
                     pending.computeIfPresent(call.user.uuid, (id, n) -> n <= 1 ? null : n - 1);
@@ -141,6 +147,15 @@ public final class WebPlatform {
                 if (devices.size() >= 256) break;
             }
             result.add("devices", devices);
+            JsonArray diagnostics = new JsonArray();
+            for (WebDeviceProvider provider : providers.values())
+                for (JsonElement item : provider.diagnostics(call.user)) {
+                    if (diagnostics.size() >= 256) break;
+                    item.getAsJsonObject()
+                        .addProperty("type", provider.type());
+                    diagnostics.add(item);
+                }
+            result.add("diagnostics", diagnostics);
             return result;
         }
         if (call.path.equals("/api/v1/device-types")) {

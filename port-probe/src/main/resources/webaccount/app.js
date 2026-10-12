@@ -4,7 +4,8 @@
   const names = {inventory:"网络库存",crafting:"合成进度",interfaces:"接口终端",patterns:"样板终端",expanded:"增广样板终端",chain:"合成链查看器",recipes:"配方查询",device:"设备数据"};
   let schemas = new Map(), genericView = "";
   const errors = {forbidden:"当前账号没有该网络的团队或 AE 权限。",web_busy:"服务器忙，请稍后重试。",device_unavailable:"网络暂时不可用。",plan_expired:"合成预览已失效，请重新计算。",cpu_unavailable:"CPU 不可用，请重新预览或选择其他 CPU。",calculation_failed:"AE 无法完成这次合成计算。",plan_not_ready:"请等待预览计算完成。",submit_failed:"AE 未接收任务，库存可能已变化。",slot_changed:"接口槽位内容已变化，请重新加载后再编码。",overwrite_required:"覆盖样板前需要确认，并重新加载槽位。",invalid_or_missing_pattern:"配方无效，或网络没有空白样板／供能不足。",invalid_pattern:"样板的数量或槽位超出原生终端限制。",interface_unavailable:"接口已断开或不再可用。",login_required:"登录已失效，请重新登录。",request_expired:"请求已过期，请重试。",item_not_found:"这件物品尚未被服务器索引。",order_log_unavailable:"订单记录服务不可用，未提交合成。",unsupported_fluid_pattern:"首版流体样板只读，请使用游戏内终端编辑。"};
-  let session, devices = [], device = "", page = "inventory", busy = false, renderNeeded = false, epoch = 0, debounce, timer;
+  errors.web_provider_unavailable="服务器暂时无法读取这项数据，请查看 SinglePortHttpProbe 错误日志。";
+  let session, devices = [], diagnostics = [], device = "", page = "inventory", busy = false, renderNeeded = false, epoch = 0, debounce, timer;
   let items = new Map(), selectedItem = "", selectedTask = "", materialKey = "", interfaces = [], tasks = [];
   let chain = {key:"",task:"",mode:"actual"}, recipeItem = "", recipePage = 0, recipeData = null, planId = "", submitting = false, requestId = "";
   const search = {inventory:"",crafting:"",interfaces:"",picker:"",material:"",recipes:"",chain:""};
@@ -55,6 +56,7 @@
     const previous=device, stamp=epoch, data=await api("devices");
     if(stamp!==epoch || !session?.authenticated)return;
     devices=data.devices || [];
+    diagnostics=data.diagnostics || [];
     if(!schemas.size){const types=await api('device-types');if(stamp!==epoch || !session?.authenticated)return;schemas=new Map((types.types || []).map(type=>[type.type,type]));}
     if(!devices.some(d=>d.id===device)) device=devices[0]?.id || "";
     if(previous && previous!==device){epoch++;items.clear();selectedItem="";selectedTask="";materialKey="";editor=null;chain={key:"",task:"",mode:"actual"};}
@@ -67,7 +69,11 @@
     if(busy){renderNeeded=true;return;}
     busy=true; const stamp=epoch;$('content').dataset.page=page;
     try {
-      if(!device && !["recipes"].includes(page)) {replaceContent(heading()+`<div class="empty"><h2>尚无可访问的 AE 网络</h2><p>在游戏中放置“ME 网页接口”，将其接入已供电并分配频道的 AE 网络。<br>默认仅同团队可访问，同时需要 AE 安全终端的读取权限。</p><button data-do="directory">重新查找网络</button></div>`);return;}
+      if(!device && !["recipes"].includes(page)) {
+        const statuses=diagnostics.map(row=>`<article class="network-diagnostic"><strong>${esc(row.name)}</strong><small>维度 ${esc(row.dimension)} · ${esc(row.location)}</small><p>${esc(row.message)}</p><code>${esc(row.status)}</code></article>`).join("");
+        const explanation=statuses ? `<p>以下是绑定玩家本人放置的接口状态：</p><div class="network-diagnostics">${statuses}</div>` : !schemas.has("factoryautomation:ae") ? `<p>服务器没有注册 AE 网页接口服务。请确认 Factory Automation 与更新服务的版本匹配，并查看服务器的 AE web bridge 日志。</p>` : `<p>当前游戏身份 ${esc(session.name)} 没有可显示的接口。请确认接口由这个玩家放置、所在区块保持加载。<br>默认仅同团队可访问，同时检查 AE 读取权限；你自己接口的拒绝原因会显示在这里。</p>`;
+        replaceContent(heading()+`<div class="empty"><h2>尚无可访问的 AE 网络</h2>${explanation}<button data-do="directory">重新查找网络</button></div>`);return;
+      }
       if(page==="inventory") {
         const data=await view("inventory",{q:search.inventory,offset:offsets.inventory,limit:60,sort,filter:inventoryFilter});if(stamp!==epoch)return;
         remember(data.items);if(!selectedItem)selectedItem=data.items[0]?.key || "";const chosen=items.get(selectedItem);
@@ -248,7 +254,7 @@
   window.addEventListener('hashchange',()=>{const next=location.hash.slice(1);if(names[next])navigate(next);});
   document.addEventListener('toggle',event=>{const id=event.target.dataset?.provider;if(id){if(event.target.open)collapsedInterfaces.delete(id);else collapsedInterfaces.add(id);}},true);
   async function acceptSession(event) {
-    session=event.detail;epoch++;if(!session.authenticated){device="";devices=[];items.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
+    session=event.detail;epoch++;if(!session.authenticated){device="";devices=[];diagnostics=[];schemas.clear();items.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
     const initial=location.hash.slice(1);page=names[initial]?initial:'inventory';document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
     try{await directory();await render();}catch(error){toast(error.message);}
   }

@@ -12,6 +12,11 @@ public interface WebDeviceProvider {
 
     JsonArray devices(WebUser user);
 
+    /** Optional status of devices owned by this player. Never disclose another player's denied devices. */
+    default JsonArray diagnostics(WebUser user) {
+        return new JsonArray();
+    }
+
     JsonObject view(WebUser user, String device, String view, JsonObject parameters) throws Exception;
 
     JsonObject action(WebUser user, String device, String action, JsonObject input) throws Exception;

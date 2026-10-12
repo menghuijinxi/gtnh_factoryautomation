@@ -72,16 +72,10 @@ public final class WebResources {
         final List<Path> captured = new ArrayList<>(sources);
         io.execute(() -> {
             try {
-                MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                for (Path source : captured) {
-                    index(source, capturedGeneration);
-                    digest.update(
-                        (source.toString() + Files.getLastModifiedTime(source)
-                            + (Files.isRegularFile(source) ? Files.size(source) : 0)).getBytes(StandardCharsets.UTF_8));
-                }
+                String indexedRevision = indexSources(captured, capturedGeneration);
                 synchronized (WebResources.class) {
                     if (capturedGeneration != generation) return;
-                    revision = hex(digest.digest()).substring(0, 16);
+                    revision = indexedRevision;
                     ready = true;
                 }
                 Path gtLanguage = game.resolve("GregTech_zh_CN.lang");
@@ -112,9 +106,8 @@ public final class WebResources {
                     ready = true;
                 }
                 dev.gtnh.portprobe.ProbeSettings.LOG.warn(
-                    "Web resource initialization incomplete ({})",
-                    error.getClass()
-                        .getSimpleName());
+                    "Optional web resource initialization incomplete; indexed mod resources remain available",
+                    error);
             }
         });
     }
@@ -129,6 +122,31 @@ public final class WebResources {
 
     public static String translate(String key, String fallback) {
         return translations.getOrDefault(key, fallback);
+    }
+
+    static String indexSources(List<Path> sources, long capturedGeneration) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        for (Path source : new java.util.LinkedHashSet<>(sources)) {
+            synchronized (WebResources.class) {
+                if (capturedGeneration != generation) return "starting";
+            }
+            try {
+                // FML's synthetic containers can name paths that do not exist on a dedicated server.
+                if (!Files.isRegularFile(source) && !Files.isDirectory(source))
+                    throw new java.nio.file.NoSuchFileException(source.toString());
+                index(source, capturedGeneration);
+                digest.update(
+                    (source.toString() + Files.getLastModifiedTime(source)
+                        + (Files.isRegularFile(source) ? Files.size(source) : 0)).getBytes(StandardCharsets.UTF_8));
+            } catch (Exception unavailable) {
+                dev.gtnh.portprobe.ProbeSettings.LOG.warn(
+                    "Skipping unavailable web resource source {} ({})",
+                    source,
+                    unavailable.getClass()
+                        .getSimpleName());
+            }
+        }
+        return hex(digest.digest()).substring(0, 16);
     }
 
     private static void index(Path source, long capturedGeneration) throws Exception {

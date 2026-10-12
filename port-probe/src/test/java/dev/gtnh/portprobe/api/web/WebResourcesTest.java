@@ -15,6 +15,54 @@ import org.junit.Test;
 
 public class WebResourcesTest {
 
+    @org.junit.Rule
+    public org.junit.rules.TemporaryFolder temporary = new org.junit.rules.TemporaryFolder();
+
+    @Test
+    public void missingSyntheticContainerAndBrokenJarDoNotStopFollowingModResources() throws Exception {
+        WebResources.close();
+        try {
+            Path root = temporary.getRoot()
+                .toPath();
+            Path missing = root.resolve("missing-fml-container.jar");
+            Path broken = root.resolve("broken.jar");
+            Files.write(broken, new byte[] { 1, 2, 3 });
+            Path valid = root.resolve("valid-mod.jar");
+            BufferedImage texture = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+            texture.setRGB(8, 8, 0xff00ff00);
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            ImageIO.write(texture, "png", bytes);
+            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(valid))) {
+                zip.putNextEntry(new ZipEntry("assets/example/textures/items/surviving.png"));
+                zip.write(bytes.toByteArray());
+                zip.closeEntry();
+                zip.putNextEntry(new ZipEntry("assets/example/lang/zh_CN.lang"));
+                zip.write("item.example.name=测试物品\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+            long generation = ((Number) WebCatalog.field(WebResources.class, WebResources.class, "generation"))
+                .longValue();
+            String revision = WebResources.indexSources(java.util.Arrays.asList(missing, broken, valid), generation);
+            assertTrue(revision.matches("[a-f0-9]{16}"));
+            assertEquals("测试物品", WebResources.translate("item.example.name", "missing"));
+            java.lang.reflect.Method png = WebResources.class.getDeclaredMethod("png", WebResources.Sprite.class);
+            png.setAccessible(true);
+            BufferedImage rendered = ImageIO.read(
+                new ByteArrayInputStream(
+                    (byte[]) png.invoke(
+                        null,
+                        new WebResources.Sprite(
+                            "assets/example/textures/items/surviving.png",
+                            null,
+                            null,
+                            0xffffff,
+                            false))));
+            assertEquals(0xff00ff00, rendered.getRGB(32, 32));
+        } finally {
+            WebResources.close();
+        }
+    }
+
     @Test
     public void dedicatedHeadlessJarTexturesTintOverlayAndCubeProjection() throws Exception {
         WebResources.close();

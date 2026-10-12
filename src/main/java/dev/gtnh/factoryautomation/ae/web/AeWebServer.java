@@ -16,8 +16,10 @@ import com.google.gson.JsonObject;
 
 import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.pathing.IPathingGrid;
 import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.PlayerSource;
@@ -29,6 +31,7 @@ import appeng.me.cache.SecurityCache;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.portprobe.api.web.WebCatalog;
 import dev.gtnh.portprobe.api.web.WebDeviceProvider;
 import dev.gtnh.portprobe.api.web.WebFailure;
@@ -46,6 +49,8 @@ public final class AeWebServer implements WebDeviceProvider {
     private static final Map<ICraftingCPU, String> cpuIds = new java.util.WeakHashMap<>();
     private static final AeWebServer INSTANCE = new AeWebServer();
     private static boolean registered;
+    private static final Map<String, String> reported = new LinkedHashMap<>();
+    private static final Map<String, Long> failures = new LinkedHashMap<>();
 
     public static Object bridge(String operation, TileWebInterface tile, Object argument) {
         switch (operation) {
@@ -56,6 +61,7 @@ public final class AeWebServer implements WebDeviceProvider {
                         .bus()
                         .register(INSTANCE);
                     registered = true;
+                    FactoryAutomation.LOG.info("AE web device provider registered");
                 }
                 return null;
             case "team":
@@ -68,18 +74,32 @@ public final class AeWebServer implements WebDeviceProvider {
                     tile.markDirty();
                 }
                 tiles.put(tile.id.toString(), tile);
+                if (old != tile) FactoryAutomation.LOG.info(
+                    "AE web interface registered: {} in dimension {} at {}, {}, {}; bound player {}",
+                    tile.id,
+                    tile.getWorldObj().provider.dimensionId,
+                    tile.xCoord,
+                    tile.yCoord,
+                    tile.zCoord,
+                    tile.owner);
                 return null;
             case "detach":
                 tiles.remove(tile.id.toString(), tile);
+                reported.remove(tile.id.toString());
+                failures.remove(tile.id.toString());
                 return null;
             case "start":
                 tiles.clear();
+                reported.clear();
+                failures.clear();
                 cpuIds.clear();
                 AeWebPatterns.clear();
                 AeWebOrders.start();
                 return null;
             case "stop":
                 tiles.clear();
+                reported.clear();
+                failures.clear();
                 cpuIds.clear();
                 AeWebPatterns.clear();
                 AeWebOrders.clear();
@@ -116,37 +136,112 @@ public final class AeWebServer implements WebDeviceProvider {
     }
 
     static boolean allowed(TileWebInterface tile, WebUser user, SecurityPermissions permission) {
+        return access(tile, user, permission) == Access.READY;
+    }
+
+    enum Access {
+
+        READY("可以访问"),
+        UNLOADED("接口已卸载或不在当前世界中，请保持所在区块加载"),
+        DISABLED("接口的网页访问开关已关闭"),
+        UNBOUND("接口尚未绑定放置玩家，请重新放置"),
+        TEAM_DENIED("当前玩家与接口绑定的团队不一致；若已更换团队，在游戏中关闭再开启团队限制以重新绑定"),
+        NODE_UNAVAILABLE("接口的 AE 节点尚未就绪"),
+        GRID_UNAVAILABLE("AE 网络暂时不可用"),
+        NETWORK_BOOTING("AE 网络正在启动，请稍后刷新"),
+        NO_POWER("接口所在 AE 网络没有供电"),
+        NO_CHANNEL("此接口未取得频道，请检查连接线缆及到控制器的路径"),
+        INACTIVE("接口的 AE 节点未激活"),
+        SECURITY_UNREADABLE("无法读取 AE 安全状态，请查看服务器 FactoryAutomation 日志"),
+        SECURITY_STARTING("AE 安全终端正在初始化，请稍后刷新"),
+        SECURITY_CONFLICT("同一 AE 网络存在多个安全终端，权限状态冲突"),
+        SECURITY_DISABLED("AE 安全终端未启用或未激活"),
+        READ_DENIED("绑定的游戏身份没有此 AE 网络的读取（EXTRACT）权限"),
+        OPERATION_DENIED("当前游戏身份没有此操作所需的 AE 权限"),
+        CHECK_FAILED("读取接口状态时发生异常，请查看服务器 FactoryAutomation 日志");
+
+        final String message;
+
+        Access(String message) {
+            this.message = message;
+        }
+    }
+
+    static Access access(TileWebInterface tile, WebUser user, SecurityPermissions permission) {
         try {
             if (tile == null || tile.isInvalid()
                 || tile.getWorldObj() == null
-                || !tile.enabled
-                || tile.owner == null
                 || tile.getWorldObj()
-                    .getTileEntity(tile.xCoord, tile.yCoord, tile.zCoord) != tile
-                || (tile.teamOnly && !WebPlatform.teamAccess(tile.owner, tile.team, user.uuid))
-                || tile.getActionableNode() == null
-                || !tile.getActionableNode()
-                    .isActive())
-                return false;
+                    .getTileEntity(tile.xCoord, tile.yCoord, tile.zCoord) != tile)
+                return Access.UNLOADED;
+            if (!tile.enabled) return Access.DISABLED;
+            if (tile.owner == null) return Access.UNBOUND;
+            if (tile.teamOnly && !WebPlatform.teamAccess(tile.owner, tile.team, user.uuid)) return Access.TEAM_DENIED;
+            IGridNode node = tile.getActionableNode();
+            if (node == null) return Access.NODE_UNAVAILABLE;
             IGrid grid = tile.getProxy()
                 .getGrid();
-            if (((IPathingGrid) grid.getCache(IPathingGrid.class)).isNetworkBooting()) return false;
+            if (grid == null) return Access.GRID_UNAVAILABLE;
+            IPathingGrid pathing = grid.getCache(IPathingGrid.class);
+            if (pathing == null) return Access.GRID_UNAVAILABLE;
+            if (pathing.isNetworkBooting()) return Access.NETWORK_BOOTING;
+            if (!node.isActive()) {
+                IEnergyGrid energy = grid.getCache(IEnergyGrid.class);
+                if (energy == null) return Access.GRID_UNAVAILABLE;
+                if (!energy.isNetworkPowered()) return Access.NO_POWER;
+                if (!node.meetsChannelRequirements()) return Access.NO_CHANNEL;
+                return Access.INACTIVE;
+            }
             ISecurityGrid security = grid.getCache(ISecurityGrid.class);
+            if (security == null) return Access.SECURITY_UNREADABLE;
             // AE returns true during its security startup and when two providers conflict. Fail closed there.
             if (security instanceof SecurityCache) {
                 Object ticks = WebCatalog.field(security, "startupTicks"),
                     providers = WebCatalog.field(security, "securityProvider");
-                if (!(ticks instanceof Integer) || (Integer) ticks < 20
-                    || !(providers instanceof List)
-                    || ((List<?>) providers).size() > 1
-                    || (!((List<?>) providers).isEmpty() && !security.isAvailable())) return false;
-            } else if (!security.isAvailable()) return false;
+                if (!(ticks instanceof Integer) || !(providers instanceof List)) return Access.SECURITY_UNREADABLE;
+                if ((Integer) ticks < 20) return Access.SECURITY_STARTING;
+                if (((List<?>) providers).size() > 1) return Access.SECURITY_CONFLICT;
+                if (!((List<?>) providers).isEmpty() && !security.isAvailable()) return Access.SECURITY_DISABLED;
+            } else if (!security.isAvailable()) return Access.SECURITY_DISABLED;
             EntityPlayerMP player = WebPlayers.player(user, (WorldServer) tile.getWorldObj());
-            return security.hasPermission(player, SecurityPermissions.EXTRACT)
-                && security.hasPermission(player, permission);
-        } catch (Exception unavailable) {
-            return false;
+            if (!security.hasPermission(player, SecurityPermissions.EXTRACT)) return Access.READ_DENIED;
+            return security.hasPermission(player, permission) ? Access.READY : Access.OPERATION_DENIED;
+        } catch (Exception | LinkageError unavailable) {
+            if (tile != null && tile.id != null) {
+                String id = tile.id.toString();
+                long now = System.currentTimeMillis();
+                if (now - failures.getOrDefault(id, 0L) >= 60000) {
+                    failures.put(id, now);
+                    FactoryAutomation.LOG.warn("AE web access check failed for interface " + id, unavailable);
+                }
+            }
+            return Access.CHECK_FAILED;
         }
+    }
+
+    @Override
+    public JsonArray diagnostics(WebUser user) {
+        JsonArray list = new JsonArray();
+        for (TileWebInterface tile : tiles.values()) {
+            // Team membership does not disclose someone else's denied network, even to an operator.
+            if (!user.uuid.equals(tile.owner)) continue;
+            Access status = access(tile, user, SecurityPermissions.EXTRACT);
+            String code = status.name()
+                .toLowerCase(java.util.Locale.ROOT);
+            String previous = reported.put(tile.id.toString(), code);
+            if (!code.equals(previous)) FactoryAutomation.LOG
+                .info("AE web access for bound player {} at interface {}: {}", user.uuid, tile.id, code);
+            if (status == Access.READY) continue;
+            JsonObject row = new JsonObject();
+            row.addProperty("name", tile.label);
+            row.addProperty("location", tile.xCoord + ", " + tile.yCoord + ", " + tile.zCoord);
+            row.addProperty("dimension", tile.getWorldObj() == null ? 0 : tile.getWorldObj().provider.dimensionId);
+            row.addProperty("status", code);
+            row.addProperty("message", status.message);
+            list.add(row);
+            if (list.size() >= 256) break;
+        }
+        return list;
     }
 
     static PlayerSource source(WebUser user, TileWebInterface tile) {

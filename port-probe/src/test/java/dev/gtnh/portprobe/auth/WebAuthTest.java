@@ -103,6 +103,17 @@ public class WebAuthTest {
             int port = ((InetSocketAddress) listener.localAddress()).getPort();
             assertTrue(request(null, port, "GET", "/api/v1/status", "", "").contains("\"transport\":\"http\""));
             assertTrue(request(null, port, "POST", "/api/v1/auth/start", "", "{}").startsWith("HTTP/1.1 426"));
+            for (String method : new String[] { "GET", "HEAD" }) {
+                String redirected = request(null, port, method, "/", "", "");
+                assertTrue(redirected.startsWith("HTTP/1.1 307"));
+                assertEquals(ORIGIN + "/", header(redirected, "Location"));
+                assertEquals("0", header(redirected, "Content-Length"));
+                assertEquals("", redirected.split("\r\n\r\n", 2)[1]);
+            }
+            String ipv6Redirect = request(null, port, "GET", "/", "[::1]:21134", "", "");
+            assertEquals("https://[::1]:21134/", header(ipv6Redirect, "Location"));
+            assertTrue(request(null, port, "GET", "/", "Host: second.example\r\n", "").startsWith("HTTP/1.1 400"));
+            assertTrue(request(null, port, "GET", "/", "user@localhost", "", "").startsWith("HTTP/1.1 400"));
             String page = request(tls, port, "GET", "/", "", "");
             assertTrue(page.contains("/webaccount/login.js"));
             assertTrue(page.contains("背包左侧"));

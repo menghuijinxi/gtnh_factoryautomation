@@ -155,18 +155,22 @@ public final class WebAuth implements AutoCloseable {
         boolean head = HttpMethod.HEAD.equals(request.getMethod());
         if (context.pipeline()
             .get(SslHandler.class) == null) {
+            if (path.equals("/") && (head || HttpMethod.GET.equals(request.getMethod()))
+                && dev.gtnh.portprobe.ProbeTls.available()) {
+                try {
+                    redirect(context, requestOrigin(request) + "/");
+                } catch (IllegalArgumentException invalid) {
+                    reply(context, 400, "application/json", error("invalid_host"), null, head);
+                }
+                return true;
+            }
             if (!api) return false;
             reply(context, 426, "application/json", error("https_required"), null, head);
             return true;
         }
         String origin;
         try {
-            if (request.headers()
-                .getAll("Host")
-                .size() != 1) throw new IllegalArgumentException("invalid_host");
-            origin = WebAddress.requestOrigin(
-                request.headers()
-                    .get("Host"));
+            origin = requestOrigin(request);
         } catch (IllegalArgumentException invalid) {
             reply(context, 400, "application/json", error("invalid_host"), null, head);
             return true;
@@ -437,6 +441,34 @@ public final class WebAuth implements AutoCloseable {
 
     private static String setCookie(String name, String value, int age) {
         return name + "=" + value + "; Path=/; Max-Age=" + age + "; Secure; HttpOnly; SameSite=Strict";
+    }
+
+    private static String requestOrigin(FullHttpRequest request) {
+        if (request.headers()
+            .getAll("Host")
+            .size() != 1) throw new IllegalArgumentException("invalid_host");
+        return WebAddress.requestOrigin(
+            request.headers()
+                .get("Host"));
+    }
+
+    private static void redirect(ChannelHandlerContext context, String location) {
+        DefaultFullHttpResponse response = new DefaultFullHttpResponse(
+            HttpVersion.HTTP_1_1,
+            HttpResponseStatus.TEMPORARY_REDIRECT,
+            Unpooled.EMPTY_BUFFER);
+        response.headers()
+            .set("Location", location);
+        response.headers()
+            .set("Content-Length", 0);
+        response.headers()
+            .set("Connection", "close");
+        response.headers()
+            .set("Cache-Control", "no-store");
+        response.headers()
+            .set("Referrer-Policy", "no-referrer");
+        context.writeAndFlush(response)
+            .addListener(ChannelFutureListener.CLOSE);
     }
 
     static String code(Exception failure) {

@@ -132,7 +132,7 @@ public final class WebCatalog {
         String name;
         try {
             name = WebResources.translate(stack.getUnlocalizedName() + ".name", stack.getDisplayName());
-        } catch (RuntimeException badName) {
+        } catch (RuntimeException | LinkageError badName) {
             name = registry;
         }
         name = name.replaceAll("§.", "");
@@ -201,14 +201,20 @@ public final class WebCatalog {
 
     private static WebResources.Sprite icon(ItemStack stack) {
         for (IconResolver resolver : resolvers) {
-            WebResources.Sprite sprite = resolver.resolve(stack);
-            if (sprite != null) return sprite;
+            try {
+                WebResources.Sprite sprite = resolver.resolve(stack);
+                if (sprite != null) return sprite;
+            } catch (RuntimeException | LinkageError unsupported) {
+                // A third-party renderer may mention classes stripped from a dedicated server.
+                // Keep the item usable and fall back to its ordinary texture or the placeholder.
+            }
         }
         Object target = stack.getItem();
         boolean cube = target instanceof ItemBlock;
         if (cube) target = Block.getBlockFromItem(stack.getItem());
         Object texture = field(
             target,
+            cube ? Block.class : Item.class,
             cube ? "textureName" : "iconString",
             cube ? "field_149768_d" : "field_111218_cA");
         if (!(texture instanceof String) || ((String) texture).isEmpty()) return null;
@@ -225,12 +231,24 @@ public final class WebCatalog {
 
     public static Object field(Object value, String... names) {
         if (value == null) return null;
-        for (Class<?> type = value.getClass(); type != null; type = type.getSuperclass()) for (String name : names) {
+        for (Class<?> type = value.getClass(); type != null; type = type.getSuperclass()) {
+            Object found = field(value, type, names);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** Read known base fields without resolving every field type on a third-party subclass. */
+    public static Object field(Object value, Class<?> declaringClass, String... names) {
+        if (value == null) return null;
+        for (String name : names) {
             try {
-                java.lang.reflect.Field field = type.getDeclaredField(name);
+                java.lang.reflect.Field field = declaringClass.getDeclaredField(name);
                 field.setAccessible(true);
                 return field.get(value);
-            } catch (ReflectiveOperationException missing) {}
+            } catch (ReflectiveOperationException | LinkageError | SecurityException missing) {
+                // getDeclaredField resolves all declared field types, including unavailable client models.
+            }
         }
         return null;
     }

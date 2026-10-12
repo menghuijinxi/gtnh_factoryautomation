@@ -6,10 +6,28 @@
 
 | 文件 | 服务器 | 客户端 |
 | --- | --- | --- |
-| `build/libs/singleport-http-probe-0.6.0.jar` | 必须安装 | 不安装 |
-| `build/libs/factoryautomation-0.9.0-dev.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
+| `build/libs/singleport-http-probe-0.6.2.jar` | 必须安装 | 不安装 |
+| `build/libs/factoryautomation-0.9.4-webfix.1.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
 
 停止游戏后替换同 mod 的旧 JAR，保留账号、TLS 配置和存档；直接上传文件，无需压缩包。不要安装 Probe 的 `-dev.jar` 或 Factory Automation 的 `-dev-dev.jar` 开发制品。现有账号继续使用，不增加客户端 URL 配置。
+
+`0.6.1` 修复专用服务器查询图标时反射加载客户端 `ModelBiped` 导致的崩溃；图标回退只读取 Item/Block 基类纹理字段，第三方图标/配方和网页请求的类加载错误会被隔离。资源扫描跳过 FML 不存在的虚拟来源及损坏 JAR，继续读取其他 mod 的纹理与中文翻译。
+
+对应 `fml-server-3.log` 的 22:07:22 堆栈为 `WebCatalog.field → icon → describe → search → WebPlatform.pump`，异常为 `NoClassDefFoundError: [Lnet/minecraft/client/model/ModelBiped;`。`0.6.1` 的 49 项服务端测试通过，其中隔离加载器测试明确屏蔽客户端类，复现原始反射失败并验证基类纹理回退、请求队列恢复和配方扫描继续。此前普通测试运行时含客户端类，未覆盖这条专用服务器路径。
+
+`0.6.2` 与 `0.9.4-webfix.1` 联调版在设备列表中增加可选 `diagnostics`，网页无可访问网络时显示本人接口的拒绝原因：团队不一致、AE 读取权限不足、缺电、未取得频道、网络/安全初始化、多个安全终端冲突、未激活、关闭网页或检查异常。诊断不会开放库存或操作权限，也不会向其他玩家暴露被拒绝的接口。若 AE 服务未注册，网页显示缺少提供者；若当前绑定身份没有任何已加载接口，提示核对放置者和区块加载。
+
+服务器日志以 `AE web device provider registered`、`AE web interface registered` 和 `AE web access for bound player` 标识提供者注册、方块注册和本人状态变化。检查异常带完整堆栈，每接口最多每分钟记录一次。团队拒绝可以在游戏中关闭再开启“仅同团队访问”重新绑定当前团队；此操作仍需原生 AE BUILD 权限。
+
+本次联调构建基于提交 `49ac300`，在独立工作目录构建，500 项主 mod 测试和 50 项更新服务测试全部通过。新增测试验证缺电/缺频道/团队/权限诊断的区分、仅本人可见、诊断不授予旧设备 ID 访问权；浏览器以明确标注的本地示例验证团队拒绝、AE 读取拒绝及未注册提供者提示。
+
+实际服务器排查结果（2026-10-12，服主确认）：网页不显示网络的原因是同一 AE 网络中存在两个安全终端，触发 `security_conflict`。此状态无法确定唯一安全权限来源，因此网页拒绝列出网络。应保留一个安全终端，或把两个安全终端拆分到不同物理 AE 网络，然后刷新网页；不通过关闭团队限制绕过此检查。该原因与图标查询崩溃分别处理。
+
+同一日志在 21:59:15 还有资源初始化 `NoSuchFileException`。上述修复处理这类来源失败，原日志没有记录网络过滤原因。本次双安全终端问题已由服主另行确认；以后出现空列表时，优先读取网页诊断，再核对方块加载、供电与频道、网页开关、团队以及绑定 UUID 对应的 AE EXTRACT 权限。
+
+针对空列表执行 `AeWebAccessTest` 的 8 项自动测试，使用目标版本真实 `SecurityCache` 配合模拟世界与网格：正常接入且无安全终端时本人可见；团队成员仍需 AE 读权限；权限撤销立即隐藏并拒绝旧设备 ID；未激活、启动中、禁用及卸载状态隐藏；安全终端启动、禁用或冲突时拒绝访问；同物理网络的多个接口只显示一次；诊断区分不同拒绝原因且不暴露他人未授权接口。测试通过，但模拟接入状态不等于完整游戏验证。
+
+网页入口使用 HTTPS。TLS 和网页账号已启用时，HTTP 首页自动以 307 跳转至当前 Host 对应的 HTTPS 首页，保留显式端口；HTTP 的状态和更新下载接口继续可用，登录与设备操作仍要求 HTTPS。
 
 **ME 接口 + ME 终端 + 比较器** 无序合成“ME 网页接口”。接入有供电和频道的网络，占用一个频道、空闲功率 1 AE/t。方块和网络需要保持加载，网页不会强制加载区块。右键配置网页访问与“仅同团队访问”，需要 AE BUILD 权限。
 
@@ -33,7 +51,7 @@
 
 **Single Port HTTP Probe** 管理账号、会话、设备注册、团队、主线程调度、订单日志、网页、物品身份、拼音、配方、资源和图标。GT 配方/图标与 AE 物品资源映射均在此处，不要求放置网页方块。**Factory Automation** 仅保留方块、游戏内配置和 AE 网格、权限、库存、样板、CPU、规划树相关逻辑。
 
-实际 API 为 `dev.gtnh.portprobe.api.web.WebDeviceProvider`：`type()`、`schema()`、`devices(WebUser)`、`view(...)`、`action(...)`。其他 mod 在初始化阶段调用 `WebPlatform.register(provider)`；团队集成使用 `WebPlatform.registerTeams(...)`。以 Probe 开发 JAR 作 `compileOnly` 依赖，不复制 API；客户端类型不能引用服务端 API。
+实际 API 为 `dev.gtnh.portprobe.api.web.WebDeviceProvider`：`type()`、`schema()`、`devices(WebUser)`、`view(...)`、`action(...)`，以及默认返回空列表的 `diagnostics(WebUser)`。诊断仅用于当前玩家拥有的设备状态，不得暴露其他玩家未授权设备。其他 mod 在初始化阶段调用 `WebPlatform.register(provider)`；团队集成使用 `WebPlatform.registerTeams(...)`。以 Probe 开发 JAR 作 `compileOnly` 依赖，不复制 API；客户端类型不能引用服务端 API。
 
 `WebUser` 只包含会话验证的玩家 UUID 和名称。设备方法在主线程执行；提供者须检查实际权限，可复用 `WebPlatform.teamAccess`。首版 API 支持其他类型的 JSON 视图与操作。通用设备面板读取 schema 中的 `views: [{id,name}]`，缺省查询 `state`；返回 `fields: [{label,value}]` 可展示字段，`columns: [{key,title}]` 与 `rows` 可展示表格，其他 JSON 显示为文本。专用交互界面后续接入。
 
@@ -51,6 +69,6 @@
 
 测试覆盖同端口 HTTP/HTTPS、账号与会话、执行前权限复查、默认团队、拼音/NBT、日志失败与断电尾行、无界面纹理及投影、客户端缺少 Probe 的类型解析和原生尺寸草稿。浏览器用明确标注“本地预览·示例数据”的独立测试服务检查页面与交互，示例不打包。
 
-尚未在真实 GTNH 服务端完成放置、实际下单、样板消耗和断线恢复验收。本构建为首版联调制品，静态预览与单元测试不等于真实 AE 网络验证。
+服主已在真实 GTNH 服务端放置接口，并确认双安全终端导致网络隐藏。实际下单、样板消耗和断线恢复尚未完成验收。本构建为首版联调制品，静态预览与单元测试不等于完整真实 AE 网络验证。
 
 首版不实现特殊 NEI 页面或自定义 OpenGL 渲染器，机器各面及第三方特殊图标尚未全面适配。样板编辑先支持物品，流体样板只读，编辑使用游戏内终端。合成链有节点/边/深度上限，复杂分支标为不完整。原生网格 ID 在重启或拆分后可能变化，旧订单仅在仍能确认属于当前网格时展示；无法确认时不会凭旧方块编号开放旧网络数据，也不自动恢复或重复提交任务。

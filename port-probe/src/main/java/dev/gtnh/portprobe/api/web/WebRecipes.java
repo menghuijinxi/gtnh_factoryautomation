@@ -41,6 +41,7 @@ public final class WebRecipes {
     private static int sourceIndex;
     private static boolean building;
     private static int count;
+    private static int failures;
 
     private WebRecipes() {}
 
@@ -72,6 +73,7 @@ public final class WebRecipes {
         outputs.clear();
         sourceIndex = 0;
         count = 0;
+        failures = 0;
         current = null;
         building = true;
     }
@@ -80,23 +82,42 @@ public final class WebRecipes {
         if (!building) return;
         long deadline = System.nanoTime() + 2000000;
         for (int n = 0; n < 300 && System.nanoTime() < deadline; n++) {
-            if (current == null || !current.hasNext()) {
-                if (sourceIndex >= sources.size()) {
-                    building = false;
-                    return;
+            Entry entry;
+            try {
+                if (current == null || !current.hasNext()) {
+                    if (sourceIndex >= sources.size()) {
+                        building = false;
+                        return;
+                    }
+                    current = sources.get(sourceIndex++)
+                        .get();
+                    continue;
                 }
-                current = sources.get(sourceIndex++)
-                    .get();
+                entry = current.next();
+            } catch (RuntimeException | LinkageError unavailable) {
+                current = null;
+                indexFailure(unavailable);
                 continue;
             }
-            Entry entry = current.next();
-            ItemStack item = entry.output();
-            if (item == null) continue;
-            outputs.computeIfAbsent(item.getItem(), ignored -> new ArrayList<>())
-                .add(entry);
-            WebCatalog.publish(item);
-            count++;
+            try {
+                ItemStack item = entry.output();
+                if (item == null) continue;
+                WebCatalog.publish(item);
+                outputs.computeIfAbsent(item.getItem(), ignored -> new ArrayList<>())
+                    .add(entry);
+                count++;
+            } catch (RuntimeException | LinkageError unavailable) {
+                indexFailure(unavailable);
+            }
         }
+    }
+
+    private static void indexFailure(Throwable failure) {
+        if (++failures <= 8) dev.gtnh.portprobe.ProbeSettings.LOG.warn(
+            "Skipping unavailable web recipe source/entry (source {}, warning {} of 8)",
+            sourceIndex,
+            failures,
+            failure);
     }
 
     public static JsonObject query(JsonObject parameters) {

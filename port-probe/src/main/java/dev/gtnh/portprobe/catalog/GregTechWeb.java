@@ -25,18 +25,8 @@ public final class GregTechWeb {
             MetaGeneratedItem item = (MetaGeneratedItem) stack.getItem();
             if (item instanceof MetaGeneratedItemX32) {
                 MetaGeneratedItemX32 material = (MetaGeneratedItemX32) item;
-                Object icon;
-                short[] rgb;
-                try {
-                    icon = ((Object) material).getClass()
-                        .getMethod("getIconContainer", int.class)
-                        .invoke(material, stack.getItemDamage());
-                    rgb = (short[]) ((Object) material).getClass()
-                        .getMethod("getRGBa", ItemStack.class)
-                        .invoke(material, stack);
-                } catch (ReflectiveOperationException unsupported) {
-                    return null;
-                }
+                Object icon = material.getIconContainer(stack.getItemDamage());
+                short[] rgb = material.getRGBa(stack);
                 if (icon != null) {
                     return new WebResources.Sprite(
                         path(WebCatalog.field(icon, "iconResource")),

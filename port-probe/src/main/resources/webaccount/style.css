@@ -98,6 +98,11 @@ a{color:var(--teal);text-decoration:none}
 .detail input{width:100%;text-align:center}
 .notice{background:#fff4dc;border:1px solid #f6e5be;color:#997125;padding:11px 13px;border-radius:5px;font-size:12px;margin:14px 0}
 .notice.info{background:#eaf2f8;border-color:#d6e4ee;color:#658293}
+.network-diagnostics{display:grid;gap:12px;max-width:760px;margin:20px auto;text-align:left}
+.network-diagnostic{background:#fff;border:1px solid var(--line);border-left:4px solid #b17e28;border-radius:6px;padding:16px 20px}
+.network-diagnostic small{display:block;color:var(--muted);margin:6px 0}
+.network-diagnostic p{margin:12px 0 6px;line-height:1.7}
+.network-diagnostic code{color:var(--muted);font-size:12px}
 .empty{padding:60px 24px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:6px;background:#ffffff88}
 .empty h2{color:#58707a}
 .pagination{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);margin-top:20px}
