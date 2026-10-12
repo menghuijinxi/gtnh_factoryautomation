@@ -30,17 +30,22 @@ public final class BlueprintParts {
                 .getPart(side);
             if (part == null) continue;
             if (!(part instanceof AEBasePart base) || !base.useStandardMemoryCard())
-                throw new IllegalArgumentException("factoryautomation.blueprint.unsupported");
+                throw BlueprintFailure.unsupported("part")
+                    .subject(part.getItemStack(PartItemStack.Network), part);
             NBTTagCompound entry = new NBTTagCompound();
             entry.setInteger("side", side.ordinal());
             entry.setTag("material", BlueprintState.writeItem(part.getItemStack(PartItemStack.Network)));
             NBTTagCompound state = new NBTTagCompound();
             state.setTag("copied", base.downloadSettings(SettingsFrom.MEMORY_CARD));
-            state.setTag("inventories", BlueprintState.inventoriesFor(base));
+            try {
+                state.setTag("inventories", BlueprintState.inventoriesFor(base));
+            } catch (BlueprintFailure failure) {
+                throw failure.subject(part.getItemStack(PartItemStack.Network), part);
+            }
             entry.setTag("settings", state);
             parts.appendTag(entry);
         }
-        if (parts.tagCount() == 0) throw new IllegalArgumentException("factoryautomation.blueprint.unsupported");
+        if (parts.tagCount() == 0) throw BlueprintFailure.unsupported("empty_parts");
         settings.setTag("parts", parts);
         NBTTagList facades = new NBTTagList();
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {

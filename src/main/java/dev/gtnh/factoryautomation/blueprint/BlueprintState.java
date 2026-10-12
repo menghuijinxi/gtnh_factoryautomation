@@ -73,6 +73,15 @@ public final class BlueprintState {
     }
 
     public static BlueprintData.Cell capture(World world, BlockPos position, BlockPos origin, EntityPlayer player) {
+        try {
+            return captureChecked(world, position, origin, player);
+        } catch (BlueprintFailure failure) {
+            throw failure.at(world, position);
+        }
+    }
+
+    private static BlueprintData.Cell captureChecked(World world, BlockPos position, BlockPos origin,
+        EntityPlayer player) {
         if (position.y < 0 || position.y >= world.getHeight() || !world.blockExists(position.x, position.y, position.z))
             throw error("unloaded", position);
         Block block = world.getBlock(position.x, position.y, position.z);
@@ -90,7 +99,7 @@ public final class BlueprintState {
         ItemStack material;
         if (tile instanceof BaseMetaTileEntity base) {
             IMetaTileEntity machine = base.getMetaTileEntity();
-            if (machine == null) throw error("unsupported", position);
+            if (machine == null) throw BlueprintFailure.unsupported("machine");
             if (base.privateAccess() && !player.getUniqueID()
                 .equals(base.getOwnerUuid())) throw error("permission", position);
             material = new ItemStack(GregTechAPI.sBlockMachines, 1, base.getMetaTileID());
@@ -134,7 +143,7 @@ public final class BlueprintState {
                     parts);
             }
             Item item = Item.getItemFromBlock(block);
-            if (!(item instanceof ItemBlock)) throw error("unsupported", position);
+            if (!(item instanceof ItemBlock)) throw BlueprintFailure.unsupported("item");
             material = new ItemStack(item, 1, block.getDamageValue(world, position.x, position.y, position.z));
             if (tile instanceof TileNetworkAccessPoint point) {
                 settings.setString("adapter", "accessPoint");
@@ -146,7 +155,7 @@ public final class BlueprintState {
                 copy(saved, settings, "network", "world");
             } else if (tile instanceof AEBaseTile ae) {
                 if (ae instanceof TileCableBus && !(ae instanceof TileWirelessBus))
-                    throw error("unsupported", position);
+                    throw BlueprintFailure.unsupported("part");
                 settings.setString("adapter", "ae");
                 settings.setInteger(
                     "forward",
@@ -172,7 +181,7 @@ public final class BlueprintState {
                     NBTTagCompound config = new NBTTagCompound();
                     copy(full(tile), config, "CustomName", "Text1", "Text2", "Text3", "Text4");
                     settings.setTag("config", config);
-                } else if (tile != null) throw error("unsupported", position);
+                } else if (tile != null) throw BlueprintFailure.unsupported("tile");
         }
         if (tile != null) settings.setTag("inventories", inventories(tile));
         WirelessBinding binding = WirelessRuntime.binding(tile);
@@ -254,7 +263,8 @@ public final class BlueprintState {
         for (Map.Entry<String, IInventory> group : groupsFor(host).entrySet()) {
             IInventory inventory = group.getValue();
             if (inventory.getSizeInventory() > 1024)
-                throw new IllegalArgumentException("factoryautomation.blueprint.unsupported");
+                throw BlueprintFailure.unsupported("inventory", group.getKey(), inventory.getSizeInventory(), 1024)
+                    .subject(null, host);
             NBTTagCompound tag = new NBTTagCompound();
             tag.setString("name", group.getKey());
             NBTTagList slots = new NBTTagList();

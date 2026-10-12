@@ -39,8 +39,7 @@ public final class BlueprintCapture {
         if (!(world.getTileEntity(origin.x, origin.y, origin.z) instanceof BaseMetaTileEntity base)
             || !(base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine))
             throw BlueprintState.error("controller", origin);
-        if (machine.mMaxProgresstime > 0) throw BlueprintState.error("busy", origin);
-        if (ACTIVE.get() != null) throw BlueprintState.error("busy", origin);
+        if (ACTIVE.get() != null) throw BlueprintState.error("capture_busy", origin);
         Trace trace = new Trace(machine, origin);
         ACTIVE.set(trace);
         try {

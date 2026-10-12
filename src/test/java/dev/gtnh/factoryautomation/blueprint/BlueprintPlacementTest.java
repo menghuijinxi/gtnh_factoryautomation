@@ -25,6 +25,7 @@ import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
@@ -33,10 +34,15 @@ import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.storage.ISaveHandler;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
+
+import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
+import com.gtnewhorizon.structurelib.structure.StructureDefinition;
+import com.gtnewhorizon.structurelib.structure.StructureUtility;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
@@ -46,6 +52,13 @@ import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
 import dev.gtnh.factoryautomation.item.MachineBlueprintItem;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import gregtech.api.GregTechAPI;
+import gregtech.api.interfaces.ITexture;
+import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
+import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
+import gregtech.api.util.MultiblockTooltipBuilder;
 
 /** Exercise the actual placement transaction against a bounded in-memory world, including native inventories. */
 public class BlueprintPlacementTest {
@@ -127,6 +140,130 @@ public class BlueprintPlacementTest {
                 .filter(BlueprintData.Cell::air)
                 .count());
         assertEquals(new BlockPos(-2, 0, 0), data.cells.get(0).relative);
+    }
+
+    @Test
+    public void unsupportedTileCaptureReportsItsBlockVariantCoordinatesAndClass() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos position = new BlockPos(-17, 70, 25);
+        fixture.world.setBlock(position.x, position.y, position.z, casing, 3, 2);
+        TileEntity tile = new TileEntity();
+        fixture.world.setTileEntity(position.x, position.y, position.z, tile);
+        BlueprintFailure failure = assertThrows(
+            BlueprintFailure.class,
+            () -> BlueprintCapture.region(fixture.player, position, position));
+        NBTTagCompound summary = BlueprintSummary.error(-1, failure);
+        NBTTagCompound details = summary.getCompoundTag("failure");
+        assertEquals(position.toString(), summary.getString("position"));
+        assertEquals("blueprint_test:casing", details.getString("block"));
+        assertEquals(3, details.getInteger("meta"));
+        assertEquals(TileEntity.class.getName(), details.getString("tile"));
+        assertEquals("factoryautomation.blueprint.reason.tile", details.getString("reason"));
+        assertEquals(
+            3,
+            ItemStack.loadItemStackFromNBT(details.getCompoundTag("item"))
+                .getItemDamage());
+        assertTrue(
+            IChatComponent.Serializer.func_150696_a(
+                BlueprintSummary.chatMessages(failure)
+                    .get(0))
+                .contains(position.toString()));
+        assertSame(tile, fixture.world.getTileEntity(position.x, position.y, position.z));
+    }
+
+    @Test
+    public void nestedOversizedInventoryFailureKeepsItsParentBlockAndPositionWithoutTakingItems() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos position = new BlockPos(10, 80, 11);
+        fixture.world.setBlock(position.x, position.y, position.z, chest, 0, 2);
+        TileEntityChest inventory = new TileEntityChest() {
+
+            @Override
+            public int getSizeInventory() {
+                return 4096;
+            }
+
+            @Override
+            public void writeToNBT(NBTTagCompound tag) {
+                tag.setString("id", "Chest");
+                tag.setInteger("x", xCoord);
+                tag.setInteger("y", yCoord);
+                tag.setInteger("z", zCoord);
+            }
+        };
+        inventory.setInventorySlotContents(0, ToolBagTestItems.ordinary(7));
+        fixture.world.setTileEntity(position.x, position.y, position.z, inventory);
+        BlueprintFailure failure = assertThrows(
+            BlueprintFailure.class,
+            () -> BlueprintState.capture(fixture.world, position, position, fixture.player));
+        NBTTagCompound details = failure.details();
+        assertEquals(position.toString(), details.getString("position"));
+        assertEquals("blueprint_test:chest", details.getString("block"));
+        assertEquals("factoryautomation.blueprint.reason.inventory", details.getString("reason"));
+        assertEquals(
+            "4096",
+            details.getTagList("arguments", 8)
+                .getStringTagAt(1));
+        assertEquals(7, inventory.getStackInSlot(0).stackSize);
+    }
+
+    @Test
+    public void runningControllerCapturesConfigurationWithoutProcessingStateOrChangingTheSource() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(20, 80, -30);
+        String threadName = Thread.currentThread()
+            .getName();
+        RunningController machine;
+        try {
+            // Forge 1.7.10 identifies the logical server by its thread name during GT class initialization.
+            Thread.currentThread()
+                .setName("Server thread");
+            machine = new RunningController();
+        } finally {
+            Thread.currentThread()
+                .setName(threadName);
+        }
+        machine.mMaxProgresstime = 200;
+        machine.mProgresstime = 75;
+        machine.mEUt = -128;
+        machine.mOutputItems = new ItemStack[] { ToolBagTestItems.ordinary(9) };
+        RunningTile tile = allocate(RunningTile.class);
+        tile.setMetaTileID((short) 42);
+        field(BaseMetaTileEntity.class, "mMetaTileEntity").set(tile, machine);
+        machine.setBaseMetaTileEntity(tile);
+        fixture.world.setBlock(origin.x, origin.y, origin.z, casing, 0, 2);
+        fixture.world.setTileEntity(origin.x, origin.y, origin.z, tile);
+        Block previousMachineBlock = GregTechAPI.sBlockMachines;
+        try {
+            GregTechAPI.sBlockMachines = casing;
+            BlueprintData captured = BlueprintCapture.machine(fixture.player, origin);
+            BlueprintData saved = BlueprintData.decode(captured.encode());
+            assertTrue(saved.machineCapture);
+            assertEquals(1, saved.cells.size());
+            NBTTagCompound settings = saved.cells.get(0).settings;
+            assertEquals(42, settings.getInteger("machine"));
+            assertTrue(
+                settings.getCompoundTag("config")
+                    .getBoolean("batchMode"));
+            assertTrue(
+                settings.getCompoundTag("config")
+                    .getBoolean("mLockedToSingleRecipe"));
+            for (String key : new String[] { "mProgresstime", "mMaxProgresstime", "mEUt", "mOutputItemsLength",
+                "mOutputItem0", "mOutputFluidsLength", "mStoredEnergy", "mStoredEU" }) {
+                assertFalse(key, settings.hasKey(key));
+                assertFalse(
+                    key,
+                    settings.getCompoundTag("config")
+                        .hasKey(key));
+            }
+            assertEquals(200, machine.mMaxProgresstime);
+            assertEquals(75, machine.mProgresstime);
+            assertEquals(-128, machine.mEUt);
+            assertEquals(9, machine.mOutputItems[0].stackSize);
+            assertSame(tile, fixture.world.getTileEntity(origin.x, origin.y, origin.z));
+        } finally {
+            GregTechAPI.sBlockMachines = previousMachineBlock;
+        }
     }
 
     @Test
@@ -468,6 +605,82 @@ public class BlueprintPlacementTest {
         }
     }
 
+    private static final class RunningController extends MTEEnhancedMultiBlockBase<RunningController> {
+
+        private final IStructureDefinition<RunningController> definition;
+
+        RunningController() {
+            super("blueprint_running_test");
+            definition = StructureDefinition.<RunningController>builder()
+                .addShape("main", new String[][] { { "A" } })
+                .addElement('A', StructureUtility.ofBlock(casing, 0))
+                .build();
+        }
+
+        @Override
+        public boolean checkStructure(boolean force, IGregTechTileEntity base) {
+            // Headless tests invoke the same capture callbacks as the checkPiece mixin.
+            BlueprintCapture.begin(this, "main", 0, 0, 0, null);
+            BlueprintCapture.finish(this, true);
+            return true;
+        }
+
+        @Override
+        public IStructureDefinition<RunningController> getStructureDefinition() {
+            return definition;
+        }
+
+        @Override
+        public IMetaTileEntity newMetaEntity(IGregTechTileEntity base) {
+            return new RunningController();
+        }
+
+        @Override
+        protected MultiblockTooltipBuilder createTooltip() {
+            return null;
+        }
+
+        @Override
+        public ITexture[] getTexture(IGregTechTileEntity base, ForgeDirection side, ForgeDirection facing, int color,
+            boolean active, boolean redstone) {
+            return new ITexture[0];
+        }
+
+        @Override
+        public void construct(ItemStack stack, boolean hintsOnly) {}
+    }
+
+    private static final class RunningTile extends BaseMetaTileEntity {
+
+        @Override
+        public boolean privateAccess() {
+            return false;
+        }
+
+        @Override
+        public int getSizeInventory() {
+            return 0;
+        }
+
+        @Override
+        public ItemStack getCoverItemAtSide(ForgeDirection side) {
+            return null;
+        }
+
+        @Override
+        public ForgeDirection getFrontFacing() {
+            return ForgeDirection.NORTH;
+        }
+
+        @Override
+        public void writeToNBT(NBTTagCompound tag) {
+            ((RunningController) getMetaTileEntity()).saveNBTData(tag);
+            tag.setBoolean("batchMode", true);
+            tag.setBoolean("mLockedToSingleRecipe", true);
+            tag.setLong("mStoredEnergy", 12345);
+        }
+    }
+
     private static final class TestBlock extends Block {
 
         private final boolean inventory;
@@ -481,6 +694,11 @@ public class BlueprintPlacementTest {
         @Override
         public boolean canSilkHarvest(World world, EntityPlayer player, int x, int y, int z, int meta) {
             return false;
+        }
+
+        @Override
+        public int damageDropped(int meta) {
+            return meta;
         }
 
         @Override

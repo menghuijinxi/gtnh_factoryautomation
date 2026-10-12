@@ -16,6 +16,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.blueprint.BlueprintCapture;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
+import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
@@ -53,14 +54,10 @@ public final class MachineBlueprintItem extends Item {
                 }
             }
         } catch (RuntimeException exception) {
-            String[] message = exception.getMessage() == null ? new String[0]
-                : exception.getMessage()
-                    .split("\\|", 2);
-            String key = message.length > 0 && message[0].startsWith("factoryautomation.blueprint.") ? message[0]
-                : "factoryautomation.blueprint.invalid";
-            player.addChatMessage(new ChatComponentTranslation(key));
-            if (message.length == 2) player.addChatMessage(new net.minecraft.util.ChatComponentText(message[1]));
-            FactoryAutomation.LOG.debug("Blueprint capture/use rejected", exception);
+            for (net.minecraft.util.IChatComponent line : BlueprintSummary.chatMessages(exception))
+                player.addChatMessage(line);
+            FactoryAutomation.LOG
+                .warn("Blueprint capture/use rejected: {}", BlueprintSummary.error(-1, exception), exception);
         }
         player.inventory.markDirty();
         player.inventoryContainer.detectAndSendChanges();

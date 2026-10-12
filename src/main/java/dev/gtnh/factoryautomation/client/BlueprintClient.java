@@ -36,6 +36,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
 import dev.gtnh.factoryautomation.blueprint.BlueprintGeometry;
+import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
 import dev.gtnh.factoryautomation.gui.GuiBlueprint;
 import dev.gtnh.factoryautomation.network.BlueprintNetwork;
@@ -186,6 +187,10 @@ public final class BlueprintClient {
         double y = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * event.partialTicks;
         double z = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * event.partialTicks;
         try (PreviewRenderState state = new PreviewRenderState()) {
+            // Frustrum reads the current GL matrices and separately subtracts setPosition() from world boxes.
+            // Snapshot before translating the render matrix, or the camera position is applied twice.
+            Frustrum frustum = new Frustrum();
+            frustum.setPosition(x, y, z);
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glDisable(GL11.GL_ALPHA_TEST);
             GL11.glEnable(GL11.GL_BLEND);
@@ -230,8 +235,6 @@ public final class BlueprintClient {
             if (rotation != cachedRotation) rebuild(rotation);
             BlockPos origin = anchor(rotation);
             if (!origin.equals(inspected) || ticks - inspectedTick >= 10) inspect(origin);
-            Frustrum frustum = new Frustrum();
-            frustum.setPosition(x, y, z);
             visible.clear();
             for (Glyph glyph : glyphs) {
                 if (glyph.hidden) continue;
@@ -329,7 +332,7 @@ public final class BlueprintClient {
             if (!current) second = tr("checking");
             else if (!summary.getString("status")
                 .isEmpty()) {
-                    second = StatCollector.translateToLocal(summary.getString("status"));
+                    second = BlueprintSummary.errorText(summary);
                     color = 0xFFCB8A;
                 } else {
                     second = StatCollector.translateToLocalFormatted(

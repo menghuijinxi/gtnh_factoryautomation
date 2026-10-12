@@ -15,6 +15,7 @@ import org.lwjgl.opengl.GL11;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.blueprint.BlueprintState;
+import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 
 @SideOnly(Side.CLIENT)
 public final class GuiBlueprint extends GuiContainer {
@@ -129,6 +130,10 @@ public final class GuiBlueprint extends GuiContainer {
             46,
             0xD6E5F0);
         List<NBTTagCompound> rows = rows();
+        if (summary.hasKey("failure", 10)) {
+            fontRendererObj.drawSplitString(BlueprintSummary.failureTitle(summary), 12, 87, xSize - 24, 0xFFCB8A);
+            fontRendererObj.drawSplitString(BlueprintSummary.failureReason(summary), 12, 123, xSize - 24, 0xE6F4FF);
+        }
         int pages = Math.max(1, (rows.size() + 4) / 5);
         page = Math.min(page, pages - 1);
         for (int i = 0; i < 5 && page * 5 + i < rows.size(); i++) {
@@ -152,7 +157,7 @@ public final class GuiBlueprint extends GuiContainer {
         String hint = status.isEmpty() ? summary.getInteger("missing") > 0
             ? StatCollector
                 .translateToLocalFormatted("factoryautomation.blueprint.missing_count", summary.getInteger("missing"))
-            : tr("sufficient") : StatCollector.translateToLocal(status) + " " + summary.getString("position");
+            : tr("sufficient") : BlueprintSummary.errorText(summary);
         fontRendererObj.drawString(
             fontRendererObj.trimStringToWidth(hint, xSize - 100),
             48,
@@ -160,6 +165,20 @@ public final class GuiBlueprint extends GuiContainer {
             summary.getBoolean("ready") ? 0x65D8BE : 0xFFCB8A);
         fontRendererObj.drawString((page + 1) + "/" + pages, xSize - 82, 207, 0xBCD7E6);
         int localX = mouseX - guiLeft, localY = mouseY - guiTop;
+        if (!status.isEmpty() && localX >= 12 && localX < xSize - 12 && localY >= 87 && localY < 222) {
+            List<String> details = new ArrayList<>();
+            details.add(BlueprintSummary.failureTitle(summary));
+            details.addAll(
+                fontRendererObj.listFormattedStringToWidth(BlueprintSummary.failureReason(summary), xSize - 40));
+            if (mc.gameSettings.advancedItemTooltips && summary.hasKey("failure", 10)) {
+                NBTTagCompound failure = summary.getCompoundTag("failure");
+                details.add(failure.getString("block") + "@" + failure.getInteger("meta"));
+                details.add(failure.getString("implementation"));
+                details.add(failure.getString("tile"));
+                if (failure.hasKey("machine")) details.add(failure.getString("machine"));
+            }
+            drawHoveringText(details, localX, localY, fontRendererObj);
+        }
         if (localX >= 12 && localX < xSize - 12 && localY >= 87 && localY < 197) {
             int index = page * 5 + (localY - 87) / 22;
             if (index < rows.size()) {

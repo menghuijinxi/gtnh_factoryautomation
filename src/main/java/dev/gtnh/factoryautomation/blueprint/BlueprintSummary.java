@@ -1,11 +1,17 @@
 package dev.gtnh.factoryautomation.blueprint;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.IChatComponent;
+import net.minecraft.util.StatCollector;
 
 public final class BlueprintSummary {
 
@@ -86,6 +92,69 @@ public final class BlueprintSummary {
             message.length > 0 && message[0].startsWith("factoryautomation.blueprint.") ? message[0]
                 : "factoryautomation.blueprint.invalid");
         if (message.length == 2) tag.setString("position", message[1]);
+        if (failure instanceof BlueprintFailure rejected) {
+            NBTTagCompound details = rejected.details();
+            tag.setTag("failure", details);
+            tag.setString("position", details.getString("position"));
+        }
         return tag;
+    }
+
+    private static Object[] reasonArguments(NBTTagCompound details) {
+        NBTTagList list = details.getTagList("arguments", 8);
+        Object[] args = new Object[list.tagCount()];
+        for (int i = 0; i < args.length; i++) args[i] = list.getStringTagAt(i);
+        return args;
+    }
+
+    public static String failureSubject(NBTTagCompound summary) {
+        NBTTagCompound details = summary.getCompoundTag("failure");
+        ItemStack item = ItemStack.loadItemStackFromNBT(details.getCompoundTag("item"));
+        return item == null ? details.getString("fallback") : item.getDisplayName();
+    }
+
+    public static String failureReason(NBTTagCompound summary) {
+        NBTTagCompound details = summary.getCompoundTag("failure");
+        return details.hasKey("reason")
+            ? StatCollector.translateToLocalFormatted(details.getString("reason"), reasonArguments(details))
+            : StatCollector.translateToLocal(summary.getString("status"));
+    }
+
+    public static String failureTitle(NBTTagCompound summary) {
+        String subject = failureSubject(summary);
+        return subject.isEmpty() ? summary.getString("position")
+            : StatCollector.translateToLocalFormatted(
+                "factoryautomation.blueprint.failure_object",
+                subject,
+                summary.getString("position"));
+    }
+
+    public static String errorText(NBTTagCompound summary) {
+        String title = failureTitle(summary);
+        return title.isEmpty() ? failureReason(summary) : title + " · " + failureReason(summary);
+    }
+
+    public static List<IChatComponent> chatMessages(RuntimeException failure) {
+        NBTTagCompound summary = error(-1, failure);
+        NBTTagCompound details = summary.getCompoundTag("failure");
+        List<IChatComponent> lines = new ArrayList<>();
+        if (details.hasKey("reason")) {
+            ItemStack item = ItemStack.loadItemStackFromNBT(details.getCompoundTag("item"));
+            IChatComponent subject = new ChatComponentText(failureSubject(summary));
+            if (item != null && !item.hasDisplayName()) {
+                String key = item.getUnlocalizedName() + ".name";
+                if (StatCollector.canTranslate(key)) subject = new ChatComponentTranslation(key);
+            }
+            lines.add(
+                new ChatComponentTranslation(
+                    "factoryautomation.blueprint.failure_object",
+                    subject,
+                    summary.getString("position")));
+            lines.add(new ChatComponentTranslation(details.getString("reason"), reasonArguments(details)));
+        } else {
+            lines.add(new ChatComponentTranslation(summary.getString("status")));
+            if (summary.hasKey("position")) lines.add(new ChatComponentText(summary.getString("position")));
+        }
+        return lines;
     }
 }
