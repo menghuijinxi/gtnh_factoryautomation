@@ -11,9 +11,10 @@ import appeng.client.gui.implementations.GuiUpgradeable;
 import appeng.client.gui.widgets.GuiImgButton;
 import appeng.container.implementations.ContainerUpgradeable;
 import dev.gtnh.factoryautomation.ae.CategoryCards;
+import dev.gtnh.factoryautomation.client.CategoryCardGui;
 
 @Mixin(value = GuiUpgradeable.class, remap = false)
-public abstract class MixinGuiUpgradeable {
+public abstract class MixinGuiUpgradeable implements CategoryCardGui {
 
     @Shadow
     @Final
@@ -23,6 +24,11 @@ public abstract class MixinGuiUpgradeable {
 
     @Inject(method = "handleButtonVisibility", at = @At("RETURN"))
     private void factoryautomation$hideRegexButton(CallbackInfo callback) {
+        factoryautomation$hideCategoryRegex();
+    }
+
+    @Override
+    public void factoryautomation$hideCategoryRegex() {
         // Client host upgrade inventories are not necessarily synchronized; the container's slots are.
         for (Object object : cvb.inventorySlots) {
             net.minecraft.inventory.Slot slot = (net.minecraft.inventory.Slot) object;

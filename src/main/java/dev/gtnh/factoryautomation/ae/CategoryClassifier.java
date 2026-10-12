@@ -1,9 +1,10 @@
 package dev.gtnh.factoryautomation.ae;
 
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
@@ -26,7 +27,7 @@ import net.minecraftforge.oredict.OreDictionary;
 /** Type / tool-class / ore-prefix classification, independent of translated names and enchantments. */
 public final class CategoryClassifier {
 
-    private final Map<Item, Map<Integer, Integer>> cache = new IdentityHashMap<>();
+    private final Map<Item, Map<Integer, Integer>> cache = Collections.synchronizedMap(new IdentityHashMap<>());
     private final ToIntFunction<ItemStack> materialCategories;
 
     public CategoryClassifier() {
@@ -41,12 +42,9 @@ public final class CategoryClassifier {
         Item item = stack.getItem();
         // Damageable items without subtypes use damage for wear, not for a distinct category.
         int variant = item.isDamageable() && !item.getHasSubtypes() ? 0 : stack.getItemDamage();
-        Map<Integer, Integer> variants = cache.computeIfAbsent(item, ignored -> new HashMap<>());
-        Integer known = variants.get(variant);
-        if (known != null) return known;
-        int result = classifyUncached(stack);
-        variants.put(variant, result);
-        return result;
+        // Integrated servers and client view cells may query the shared classifier on separate threads.
+        Map<Integer, Integer> variants = cache.computeIfAbsent(item, ignored -> new ConcurrentHashMap<>());
+        return variants.computeIfAbsent(variant, ignored -> classifyUncached(stack));
     }
 
     private int classifyUncached(ItemStack stack) {

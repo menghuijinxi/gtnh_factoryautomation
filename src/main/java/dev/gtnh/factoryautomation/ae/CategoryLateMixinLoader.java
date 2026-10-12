@@ -24,7 +24,10 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
         if (loadedMods.contains("gregtech")) mixins.add("MixinBlueprintStructureCapture");
         if (loadedMods.contains("appliedenergistics2")) {
             mixins.add("MixinPartExportBus");
-            mixins.add("MixinUpgradeInventory");
+            mixins.add("MixinPartImportBus");
+            mixins.add("MixinPartStorageBus");
+            mixins.add("MixinCellInventoryHandler");
+            mixins.add("MixinItemViewCell");
             mixins.add("MixinWirelessProxy");
             mixins.add("MixinWirelessPartSecurity");
             mixins.add("MixinWirelessPartPlacement");
@@ -32,6 +35,7 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
                 .getSide()
                 .isClient()) {
                 mixins.add("MixinGuiUpgradeable");
+                mixins.add("MixinGuiCellWorkbench");
                 mixins.add("MixinWirelessAEGui");
             }
             if (loadedMods.contains("structurecompat")) {
