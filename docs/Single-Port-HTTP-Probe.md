@@ -8,7 +8,11 @@
 
 ## 先验证公网 HTTPS
 
-用户选择网页继续运行在游戏服务器上，先测试现有商家域名与 21134 端口，不部署独立网页服务器。2026-10-12 本机复测：`https://vat-n68.mutong1.com/` 的 443 连接被拒绝；21134 的 HTTPS 握手失败；HTTP 状态接口正常且报告旧版 0.1.0。旧版没有 TLS 分支，因此目前不能判断商家是否允许此端口 HTTPS，也不能借商家其他网站有 HTTPS 推断本游戏入口已有证书。
+用户选择网页继续运行在游戏服务器上，使用商家域名与 21134 端口，不部署独立网页服务器。2026-10-12 安装前复测：商家域名 443 连接被拒绝；21134 的旧版 0.1.0 不提供 TLS，因此该次 HTTPS 握手失败不说明入口过滤 TLS。
+
+**2026-10-12 安装 0.3.0 后公网 HTTPS 已验证通过。** 使用测试包的公开证书作为此次 curl 请求的信任依据，未关闭证书或主机名校验：主页返回 200 和“同端口 HTTPS 访问成功”，状态接口返回 200、`version=0.3.0`、`transport=https`、`tlsAvailable=true`；同端口明文 HTTP 状态接口也返回 200。此次主页及 API 未进入备案提示页。
+
+使用系统默认信任库则返回 curl 错误 60，具体为 `SEC_E_UNTRUSTED_ROOT`。测试证书的签发者与持有者相同、SAN 包含 `vat-n68.mutong1.com`，所以用户看到的“不安全”对应自签证书不受信任；当前已验证的 HTTPS 由游戏 mod 和测试证书提供，不是商家替游戏端口提供了正式证书。正式浏览器信任、微软登录、AE 操作及完整客户端入服仍分别验收。
 
 1. 停服，移出旧的 `singleporthttpprobe` JAR，同一 mod ID 仅保留测试包中的 0.3.0。先在独立测试环境验证后用于公网测试。
 2. 解压 HTTPS 测试包，将其中 `mods/` 和 `config/` 文件上传到服务端游戏根目录对应文件夹。包内包含 mod、独立的 `singleporthttpprobe-tls.cfg` 与测试 `singleporthttpprobe-tls.p12`。原有更新配置使用 `singleporthttpprobe.cfg`。
@@ -41,7 +45,7 @@ curl.exe --noproxy '*' --http1.1 --connect-timeout 5 --max-time 15 `
 {"ok":true,"mod":"singleporthttpprobe","version":"0.3.0","minecraft":"1.7.10","transport":"http","tlsAvailable":false,"sharedMinecraftPort":true}
 ```
 
-服务器停止后页面与接口也会停止。0.1.0 已验证公网 HTTP 可达性；0.2.0 新增签名清单和下载；0.3.0 新增可配置 HTTPS，公网验收待安装。身份认证、自动续签及 AE 功能仍见[设计文档](Web-Device-API-and-AE-Design.md)。
+服务器停止后页面与接口也会停止。0.1.0 已验证公网 HTTP 可达性；0.2.0 新增签名清单和下载；0.3.0 的公网 HTTPS 主页及状态已通过测试证书校验，正式可信证书尚未配置。身份认证、自动续签及 AE 功能仍见[设计文档](Web-Device-API-and-AE-Design.md)。
 
 ## 如何判断结果
 

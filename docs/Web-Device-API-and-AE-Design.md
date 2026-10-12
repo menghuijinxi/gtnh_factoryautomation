@@ -2,13 +2,13 @@
 
 设计日期：2026-10-12。目标：GTNH 2.9.0-RC-1、AE2 rv3-beta-1073-GTNH、ServerUtilities 2.4.13、Java 25；发行 API 保持 Java 8 兼容。
 
-用户已确认服务器开启 `online-mode=true`，公网入口为 `vat-n68.mutong1.com:21134`。本文件确定下一阶段的接口和行为；已实现同端口 HTTP、客户端 mod 更新和 0.3.0 的可配置 TLS 测试分支，公网服务器仍需安装新版验证 HTTPS。以下网页设备、微软登录和 AE 操作尚未实现。
+用户已确认服务器开启 `online-mode=true`，公网入口为 `vat-n68.mutong1.com:21134`。本文件确定下一阶段的接口和行为；已实现同端口 HTTP、客户端 mod 更新和 0.3.0 的可配置 TLS 分支，公网 HTTPS 主页与状态接口已使用测试证书校验通过。正式可信证书尚未配置；以下网页设备、微软登录和 AE 操作尚未实现。
 
 ## 1. 选定方案
 
 在现有仅服务端更新 mod **Single Port HTTP Probe** 内增加通用网页设备平台和公开 Java API。其他 mod 注册设备类型、视图、操作和权限判断，并登记实际设备实例；平台统一负责登录、会话、团队判断、路由、主线程调度和前端展示。
 
-部署选择：用户要求网页继续运行在游戏服务器上，避免额外托管成本，先验证商家域名 `vat-n68.mutong1.com:21134` 的 HTTPS。自有未备案域名进入提示页的现象不能直接推广到商家域名；两者分别实测。0.3.0 测试包以自签证书验证 TLS 与页面可达性，通过后再确定正式证书来源。当前不部署外部网页或中转，第 8.2 节仅保留为直连实测失败后的候选；证书签发本身不能解决备案跳转。
+部署选择：网页继续运行在游戏服务器上，避免额外托管成本。商家域名 `vat-n68.mutong1.com:21134` 的 HTTPS 已通过公网验证，主页及 API 正常返回，没有出现备案提示页。当前警告来自自签测试证书，下一步确定正式证书来源；商家域名能传输 TLS 不代表商家已为该端口配置证书。自有域名的接入仍须单独实测。当前不部署外部网页或中转，第 8.2 节仅保留为备用候选。
 
 首个设备为现有双端 mod **Factory Automation** 内新增的 **ME 网页接口方块**：用线缆接入 AE，网页展示库存、可合成目录、CPU 和合成进度，支持预览与确认下单。合成成品留在原 AE 网络。方块自动出现在有权限玩家的页面中，玩家无需逐个绑定网络。部署沿用这两个现有 mod。
 
@@ -182,15 +182,15 @@ Web 玩家代理、CPU 监听器和网格引用在世界卸载时清理。离线
 
 微软正式网页回调要求 HTTPS，localhost 开发回调属于例外。游戏入口的浏览器访问与正式证书确认正常后，使用 `https://有证书的游戏域名:21134/auth/microsoft/callback`，完整地址需登记到应用。`http://vat-n68.mutong1.com:21134/...` 和此次自签测试证书均不能作为正式登录方案已验收的依据。
 
-可选直连分支的证书需要域名控制权或商家提供。不能假定用户能为 `mutong1.com` 的子域名签发证书；入口确认可用后，可将自己的域名指向同一个游戏入口，通过 DNS-01 验证申请证书，不占用新的服务器监听端口。HTTPS 的商家公网透传和证书配置仍需实测。
+正式证书需要域名控制权或商家配合。不能假定用户能为 `mutong1.com` 的子域名签发证书；商家可提供该主机名的证书及私钥、协助域名验证或提供实际 TLS 终止服务。自有域名则可指向同一个游戏入口，以 DNS-01 验证申请证书，不占用新的服务器监听端口；该自有域名的网页接入仍单独验证。
 
-2026-10-12 已对当前公网 `/api/v1/status` 实测：HTTP 返回 200，响应报告 `singleporthttpprobe 0.1.0`；HTTPS 的 TLS 握手失败。当前版本没有 TLS 分支，因此该结果不能用于判断商家是否拦截 HTTPS，也不能视为 HTTPS 已可用。
+2026-10-12 安装前公网旧版 0.1.0 的 TLS 握手失败；安装 0.3.0 后，以测试包公开证书校验的 HTTPS 主页与 `/api/v1/status` 均返回 200，状态报告 `transport=https`、`tlsAvailable=true`。同端口 HTTP 状态仍返回 200。系统默认信任库拒绝该自签证书，错误为 `SEC_E_UNTRUSTED_ROOT`；此结果证明当前 TLS/页面可达，同时明确正式证书信任尚未解决。
 
 若需要避免 OAuth 回调，可选微软 device code 流程：页面显示短码与微软验证地址，服务端按规定间隔轮询；短码只属于创建它的浏览器登录尝试，device code 和结果令牌留在服务端。它省去回调地址，不保护明文 HTTP 上的网站会话和订单，也不能解决被拦截的浏览器 API 请求；正式账户及 AE 操作入口仍采用 HTTPS。默认授权码方案，device code 作为同一身份接口的可选实现。
 
 ### 8.1 阿里云 DNS 自动签发与续签
 
-先用 0.3.0 自签测试证书验证商家域名与游戏端口的 TLS 可达性，再确认正式证书来源。商家其他网站存在 HTTPS 不能证明 `vat-n68.mutong1.com:21134` 已终止 TLS，也不代表可以取得证书私钥。若商家可提供本主机名的正式证书及私钥，mod 可使用 PKCS12 配置加载；其续签与交付方式需商家确认。若商家不提供，则本节保留自有域名 DNS-01 方案，并单独实测该域名接入。
+0.3.0 自签测试证书已验证商家域名与游戏端口的 TLS 可达性，接下来确认正式证书来源。当前公网使用的是 mod 的测试证书，商家其他网站的证书不能直接用于此入口，也不代表可以取得证书私钥。若商家可提供本主机名的正式证书及私钥，mod 可使用 PKCS12 配置加载；其续签与交付方式需商家确认。若商家不提供，则本节保留自有域名 DNS-01 方案，并单独实测该域名接入。
 
 用户已确认拥有自己的域名，未备案，DNS 由阿里云管理。若后续启用同端口 HTTPS，可选 **Let's Encrypt ACME + 阿里云 DNS-01**：签发与续签只验证域名的 DNS 控制权，不依赖网页入口的端口；HTTP-01 要求 80，TLS-ALPN-01 要求 443，均不适合当前只有 21134 的入口。[验证方式依据](https://letsencrypt.org/docs/challenge-types/)
 
@@ -304,4 +304,4 @@ AE 注册 `items`、`craftables`、`cpus`、`crafting` 视图以及 `craft.plan`
 - [微软 OAuth 回调规则](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url)、[device code 流程](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code)、[Let's Encrypt DNS-01](https://letsencrypt.org/docs/challenge-types/)。
 - Prism 11.1.1 官方源码：[认证流程](https://github.com/PrismLauncher/PrismLauncher/blob/11.1.1/launcher/minecraft/auth/AuthFlow.cpp)、[微软认证](https://github.com/PrismLauncher/PrismLauncher/blob/11.1.1/launcher/minecraft/auth/steps/MSAStep.cpp)、[Minecraft token](https://github.com/PrismLauncher/PrismLauncher/blob/11.1.1/launcher/minecraft/auth/steps/LauncherLoginStep.cpp)、[profile 查询](https://github.com/PrismLauncher/PrismLauncher/blob/11.1.1/launcher/minecraft/auth/steps/MinecraftProfileStep.cpp)。这些是集成参考，不能证明本项目新应用已取得实际服务访问。
 
-已完成设计、固定版本源码与二进制签名核对，以及 0.3.0 的本地 TLS/HTTP 测试；没有注册微软应用、申请正式域名证书、执行真实账号登录或安装新 AE 方块。公网 HTTPS 待上传新版后验收，离线代理与完整 AE 下单仍需要后续实现及测试；自签测试证书不覆盖正式登录的验收。
+已完成设计、固定版本源码与二进制签名核对、0.3.0 本地 TLS/HTTP 测试及公网 HTTPS 页面/状态测试；没有注册微软应用、申请正式域名证书、执行真实账号登录或安装新 AE 方块。正式证书信任、完整游戏入服、离线代理与 AE 下单仍分别验收；自签测试证书不覆盖正式登录的验收。
