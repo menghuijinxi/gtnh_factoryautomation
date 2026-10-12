@@ -16,7 +16,7 @@ public class WirelessHatchGuiContractTest {
     @Test
     public void everyVariantKeepsOriginalGtGuiAndAddsTheSharedSelector() throws Exception {
         for (String variant : new String[] { "WirelessInputBus", "WirelessInputHatch", "WirelessOutputBus",
-            "WirelessOutputHatch" }) {
+            "WirelessOutputHatch", "WirelessCraftingInput" }) {
             boolean[] seen = new boolean[3];
             inspect(variant, new ClassVisitor(Opcodes.ASM5) {
 

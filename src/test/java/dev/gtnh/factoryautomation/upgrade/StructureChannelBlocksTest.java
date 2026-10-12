@@ -74,6 +74,39 @@ public class StructureChannelBlocksTest {
     }
 
     @Test
+    public void registeredComponentAssemblyLineCasingsSupportLvThroughMaxInBothDirections() {
+        Map<ItemStack, Integer> registrations = new LinkedHashMap<>();
+        // GT 5.09.54.183 registers casing meta 0..13 with channel grades 1..14 (LV..MAX).
+        IntStream.rangeClosed(0, 13)
+            .forEach(meta -> registrations.put(new ItemStack(item, 1, meta), meta + 1));
+        String name = "goodgenerator:componentAssemblylineCasing";
+        UpgradeIndex index = index(name, registrations);
+        assertEveryStep(name, index, 0, 13);
+        assertEquals(
+            1,
+            index.detect(TieredBlockFamily.key(name, 0))
+                .getSource()
+                .getTier());
+        assertEquals(
+            14,
+            index.detect(TieredBlockFamily.key(name, 13))
+                .getSource()
+                .getTier());
+        assertEquals(
+            DetectionResult.Status.UNSUPPORTED,
+            index.detect(TieredBlockFamily.key(name, 14))
+                .getStatus());
+        assertEquals(
+            13,
+            index.targets(TieredBlockFamily.key(name, 0), UpgradeDirection.UPGRADE)
+                .size());
+        assertEquals(
+            13,
+            index.targets(TieredBlockFamily.key(name, 13), UpgradeDirection.DOWNGRADE)
+                .size());
+    }
+
+    @Test
     public void registeredSolenoidsSupportEveryMvThroughUmvStepAndKeepBoundaryTiers() {
         Map<ItemStack, Integer> registrations = new LinkedHashMap<>();
         IntStream.rangeClosed(0, 10)

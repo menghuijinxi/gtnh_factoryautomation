@@ -9,6 +9,7 @@ import net.minecraft.item.ItemStack;
 
 import com.gtnewhorizon.structurelib.ChannelDescription;
 
+import goodgenerator.loader.Loaders;
 import gregtech.api.GregTechAPI;
 import gregtech.common.blocks.BlockCyclotronCoils;
 import gregtech.common.misc.GTStructureChannels;
@@ -33,6 +34,13 @@ final class StructureChannelUpgradeAdapter {
             GregTechAPI.sBlockCasings11,
             null,
             StructureChannelUpgradeAdapter::structuralGrade);
+        append(
+            entries,
+            targets,
+            GTStructureChannels.COMPONENT_ASSEMBLYLINE_CASING,
+            Loaders.componentAssemblylineCasing,
+            null,
+            voltageName);
         if (GregTechAPI.sSolenoidCoilCasings instanceof BlockCyclotronCoils) {
             BlockCyclotronCoils solenoids = (BlockCyclotronCoils) GregTechAPI.sSolenoidCoilCasings;
             append(entries, targets, GTStructureChannels.SOLENOID, solenoids, solenoids::getVoltageTier, voltageName);

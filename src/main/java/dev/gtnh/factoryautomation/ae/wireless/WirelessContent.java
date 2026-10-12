@@ -14,6 +14,7 @@ import gregtech.api.enums.ItemList;
 public final class WirelessContent {
 
     public static BlockNetworkAccessPoint accessPoint;
+    private static final int HATCH_COUNT = 8;
     private static int firstId;
 
     private WirelessContent() {}
@@ -27,7 +28,11 @@ public final class WirelessContent {
             31900,
             1,
             32762,
-            "Six consecutive GT IDs. Set once before creating a world; do not change for an existing save.");
+            "Eight consecutive GT IDs. Set once before creating a world; do not change for an existing save.");
+        // Reject an overflowing custom range instead of silently moving IDs already saved in a world.
+        if (firstId + HATCH_COUNT > GregTechAPI.METATILEENTITIES.length) {
+            throw new IllegalStateException("Wireless ME hatches need eight GT IDs starting at " + firstId);
+        }
         WirelessPlacementBinding.configure(config);
         config.save();
         accessPoint = new BlockNetworkAccessPoint();
@@ -42,7 +47,7 @@ public final class WirelessContent {
     }
 
     public static void init() {
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < HATCH_COUNT; i++) {
             if (GregTechAPI.METATILEENTITIES[firstId + i] != null) {
                 throw new IllegalStateException(
                     "Wireless ME hatch ID " + (firstId + i)
@@ -72,10 +77,21 @@ public final class WirelessContent {
             new WirelessOutputHatch(
                 firstId + 5,
                 "factoryautomation.wireless_output_hatch",
-                "Wireless ME Fluid Output Hatch").getStackForm(1) };
+                "Wireless ME Fluid Output Hatch").getStackForm(1),
+            new WirelessCraftingInput(
+                firstId + 6,
+                "factoryautomation.wireless_crafting_input_buffer",
+                "Wireless Crafting Input Buffer (ME)",
+                true).getStackForm(1),
+            new WirelessCraftingInput(
+                firstId + 7,
+                "factoryautomation.wireless_crafting_input_bus",
+                "Wireless Crafting Input Bus (ME)",
+                false).getStackForm(1) };
         ItemStack[] originals = { ItemList.Hatch_Input_Bus_ME.get(1), ItemList.Hatch_Input_Bus_ME_Advanced.get(1),
             ItemList.Hatch_Input_ME.get(1), ItemList.Hatch_Input_ME_Advanced.get(1),
-            ItemList.Hatch_Output_Bus_ME.get(1), ItemList.Hatch_Output_ME.get(1) };
+            ItemList.Hatch_Output_Bus_ME.get(1), ItemList.Hatch_Output_ME.get(1),
+            ItemList.Hatch_CraftingInput_Bus_ME.get(1), ItemList.Hatch_CraftingInput_Bus_ME_ItemOnly.get(1) };
         // Provisional recipes preserve the original hatch's progression requirements.
         for (int i = 0; i < wireless.length; i++) {
             GameRegistry.addShapelessRecipe(wireless[i], originals[i], Items.ender_pearl, Items.redstone);
@@ -108,6 +124,11 @@ public final class WirelessContent {
             .registries()
             .interfaceTerminal()
             .register(WirelessNativeTiles.Interface.class);
+        // AE indexes machines by their concrete class, so the native hatch's terminal registration is insufficient.
+        AEApi.instance()
+            .registries()
+            .interfaceTerminal()
+            .register(WirelessCraftingInput.class);
         if (WirelessAEType.DUAL_INTERFACE.enabled()) AEApi.instance()
             .registries()
             .interfaceTerminal()
