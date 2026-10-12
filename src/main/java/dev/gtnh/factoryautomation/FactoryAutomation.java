@@ -37,7 +37,7 @@ import dev.gtnh.factoryautomation.upgrade.UpgradeService;
     name = "Factory Automation",
     version = Tags.VERSION,
     acceptedMinecraftVersions = "[1.7.10]",
-    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];required-after:appliedenergistics2@[rv3-beta-1073-GTNH];required-after:ae2fc@[1.5.110-gtnh];after:cropsnh")
+    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];required-after:appliedenergistics2@[rv3-beta-1073-GTNH];required-after:ae2fc@[1.5.110-gtnh];after:cropsnh;after:serverutilities;after:singleporthttpprobe")
 public final class FactoryAutomation {
 
     public static final String MOD_ID = "factoryautomation";
@@ -60,6 +60,7 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         PreviewNetwork.init();
+        dev.gtnh.factoryautomation.network.WebAccountNetwork.init();
         WirelessNetwork.init();
         ToolBagNetwork.init();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.init();
@@ -127,6 +128,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
@@ -147,6 +149,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();

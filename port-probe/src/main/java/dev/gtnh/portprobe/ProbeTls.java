@@ -20,10 +20,16 @@ public final class ProbeTls {
     private ProbeTls() {}
 
     public static void load(Path file, char[] password) throws Exception {
-        KeyStore keys = KeyStore.getInstance("PKCS12");
+        SSLContext next;
         try (InputStream input = Files.newInputStream(file)) {
-            keys.load(input, password);
+            next = prepare(input, password);
         }
+        install(next);
+    }
+
+    public static SSLContext prepare(InputStream input, char[] password) throws Exception {
+        KeyStore keys = KeyStore.getInstance("PKCS12");
+        keys.load(input, password);
         int identities = 0;
         for (Enumeration<String> aliases = keys.aliases(); aliases.hasMoreElements();) {
             String alias = aliases.nextElement();
@@ -43,7 +49,12 @@ public final class ProbeTls {
             .setSessionCacheSize(128);
         next.getServerSessionContext()
             .setSessionTimeout(300);
-        active = next;
+        return next;
+    }
+
+    public static void install(SSLContext context) {
+        if (context == null) throw new IllegalArgumentException("TLS context must not be null");
+        active = context;
     }
 
     public static boolean available() {

@@ -1,0 +1,361 @@
+package dev.gtnh.portprobe.auth;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import net.minecraftforge.common.config.Configuration;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import dev.gtnh.portprobe.ProbeSettings;
+import dev.gtnh.webaccount.WebAddress;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.handler.codec.http.DefaultFullHttpResponse;
+import io.netty.handler.codec.http.FullHttpRequest;
+import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpResponseStatus;
+import io.netty.handler.codec.http.HttpVersion;
+import io.netty.handler.ssl.SslHandler;
+
+/** Local accounts and sessions in the server-only mod. No external identity services. */
+public final class WebAuth implements AutoCloseable {
+
+    private static volatile WebAuth active;
+    private final AuthService service;
+    private final ThreadPoolExecutor workers;
+    private final Set<UUID> gamePending = new HashSet<>();
+    private final java.util.Map<String, String> assets = new java.util.HashMap<>();
+
+    public static WebAuth configure(Path game, Path world) throws Exception {
+        Configuration config = new Configuration(
+            game.resolve("config/singleporthttpprobe-auth.cfg")
+                .toFile());
+        config.load();
+        boolean enabled = config
+            .getBoolean("enabled", "accounts", true, "Enable game-bound local web accounts. Restart required.");
+        String publicUrl = config.getString(
+            "publicUrl",
+            "accounts",
+            "",
+            "Optional HTTPS URL override for game-side Open Website. Empty uses the current game connection."
+                + " Legacy origin is ignored; web login checks the actual request Host and Origin.");
+        if (config.hasChanged()) config.save();
+        if (!enabled) return null;
+        WebAuth result = new WebAuth(
+            new AuthService(new AuthService.Options(publicUrl), new AccountStore(world), System::currentTimeMillis));
+        ProbeSettings.LOG.info(
+            "Game-bound web accounts enabled; webpage address={}, account data belongs to the current save",
+            result.service.options.publicUrl.isEmpty() ? "automatic (current connection)"
+                : result.service.options.publicUrl);
+        return result;
+    }
+
+    WebAuth(AuthService service) throws Exception {
+        this.service = service;
+        for (String name : new String[] { "index.html", "login.js", "crypto-worker.js", "sjcl.js" }) {
+            try (InputStream input = WebAuth.class.getResourceAsStream("/webaccount/" + name)) {
+                if (input == null) throw new IllegalStateException("missing_web_resource");
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] bytes = new byte[4096];
+                for (int read; (read = input.read(bytes)) != -1;) output.write(bytes, 0, read);
+                assets.put(name, new String(output.toByteArray(), StandardCharsets.UTF_8));
+            }
+        }
+        workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16), runnable -> {
+            Thread thread = new Thread(runnable, "SinglePortAccountIO");
+            thread.setDaemon(true);
+            return thread;
+        });
+        active = this;
+    }
+
+    /** Only the game-side bridge calls this, using identity taken from the live server player. */
+    public static void gameRequest(UUID uuid, String playerName, String payload, Consumer<String> callback) {
+        WebAuth auth = active;
+        if (auth == null) {
+            callback.accept(error("web_unavailable"));
+            return;
+        }
+        synchronized (auth.gamePending) {
+            if (!auth.gamePending.add(uuid)) {
+                callback.accept(error("login_busy"));
+                return;
+            }
+        }
+        try {
+            auth.workers.execute(() -> {
+                String result;
+                try {
+                    result = auth.service.game(uuid, playerName, payload);
+                } catch (Exception failure) {
+                    result = error(code(failure));
+                } finally {
+                    synchronized (auth.gamePending) {
+                        auth.gamePending.remove(uuid);
+                    }
+                }
+                callback.accept(result);
+            });
+        } catch (RejectedExecutionException failure) {
+            synchronized (auth.gamePending) {
+                auth.gamePending.remove(uuid);
+            }
+            callback.accept(error("login_busy"));
+        }
+    }
+
+    public static boolean handle(ChannelHandlerContext context, FullHttpRequest request, String path) {
+        WebAuth auth = active;
+        return auth != null && auth.dispatch(context, request, path);
+    }
+
+    static String cookie(FullHttpRequest request, String name) {
+        String found = "";
+        for (String header : request.headers()
+            .getAll("Cookie")) {
+            for (String field : header.split(";")) {
+                String[] pair = field.trim()
+                    .split("=", 2);
+                if (pair.length != 2 || !pair[0].equals(name)) continue;
+                if (!found.isEmpty() || !pair[1].matches("[A-Za-z0-9_-]{43}"))
+                    throw new IllegalArgumentException("invalid_cookie");
+                found = pair[1];
+            }
+        }
+        return found;
+    }
+
+    boolean dispatch(ChannelHandlerContext context, FullHttpRequest request, String path) {
+        boolean api = path.startsWith("/api/v1/auth/") || path.startsWith("/auth/");
+        boolean page = path.equals("/") || path.startsWith("/webaccount/");
+        if (!api && !page) return false;
+        boolean head = HttpMethod.HEAD.equals(request.getMethod());
+        if (context.pipeline()
+            .get(SslHandler.class) == null) {
+            if (!api) return false;
+            reply(context, 426, "application/json", error("https_required"), null, head);
+            return true;
+        }
+        String origin;
+        try {
+            if (request.headers()
+                .getAll("Host")
+                .size() != 1) throw new IllegalArgumentException("invalid_host");
+            origin = WebAddress.requestOrigin(
+                request.headers()
+                    .get("Host"));
+        } catch (IllegalArgumentException invalid) {
+            reply(context, 400, "application/json", error("invalid_host"), null, head);
+            return true;
+        }
+        try {
+            boolean get = HttpMethod.GET.equals(request.getMethod()) || head;
+            if (get && page) {
+                String name = path.equals("/") ? "index.html" : path.substring("/webaccount/".length());
+                String body = assets.get(name);
+                reply(
+                    context,
+                    body == null ? 404 : 200,
+                    name.endsWith(".js") ? "application/javascript" : "text/html",
+                    body == null ? "" : body,
+                    null,
+                    head);
+                return true;
+            }
+            String sessionToken = cookie(request, AuthService.SESSION_COOKIE);
+            if (get && path.equals("/api/v1/auth/me")) {
+                AuthService.Session session = service.session(sessionToken);
+                JsonObject json = new JsonObject();
+                json.addProperty("authenticated", session != null);
+                if (session != null) {
+                    json.addProperty("uuid", session.uuid.toString());
+                    json.addProperty("name", session.playerName);
+                    json.addProperty("username", session.username);
+                    json.addProperty("csrf", session.csrf);
+                }
+                reply(context, 200, "application/json", json.toString(), null, head);
+                return true;
+            }
+            if (!path.equals("/api/v1/auth/start") && !path.equals("/api/v1/auth/finish")
+                && !path.equals("/api/v1/auth/logout")) {
+                reply(context, 404, "application/json", error("not_found"), null, head);
+                return true;
+            }
+            if (!HttpMethod.POST.equals(request.getMethod())) {
+                reply(context, 405, "application/json", error("method_not_allowed"), null, head);
+                return true;
+            }
+            if (!sameOrigin(request, origin)) {
+                reply(context, 403, "application/json", error("invalid_origin"), null, false);
+                return true;
+            }
+            String rawType = request.headers()
+                .get("Content-Type");
+            String type = rawType == null ? "" : rawType.split(";", 2)[0].trim();
+            if (!type.equalsIgnoreCase("application/json") || request.content()
+                .readableBytes() > 4096) {
+                reply(context, 400, "application/json", error("invalid_request"), null, false);
+                return true;
+            }
+            JsonObject input = new JsonParser().parse(
+                request.content()
+                    .toString(StandardCharsets.UTF_8))
+                .getAsJsonObject();
+            String browser = cookie(request, AuthService.PENDING_COOKIE);
+            java.net.SocketAddress remote = context.channel()
+                .remoteAddress();
+            String source = remote instanceof java.net.InetSocketAddress
+                ? ((java.net.InetSocketAddress) remote).getAddress()
+                    .getHostAddress()
+                : "local";
+            // Everything captured above is immutable; FullHttpRequest is released after dispatch.
+            try {
+                workers.execute(() -> post(context, path, input, browser, source, sessionToken));
+            } catch (RejectedExecutionException failure) {
+                reply(context, 503, "application/json", error("login_busy"), null, false);
+            }
+        } catch (Exception failure) {
+            reply(context, 400, "application/json", error("invalid_request"), null, head);
+        }
+        return true;
+    }
+
+    private static boolean sameOrigin(FullHttpRequest request, String origin) {
+        try {
+            return request.headers()
+                .getAll("Origin")
+                .size() == 1 && origin.equals(
+                    WebAddress.httpsOrigin(
+                        request.headers()
+                            .get("Origin")));
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private void post(ChannelHandlerContext context, String path, JsonObject input, String browser, String source,
+        String previousSession) {
+        try {
+            if (path.endsWith("/start")) {
+                AuthService.Attempt attempt = service.begin(
+                    AuthService.field(input, "username", 32),
+                    AuthService.field(input, "nonce", 100),
+                    source,
+                    browser);
+                reply(
+                    context,
+                    200,
+                    "application/json",
+                    service.challenge(attempt)
+                        .toString(),
+                    setCookie(AuthService.PENDING_COOKIE, attempt.browser, 120),
+                    false);
+            } else if (path.endsWith("/finish")) {
+                String id = AuthService.field(input, "attempt", 100);
+                // Return the SCRAM server signature only after a valid client proof.
+                AuthService.Login login = service
+                    .finish(id, browser, source, AuthService.field(input, "proof", 100), previousSession);
+                JsonObject json = new JsonObject();
+                json.addProperty("ok", true);
+                json.addProperty("serverProof", login.serverProof);
+                reply(
+                    context,
+                    200,
+                    "application/json",
+                    json.toString(),
+                    setCookie(AuthService.SESSION_COOKIE, login.session.token, 86400),
+                    false);
+            } else {
+                if (!service.logout(previousSession, AuthService.field(input, "csrf", 100)))
+                    throw new IllegalArgumentException("invalid_csrf");
+                reply(
+                    context,
+                    200,
+                    "application/json",
+                    "{\"ok\":true}",
+                    setCookie(AuthService.SESSION_COOKIE, "", 0),
+                    false);
+            }
+        } catch (Exception failure) {
+            String code = code(failure);
+            reply(
+                context,
+                code.equals("rate_limited") ? 429 : code.equals("login_busy") ? 503 : 403,
+                "application/json",
+                error(code),
+                null,
+                false);
+        }
+    }
+
+    private static String setCookie(String name, String value, int age) {
+        return name + "=" + value + "; Path=/; Max-Age=" + age + "; Secure; HttpOnly; SameSite=Strict";
+    }
+
+    static String code(Exception failure) {
+        if (failure instanceof IllegalArgumentException && failure.getMessage() != null
+            && failure.getMessage()
+                .matches("[a-z_]{3,40}"))
+            return failure.getMessage();
+        return "request_failed";
+    }
+
+    private static String error(String code) {
+        JsonObject json = new JsonObject();
+        json.addProperty("error", code);
+        return json.toString();
+    }
+
+    private static void reply(ChannelHandlerContext context, int status, String type, String body, String cookie,
+        boolean head) {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        DefaultFullHttpResponse response = new DefaultFullHttpResponse(
+            HttpVersion.HTTP_1_1,
+            HttpResponseStatus.valueOf(status),
+            head ? Unpooled.EMPTY_BUFFER : Unpooled.wrappedBuffer(bytes));
+        response.headers()
+            .set("Content-Type", type + "; charset=utf-8");
+        response.headers()
+            .set("Content-Length", bytes.length);
+        response.headers()
+            .set("Connection", "close");
+        response.headers()
+            .set("Cache-Control", "no-store");
+        response.headers()
+            .set("X-Content-Type-Options", "nosniff");
+        response.headers()
+            .set("Referrer-Policy", "no-referrer");
+        response.headers()
+            .set(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+        if (cookie != null) response.headers()
+            .set("Set-Cookie", cookie);
+        if (status == 405) response.headers()
+            .set("Allow", "POST");
+        if (status == 429) response.headers()
+            .set("Retry-After", "60");
+        context.writeAndFlush(response)
+            .addListener(ChannelFutureListener.CLOSE);
+    }
+
+    @Override
+    public void close() {
+        if (active == this) active = null;
+        service.clear();
+        workers.shutdownNow();
+    }
+}

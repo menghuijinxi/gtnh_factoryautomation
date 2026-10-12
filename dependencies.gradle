@@ -23,6 +23,13 @@ dependencies {
         }
     }
     compileOnly("com.github.GTNewHorizons:CropsNH:2.0.129:dev") { transitive = false }
+    // Only stable SU event signatures are used; the pinned installed jar also supplies this API.
+    def cachedSidebarApi = file(".gradle/web-account-libraries/ServerUtilities-2.4.13-api.jar")
+    if (cachedSidebarApi.isFile()) {
+        compileOnly(files(cachedSidebarApi))
+    } else {
+        compileOnly("com.github.GTNewHorizons:ServerUtilities:2.4.13:dev") { transitive = false }
+    }
     compileOnly("it.unimi.dsi:fastutil:8.5.18")
 
     testImplementation("junit:junit:4.13.2")

@@ -19,6 +19,8 @@ import cpw.mods.fml.common.event.FMLServerStartedEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.relauncher.CoreModManager;
+import dev.gtnh.portprobe.auth.WebAuth;
+import dev.gtnh.portprobe.cert.CertificateManager;
 import dev.gtnh.portprobe.updates.JarIdentity;
 import dev.gtnh.portprobe.updates.UpdateRepository;
 
@@ -33,6 +35,8 @@ public final class ProbeMod {
     private Path game;
     private Set<String> excludedIds;
     private String[] excludedPrefixes;
+    private CertificateManager certificates;
+    private WebAuth webAuth;
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
@@ -98,13 +102,27 @@ public final class ProbeMod {
             "tls",
             "",
             "PKCS12 password. Keep this configuration private; do not place it in update files.");
-        if (config.hasChanged()) config.save();
         ProbeTls.clear();
         if (!enabled || !ProbeSettings.enabled
             || !FMLCommonHandler.instance()
                 .getSide()
-                .isServer())
+                .isServer()) {
+            if (config.hasChanged()) config.save();
             return;
+        }
+        if (CertificateManager.enabled(config)) {
+            try {
+                certificates = CertificateManager.configure(config, game);
+            } catch (Exception error) {
+                ProbeSettings.LOG.error(
+                    "ACME configuration could not be loaded ({})",
+                    error.getClass()
+                        .getSimpleName());
+            }
+            if (config.hasChanged()) config.save();
+            return;
+        }
+        if (config.hasChanged()) config.save();
         char[] secret = password.toCharArray();
         try {
             ProbeTls.load(
@@ -136,6 +154,24 @@ public final class ProbeMod {
         if (!ProbeSettings.enabled || !FMLCommonHandler.instance()
             .getSide()
             .isServer()) return;
+        if (certificates != null) certificates.start();
+        try {
+            // MCP/SRG reflection keeps this separate server jar independent of reobfuscation.
+            Object world = invoke(
+                FMLCommonHandler.instance()
+                    .getMinecraftServerInstance(),
+                "worldServerForDimension",
+                "func_71218_a",
+                new Class<?>[] { int.class },
+                0);
+            Object save = invoke(world, "getSaveHandler", "func_72860_G", new Class<?>[0]);
+            File directory = (File) invoke(save, "getWorldDirectory", "func_75765_b", new Class<?>[0]);
+            webAuth = WebAuth.configure(game, directory.toPath());
+        } catch (Exception error) {
+            ProbeSettings.LOG.error(
+                "Local web accounts could not start; check singleporthttpprobe-auth.cfg and the save's account file. Existing accounts were not replaced.",
+                error);
+        }
         UpdateRepository.active = null;
         UpdateRepository.error = "snapshot_building";
         final Map<Path, Map<String, String>> sources = new HashMap<>();
@@ -179,8 +215,28 @@ public final class ProbeMod {
         });
     }
 
+    static Object invoke(Object target, String mcp, String srg, Class<?>[] types, Object... args) throws Exception {
+        java.lang.reflect.Method method;
+        try {
+            method = target.getClass()
+                .getMethod(mcp, types);
+        } catch (NoSuchMethodException missing) {
+            method = target.getClass()
+                .getMethod(srg, types);
+        }
+        return method.invoke(target, args);
+    }
+
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        if (webAuth != null) {
+            webAuth.close();
+            webAuth = null;
+        }
+        if (certificates != null) {
+            certificates.close();
+            certificates = null;
+        }
         ProbeTls.clear();
         UpdateRepository.active = null;
         UpdateRepository.error = "server_stopped";

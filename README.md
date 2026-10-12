@@ -20,6 +20,7 @@
 
 ## 文档
 
+- [同端口 HTTPS 自动证书](docs/Automatic-HTTPS-Certificates.md)：0.4.0 的阿里云 DNS-01 自动签发、续签和证书热替换；单独上传 JAR 与配置，预填网页域名，只需填写两项 RAM 密钥。
 - [同端口 HTTP 测试 mod](docs/Single-Port-HTTP-Probe.md)：独立服务端 JAR、托管服务器现有 TCP 端口复用、安装与公网验证。
 - [HTTP、更新启动器与 AE 网页可行性](docs/Single-Port-HTTP-Launcher-and-AE-Feasibility.md)：固定 GTNH 基线、托管端口约束、协议探测与分阶段方案。
 - [客户端共用 mod 同步](docs/Client-Update-Architecture.md)：服务器自动扫描、共用 mod 版本双向对齐、C++ 静态链接 EXE 和 Prism 启动前接入。
@@ -118,6 +119,10 @@
 检测实现与首版验证记录见[首版升级检测说明](docs/Upgrade-Detector-Implementation.md)。新的替换和界面功能仍需在完整测试实例中进行游戏内验收。
 
 无线 ME 能量接收器（0.7.8-dev）通过指定编号向独立子网络按需供给 AE 能量，不占频道；右键选择来源，也支持内存卡绑定。使用原生能量接收器 + 末影珍珠 + 红石粉无序合成，界面和 Waila 显示供能编号与实际 AE/t。规则与验收见[无线 ME 能量接收器](docs/Wireless-ME-Energy-Receiver.md)。
+
+`0.8.11-dev` 在 ServerUtilities 背包侧栏添加“网页账号”：游戏内注册和改密绑定当前玩家 UUID，忘记网页密码时进入游戏即可设置新密码，无需旧密码；浏览器使用独立账号登录。现有服务端更新 mod `0.5.0` 提供存档盐、账号校验、SCRAM 挑战应答和同端口 HTTPS 页面，不需要微软应用。安装及配置见[游戏绑定网页账号](docs/Game-Bound-Web-Accounts.md)。
+
+`0.8.12-dev` 与服务端更新 mod `0.5.1` 自动使用本次游戏连接的域名/IP 和实际端口打开网页；切换服务器自动跟随。网页登录按实际请求地址检查同源关系，不再要求配置固定 URL。仅特殊代理入口使用服主可选的 `accounts.publicUrl` 覆盖。
 
 `0.7.9-dev` 增加“无线 ME 接口（薄片）”和“无线 ME 二合一接口（薄片）”，使用对应原生薄片接口 + 末影珍珠 + 红石粉合成。修复无线方块接口拒绝样板容量卡的问题，升级卡种类与上限继承对应原生设备；方块接口加入接口终端登记。详见[无线 AE 设备](docs/Wireless-AE-Devices.md)。
 

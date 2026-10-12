@@ -1,0 +1,9 @@
+{
+  "web_account": {
+    "group": "serverutilities:info",
+    "icon": "factoryautomation:textures/items/category_card.png",
+    "x": 200,
+    "click": "custom:factoryautomation:web_account",
+    "required_server_mods": ["factoryautomation", "singleporthttpprobe"]
+  }
+}

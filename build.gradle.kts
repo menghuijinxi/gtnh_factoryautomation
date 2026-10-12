@@ -3,6 +3,9 @@ plugins {
     id("com.gtnewhorizons.gtnhconvention")
 }
 
+// Pure Java protocol code is identical in both existing mods; it has no game-side dependencies.
+sourceSets.main.get().java.srcDir("web-account-common/src/main/java")
+
 tasks.withType<Test>().configureEach {
     useJUnit()
     javaLauncher.set(javaToolchains.launcherFor {
@@ -19,7 +22,7 @@ tasks.withType<com.gtnewhorizons.retrofuturagradle.mcp.JSTTransformerTask>().con
 
 // A separate server-only diagnostic mod, with no Minecraft class/member references to reobfuscate.
 val portProbe = sourceSets.create("portProbe") {
-    java.setSrcDirs(listOf("port-probe/src/main/java"))
+    java.setSrcDirs(listOf("port-probe/src/main/java", "web-account-common/src/main/java"))
     resources.setSrcDirs(listOf("port-probe/src/main/resources"))
     compileClasspath += sourceSets.main.get().compileClasspath
 }
@@ -40,10 +43,21 @@ val testPortProbe = tasks.register<Test>("testPortProbe") {
     inputs.files(fileTree("build/libs") { include("gtnh-mod-sync-*.exe") })
     inputs.files(fileTree("build/updater/Release") { include("sync_tests.exe") })
 }
+val portProbeConfig = tasks.register<Copy>("portProbeConfig") {
+    from("examples/singleporthttpprobe-tls.cfg")
+    from("examples/singleporthttpprobe-auth.cfg")
+    into(layout.buildDirectory.dir("libs"))
+}
+testPortProbe.configure {
+    mustRunAfter(portProbeConfig)
+}
+tasks.named("reobfJar") {
+    mustRunAfter(portProbeConfig)
+}
 tasks.register<Jar>("portProbeJar") {
     description = "Build the standalone server-only HTTP probe without bundling Factory Automation."
-    dependsOn(testPortProbe)
-    archiveFileName.set("singleport-http-probe-0.3.0.jar")
+    dependsOn(testPortProbe, portProbeConfig)
+    archiveFileName.set("singleport-http-probe-0.5.1.jar")
     from(portProbe.output)
     manifest.attributes(
         "FMLCorePlugin" to "dev.gtnh.portprobe.core.PortProbeLoadingPlugin",
@@ -53,6 +67,6 @@ tasks.register<Jar>("portProbeJar") {
 
 extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     java {
-        target("src/*/java/**/*.java", "port-probe/src/*/java/**/*.java")
+        target("src/*/java/**/*.java", "port-probe/src/*/java/**/*.java", "web-account-common/src/*/java/**/*.java")
     }
 }

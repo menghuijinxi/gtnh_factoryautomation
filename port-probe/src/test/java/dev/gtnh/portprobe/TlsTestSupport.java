@@ -12,15 +12,15 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManagerFactory;
 
-final class TlsTestSupport implements AutoCloseable {
+public final class TlsTestSupport implements AutoCloseable {
 
     private final Path directory;
-    final Path keys;
+    public final Path keys;
     private final Path log;
-    static final char[] PASSWORD = "test-only".toCharArray();
+    public static final char[] PASSWORD = "test-only".toCharArray();
     final SSLContext client;
 
-    TlsTestSupport() throws Exception {
+    public TlsTestSupport() throws Exception {
         directory = Files.createTempDirectory("gtnh-tls-test-");
         keys = directory.resolve("test.p12");
         log = directory.resolve("keytool.log");
@@ -70,7 +70,7 @@ final class TlsTestSupport implements AutoCloseable {
         client.init(null, trust.getTrustManagers(), null);
     }
 
-    SSLSocket connect(int port) throws Exception {
+    public SSLSocket connect(int port) throws Exception {
         SSLSocket socket = (SSLSocket) client.getSocketFactory()
             .createSocket();
         socket.connect(new java.net.InetSocketAddress("127.0.0.1", port), 3000);

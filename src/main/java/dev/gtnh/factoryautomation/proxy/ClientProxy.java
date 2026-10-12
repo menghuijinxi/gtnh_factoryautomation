@@ -35,6 +35,12 @@ public final class ClientProxy extends CommonProxy {
     private final AtomicReference<dev.gtnh.factoryautomation.network.WirelessSnapshot> pendingWireless = new AtomicReference<>();
     private final AtomicReference<net.minecraft.nbt.NBTTagCompound> pendingBlueprint = new AtomicReference<>();
     private dev.gtnh.factoryautomation.client.BlueprintClient blueprints;
+    private final AtomicReference<dev.gtnh.factoryautomation.network.WebAccountNetwork.Packet> pendingWebAccount = new AtomicReference<>();
+
+    @Override
+    public void receiveWebAccount(dev.gtnh.factoryautomation.network.WebAccountNetwork.Packet packet) {
+        pendingWebAccount.set(packet);
+    }
 
     @Override
     public void receiveBlueprint(net.minecraft.nbt.NBTTagCompound tag) {
@@ -64,6 +70,9 @@ public final class ClientProxy extends CommonProxy {
 
     @Override
     public void init() {
+        if (cpw.mods.fml.common.Loader.isModLoaded("serverutilities"))
+            MinecraftForge.EVENT_BUS.register(new dev.gtnh.factoryautomation.client.WebAccountSidebar());
+        dev.gtnh.factoryautomation.client.WebAccountKey.init();
         dev.gtnh.factoryautomation.client.WirelessDriveRenderer.register();
         dev.gtnh.factoryautomation.client.WirelessBusRenderer.register();
         toolBags = new dev.gtnh.factoryautomation.client.ToolBagClient();
@@ -116,6 +125,10 @@ public final class ClientProxy extends CommonProxy {
     @SubscribeEvent
     public void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        dev.gtnh.factoryautomation.network.WebAccountNetwork.Packet account = pendingWebAccount.getAndSet(null);
+        if (account != null
+            && Minecraft.getMinecraft().currentScreen instanceof dev.gtnh.factoryautomation.gui.GuiWebAccount gui)
+            gui.receive(account);
         net.minecraft.nbt.NBTTagCompound blueprint = pendingBlueprint.getAndSet(null);
         if (blueprint != null) {
             if (Minecraft.getMinecraft().currentScreen instanceof dev.gtnh.factoryautomation.gui.GuiBlueprint gui)

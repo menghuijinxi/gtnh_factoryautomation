@@ -2,6 +2,8 @@ package dev.gtnh.portprobe;
 
 import java.nio.charset.StandardCharsets;
 
+import dev.gtnh.portprobe.auth.WebAuth;
+import dev.gtnh.portprobe.cert.CertificateManager;
 import dev.gtnh.portprobe.updates.UpdateHttp;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFutureListener;
@@ -44,15 +46,23 @@ public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttp
             .isSuccess()) {
             status = HttpResponseStatus.BAD_REQUEST;
             body = "{\"error\":\"bad_request\"}";
-        } else if (unsupported) {
-            status = HttpResponseStatus.METHOD_NOT_ALLOWED;
-            body = "{\"error\":\"method_not_allowed\"}";
         } else {
             String path;
             try {
                 path = new QueryStringDecoder(request.getUri()).path();
             } catch (IllegalArgumentException error) {
                 reply(context, head, HttpResponseStatus.BAD_REQUEST, contentType, "{\"error\":\"bad_request\"}", false);
+                return;
+            }
+            if (WebAuth.handle(context, request, path)) return;
+            if (unsupported) {
+                reply(
+                    context,
+                    head,
+                    HttpResponseStatus.METHOD_NOT_ALLOWED,
+                    contentType,
+                    "{\"error\":\"method_not_allowed\"}",
+                    true);
                 return;
             }
             if (UpdateHttp.handle(context, path, head)) return;
@@ -65,7 +75,9 @@ public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttp
                     + (https ? "https" : "http")
                     + "\",\"tlsAvailable\":"
                     + ProbeTls.available()
-                    + ",\"sharedMinecraftPort\":true}";
+                    + ",\"certificateState\":\""
+                    + CertificateManager.state
+                    + "\",\"sharedMinecraftPort\":true}";
             } else {
                 status = HttpResponseStatus.NOT_FOUND;
                 body = "{\"error\":\"not_found\"}";

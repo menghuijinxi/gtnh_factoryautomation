@@ -1,0 +1,297 @@
+package dev.gtnh.portprobe.auth;
+
+import static org.junit.Assert.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import dev.gtnh.portprobe.ProbeHooks;
+import dev.gtnh.portprobe.ProbeTls;
+import dev.gtnh.portprobe.TlsTestSupport;
+import dev.gtnh.webaccount.AccountCrypto;
+import io.netty.bootstrap.ServerBootstrap;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
+
+public class WebAuthTest {
+
+    private static final String HOST = "localhost:21134";
+    private static final String ORIGIN = "https://" + HOST;
+
+    @Rule
+    public TemporaryFolder temporary = new TemporaryFolder();
+
+    private static String request(TlsTestSupport tls, int port, String method, String path, String headers, String body)
+        throws Exception {
+        return request(tls, port, method, path, HOST, headers, body);
+    }
+
+    private static String request(TlsTestSupport tls, int port, String method, String path, String host, String headers,
+        String body) throws Exception {
+        try (Socket socket = tls == null ? new Socket() : tls.connect(port)) {
+            if (tls == null) socket.connect(new InetSocketAddress("127.0.0.1", port), 3000);
+            socket.setSoTimeout(5000);
+            String request = method + " "
+                + path
+                + " HTTP/1.1\r\nHost: "
+                + host
+                + "\r\nContent-Length: "
+                + body.getBytes(StandardCharsets.UTF_8).length
+                + "\r\n"
+                + headers
+                + "\r\n"
+                + body;
+            socket.getOutputStream()
+                .write(request.getBytes(StandardCharsets.UTF_8));
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            InputStream input = socket.getInputStream();
+            byte[] buffer = new byte[4096];
+            for (int read; (read = input.read(buffer)) != -1;) bytes.write(buffer, 0, read);
+            return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static String header(String response, String name) {
+        for (String line : response.split("\r\n")) if (line.toLowerCase(java.util.Locale.ROOT)
+            .startsWith(name.toLowerCase(java.util.Locale.ROOT) + ": ")) return line.substring(name.length() + 2);
+        throw new AssertionError("Missing header: " + name);
+    }
+
+    private static JsonObject json(String response) {
+        return new JsonParser().parse(response.split("\r\n\r\n", 2)[1])
+            .getAsJsonObject();
+    }
+
+    @Test
+    public void actualSamePortHttpsLoginProofSessionAndCsrfLogout() throws Exception {
+        AuthService service = new AuthService(
+            AuthServiceTest.OPTIONS,
+            new AccountStore(
+                temporary.newFolder()
+                    .toPath()),
+            System::currentTimeMillis);
+        AuthServiceTest.register(service, AuthServiceTest.PLAYER, "player");
+        NioEventLoopGroup group = new NioEventLoopGroup(1);
+        Channel listener = null;
+        try (TlsTestSupport tls = new TlsTestSupport(); WebAuth auth = new WebAuth(service)) {
+            ProbeTls.load(tls.keys, TlsTestSupport.PASSWORD);
+            listener = new ServerBootstrap().group(group)
+                .channel(NioServerSocketChannel.class)
+                .childHandler(ProbeHooks.wrap(new ChannelInitializer<Channel>() {
+
+                    @Override
+                    protected void initChannel(Channel channel) {
+                        channel.close();
+                    }
+                }))
+                .bind("127.0.0.1", 0)
+                .sync()
+                .channel();
+            int port = ((InetSocketAddress) listener.localAddress()).getPort();
+            assertTrue(request(null, port, "GET", "/api/v1/status", "", "").contains("\"transport\":\"http\""));
+            assertTrue(request(null, port, "POST", "/api/v1/auth/start", "", "{}").startsWith("HTTP/1.1 426"));
+            String page = request(tls, port, "GET", "/", "", "");
+            assertTrue(page.contains("/webaccount/login.js"));
+            assertTrue(page.contains("背包左侧"));
+            assertTrue(page.contains("无需旧密码"));
+            assertEquals("no-store", header(page, "Cache-Control"));
+            assertTrue(header(page, "Content-Security-Policy").contains("script-src 'self'"));
+            assertTrue(request(tls, port, "GET", "/webaccount/crypto-worker.js", "", "").contains("sjcl.misc.pbkdf2"));
+            assertTrue(request(tls, port, "GET", "/webaccount/sjcl.js", "", "").startsWith("HTTP/1.1 200"));
+            String head = request(tls, port, "HEAD", "/", "", "");
+            assertEquals("", head.split("\r\n\r\n", 2)[1]);
+            assertEquals(header(page, "Content-Length"), header(head, "Content-Length"));
+            assertFalse(
+                json(request(tls, port, "GET", "/api/v1/auth/me", "", "")).get("authenticated")
+                    .getAsBoolean());
+            assertTrue(request(tls, port, "POST", "/api/v1/auth/register", "", "{}").startsWith("HTTP/1.1 404"));
+            assertTrue(request(tls, port, "POST", "/api/v1/auth/reset", "", "{}").startsWith("HTTP/1.1 404"));
+            assertTrue(
+                request(tls, port, "POST", "/api/v1/auth/start", "Content-Type: application/json\r\n", "{}")
+                    .startsWith("HTTP/1.1 403"));
+            String common = "Content-Type: application/json\r\nOrigin: " + ORIGIN + "\r\n";
+            for (String wrongOrigin : new String[] { "https://other.example:21134", "https://localhost:21135",
+                "http://localhost:21134", "null" }) {
+                assertTrue(
+                    request(
+                        tls,
+                        port,
+                        "POST",
+                        "/api/v1/auth/start",
+                        "Content-Type: application/json\r\nOrigin: " + wrongOrigin + "\r\n",
+                        "{}").startsWith("HTTP/1.1 403"));
+            }
+            assertTrue(request(tls, port, "GET", "/", "Host: second.example\r\n", "").startsWith("HTTP/1.1 400"));
+            assertTrue(
+                request(tls, port, "POST", "/api/v1/auth/start", common + "Origin: " + ORIGIN + "\r\n", "{}")
+                    .startsWith("HTTP/1.1 403"));
+            for (String invalidHost : new String[] { "", "localhost:0", "localhost:65536", "user@localhost",
+                "localhost/" }) {
+                assertTrue(request(tls, port, "GET", "/", invalidHost, "", "").startsWith("HTTP/1.1 400"));
+            }
+            JsonObject start = new JsonObject();
+            start.addProperty("username", "player");
+            start.addProperty("nonce", AccountCrypto.random());
+            String challengeResponse = request(tls, port, "POST", "/api/v1/auth/start", common, start.toString());
+            assertTrue(challengeResponse, challengeResponse.startsWith("HTTP/1.1 200"));
+            JsonObject challenge = json(challengeResponse);
+            String pendingCookie = header(challengeResponse, "Set-Cookie").split(";", 2)[0];
+            assertTrue(header(challengeResponse, "Set-Cookie").contains("Secure; HttpOnly; SameSite=Strict"));
+            String serverFirst = challenge.get("serverFirst")
+                .getAsString();
+            AccountCrypto.Keys keys = AccountCrypto.keys(
+                AuthServiceTest.PASSWORD.toCharArray(),
+                challenge.get("worldSalt")
+                    .getAsString(),
+                serverFirst.split(",")[1].substring(2),
+                AccountCrypto.ACCOUNT_ITERATIONS);
+            JsonObject finish = new JsonObject();
+            finish.addProperty(
+                "attempt",
+                challenge.get("attempt")
+                    .getAsString());
+            finish.addProperty(
+                "proof",
+                AccountCrypto.proof(
+                    keys,
+                    challenge.get("first")
+                        .getAsString(),
+                    serverFirst));
+            String finished = request(
+                tls,
+                port,
+                "POST",
+                "/api/v1/auth/finish",
+                common + "Cookie: " + pendingCookie + "\r\n",
+                finish.toString());
+            assertTrue(finished, finished.startsWith("HTTP/1.1 200"));
+            assertEquals(
+                AccountCrypto.serverProof(
+                    keys.serverKey,
+                    challenge.get("first")
+                        .getAsString(),
+                    serverFirst),
+                json(finished).get("serverProof")
+                    .getAsString());
+            keys.clear();
+            String sessionCookie = header(finished, "Set-Cookie").split(";", 2)[0];
+            assertTrue(
+                request(
+                    tls,
+                    port,
+                    "POST",
+                    "/api/v1/auth/finish",
+                    common + "Cookie: " + pendingCookie + "\r\n",
+                    finish.toString()).startsWith("HTTP/1.1 403"));
+            JsonObject me = json(request(tls, port, "GET", "/api/v1/auth/me", "Cookie: " + sessionCookie + "\r\n", ""));
+            assertEquals(
+                AuthServiceTest.PLAYER,
+                UUID.fromString(
+                    me.get("uuid")
+                        .getAsString()));
+            assertFalse(me.has("token"));
+            assertFalse(me.has("storedKey"));
+            assertTrue(
+                request(tls, port, "POST", "/api/v1/auth/reset", common + "Cookie: " + sessionCookie + "\r\n", "{}")
+                    .startsWith("HTTP/1.1 404"));
+            assertTrue(
+                request(
+                    tls,
+                    port,
+                    "POST",
+                    "/api/v1/auth/logout",
+                    common + "Cookie: " + sessionCookie + "\r\n",
+                    "{\"csrf\":\"wrong\"}").startsWith("HTTP/1.1 403"));
+            String logout = request(
+                tls,
+                port,
+                "POST",
+                "/api/v1/auth/logout",
+                common + "Cookie: " + sessionCookie + "\r\n",
+                "{\"csrf\":\"" + me.get("csrf")
+                    .getAsString() + "\"}");
+            assertTrue(logout.startsWith("HTTP/1.1 200"));
+            assertFalse(
+                json(request(tls, port, "GET", "/api/v1/auth/me", "Cookie: " + sessionCookie + "\r\n", ""))
+                    .get("authenticated")
+                    .getAsBoolean());
+            // The same game server supports its domain and IP without a configured/pinned public origin.
+            String alternateHost = "127.0.0.1:" + port;
+            assertTrue(request(tls, port, "GET", "/", alternateHost, "", "").startsWith("HTTP/1.1 200"));
+            String alternateHeaders = "Content-Type: application/json\r\nOrigin: https://" + alternateHost + "\r\n";
+            start.addProperty("nonce", AccountCrypto.random());
+            String alternateStart = request(
+                tls,
+                port,
+                "POST",
+                "/api/v1/auth/start",
+                alternateHost,
+                alternateHeaders,
+                start.toString());
+            assertTrue(alternateStart, alternateStart.startsWith("HTTP/1.1 200"));
+            JsonObject alternateChallenge = json(alternateStart);
+            String alternateServerFirst = alternateChallenge.get("serverFirst")
+                .getAsString();
+            AccountCrypto.Keys alternateKeys = AccountCrypto.keys(
+                AuthServiceTest.PASSWORD.toCharArray(),
+                alternateChallenge.get("worldSalt")
+                    .getAsString(),
+                alternateServerFirst.split(",")[1].substring(2),
+                AccountCrypto.ACCOUNT_ITERATIONS);
+            JsonObject alternateFinish = new JsonObject();
+            alternateFinish.addProperty(
+                "attempt",
+                alternateChallenge.get("attempt")
+                    .getAsString());
+            alternateFinish.addProperty(
+                "proof",
+                AccountCrypto.proof(
+                    alternateKeys,
+                    alternateChallenge.get("first")
+                        .getAsString(),
+                    alternateServerFirst));
+            alternateKeys.clear();
+            String alternateCookie = header(alternateStart, "Set-Cookie").split(";", 2)[0];
+            String alternateLogin = request(
+                tls,
+                port,
+                "POST",
+                "/api/v1/auth/finish",
+                alternateHost,
+                alternateHeaders + "Cookie: " + alternateCookie + "\r\n",
+                alternateFinish.toString());
+            assertTrue(alternateLogin, alternateLogin.startsWith("HTTP/1.1 200"));
+            String alternateSession = header(alternateLogin, "Set-Cookie").split(";", 2)[0];
+            assertTrue(
+                json(
+                    request(
+                        tls,
+                        port,
+                        "GET",
+                        "/api/v1/auth/me",
+                        alternateHost,
+                        "Cookie: " + alternateSession + "\r\n",
+                        "")).get("authenticated")
+                            .getAsBoolean());
+        } finally {
+            if (listener != null) listener.close()
+                .sync();
+            group.shutdownGracefully(0, 2, java.util.concurrent.TimeUnit.SECONDS)
+                .sync();
+            ProbeTls.clear();
+        }
+    }
+}

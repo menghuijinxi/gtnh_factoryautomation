@@ -5,6 +5,8 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
 public class CommonProxy {
 
+    public void receiveWebAccount(dev.gtnh.factoryautomation.network.WebAccountNetwork.Packet packet) {}
+
     public void receiveBlueprint(net.minecraft.nbt.NBTTagCompound tag) {}
 
     public Object createBlueprintScreen(boolean settings, BlockPos origin) {

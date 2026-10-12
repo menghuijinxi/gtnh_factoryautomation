@@ -2,7 +2,9 @@
 
 日期：2026-10-12。目标：GTNH 2.9.0-RC-1、Forge 10.13.4.1614、Minecraft 1.7.10、Java 25。
 
-发行文件：`build/libs/singleport-http-probe-0.3.0.jar`；公网 HTTPS 测试包：`build/libs/singleport-https-test-0.3.0.zip`。
+当前发行文件：`build/libs/singleport-http-probe-0.4.4.jar`。0.4.4 提供阿里云 DNS-01 自动签发、续签与证书热替换，安装时单独上传 JAR 与预填域名的 `singleporthttpprobe-tls.cfg`，只需填写两项 RAM 密钥，见[自动 HTTPS 证书](Automatic-HTTPS-Certificates.md)。下文 0.3.0 自签测试包是历史探测步骤，正式部署使用 0.4.4 自动证书配置。
+
+2026-10-12 12:26 正式证书已签发并加载，公网状态报告 `ready` / `tlsAvailable=true`。12:28 复测自有域名仍返回未备案提示页，常规 HTTPS 握手被重置；诊断确认 TLS 服务、默认 CA 信任、证书域名及同端口游戏状态正常。当前证书功能已完成，普通浏览器的自有域名入口仍待服务商确认，详见[验收记录](Automatic-HTTPS-Certificates.md#验证边界)。
 
 这是现有仅服务端更新 mod，mod ID 为 `singleporthttpprobe`。客户端不需要安装，可以与 Factory Automation 一起使用。0.3.0 在原有 Minecraft TCP 监听入口识别 HTTP、TLS ClientHello 和 Minecraft，提供页面、只读状态 JSON 与共用 mod 更新服务；不创建新的监听端口。更新功能及 C++ EXE 见[安装与使用](Client-Mod-Sync.md)。HTTPS 使用 JDK TLS 1.2 和目标实例已有的 Netty 4.0.10，不新增运行库依赖。
 
@@ -68,13 +70,13 @@ curl.exe --noproxy '*' --http1.1 --connect-timeout 5 --max-time 10 `
   'http://vat-n68.mutong1.com:21134/api/v1/status'
 ```
 
-GET/HEAD 支持页面与状态接口；未知路径返回 404，其他方法返回 405。每次响应后关闭 HTTP 连接，设有请求大小和读取超时限制。接口不访问世界、库存或玩家身份。
+GET/HEAD 支持页面与状态接口；未知路径返回 404。0.5.0 的 HTTPS 账号路由还支持 POST，见[游戏绑定网页账号](Game-Bound-Web-Accounts.md)。每次响应后关闭 HTTP 连接，设有请求大小和读取超时限制；更新与状态接口不访问库存。
 
 ## 关闭与卸载
 
 首次启动生成 `config/singleporthttpprobe.cfg`。`general.enabled=false` 后重启可关闭分流；`logRequests=false` 可关闭请求日志。
 
-完全卸载：停止服务器，移除测试 JAR，再启动。mod 不注册方块、物品或存档数据。
+完全卸载：停止服务器，移除测试 JAR，再启动。mod 不注册方块、物品；0.5.0 增加存档内网页账号文件，卸载时保留该文件以便重新安装。
 
 ## 实现与构建
 
