@@ -54,6 +54,12 @@ public final class WirelessBinding {
         if (endpoint.proxy() != null) endpoint.proxy()
             .onReady();
         if (!WirelessRuntime.mayConfigure(endpoint.tile(), player)) return false;
+        if (id != null) {
+            id = WirelessNetworkData.get()
+                .directory()
+                .resolve(id);
+            if (id == null) return false;
+        }
         if (id != null && !WirelessRuntime.visible(
             WirelessNetworkData.get()
                 .directory()
@@ -88,6 +94,26 @@ public final class WirelessBinding {
         return true;
     }
 
+    /** Updating only the identity preserves a live AE connection, inventories and the original binder's permissions. */
+    void migrate(UUID previous, UUID replacement, TileNetworkAccessPoint moved, boolean all) {
+        if (!previous.equals(network) || !WirelessNetworkData.get()
+            .worldId()
+            .equals(world) || !all && targetPoint != moved) return;
+        network = replacement;
+        failedPoints.clear();
+        retryAt = 0;
+        endpoint.tile()
+            .markDirty();
+    }
+
+    private void resolveMigration(WirelessNetworkData data) {
+        if (!data.worldId()
+            .equals(world)) return;
+        UUID replacement = data.directory()
+            .resolve(network);
+        if (replacement != null && !replacement.equals(network)) migrate(network, replacement, null, true);
+    }
+
     public void tick(WirelessChannels channels, long now) {
         if (network == null) {
             disconnect();
@@ -95,10 +121,11 @@ public final class WirelessBinding {
             return;
         }
         WirelessNetworkData data = WirelessNetworkData.get();
+        resolveMigration(data);
         if (!data.worldId()
             .equals(world)
             || data.directory()
-                .get(network) == null) {
+                .resolve(network) == null) {
             disconnect();
             status = "missing";
             return;
@@ -247,10 +274,11 @@ public final class WirelessBinding {
         }
         String unavailable = null;
         WirelessNetworkData data = WirelessNetworkData.get();
+        resolveMigration(data);
         if (!data.worldId()
             .equals(world)
             || data.directory()
-                .get(network) == null)
+                .resolve(network) == null)
             unavailable = "missing";
         else if (boundBy == null) unavailable = "denied";
         else if (targetPoint == null) return null;

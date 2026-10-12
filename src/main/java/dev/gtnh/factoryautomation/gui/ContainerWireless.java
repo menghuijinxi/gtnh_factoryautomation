@@ -1,6 +1,7 @@
 package dev.gtnh.factoryautomation.gui;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -119,7 +120,9 @@ public final class ContainerWireless extends Container {
         result.totalChannels = usage.total;
         result.error = error;
         result.search = NetworkDirectory.cleanName(request.search);
-        List<NetworkDirectory.Entry> entries = WirelessRuntime.visibleEntries(owner, result.search);
+        List<NetworkDirectory.Entry> entries = tile instanceof TileNetworkAccessPoint point
+            ? WirelessRuntime.visibleEntries(point, owner, result.search)
+            : WirelessRuntime.visibleEntries(owner, result.search);
         result.total = entries.size();
         int lastPage = Math.max(0, (entries.size() - 1) / WirelessSnapshot.PAGE_SIZE);
         result.page = Math.max(0, Math.min(request.page, lastPage));
@@ -139,7 +142,12 @@ public final class ContainerWireless extends Container {
                     points,
                     loaded,
                     points == 0 && loaded == 0,
-                    tile instanceof TileNetworkAccessPoint access && !entry.id.equals(access.network())
+                    tile instanceof TileNetworkAccessPoint access
+                        && !Objects.equals(
+                            access.network(),
+                            WirelessNetworkData.get()
+                                .directory()
+                                .resolve(entry.id))
                         && access.mayJoin(entry.id, owner)
                             .isEmpty(),
                     rowUsage.used,

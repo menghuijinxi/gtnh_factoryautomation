@@ -1,5 +1,7 @@
 # 共享编号与自动频道分配实现
 
+2026-10-12 修复编号方块页面范围与共用编号时的设备掉线，现行迁移规则见[编号页面筛选与共用编号设备迁移](Wireless-Network-Sharing-Migration.md)。旧编号保留供清理，已迁移绑定不会因删除旧空记录而失效。
+
 `0.8.5-dev` 已将多人操作统一为 AE BUILD 权限；下文旧版本的所有者限制已移除，现行规则和验证见[无线 AE 权限](Wireless-AE-Permissions.md)。
 
 `0.7.3-dev` 补充了[接入点染色、频道显示与接入后自动选择编号](Access-Point-Color-Channels-and-Automatic-Numbers.md)。

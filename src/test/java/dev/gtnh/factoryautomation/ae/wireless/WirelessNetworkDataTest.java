@@ -79,7 +79,7 @@ public class WirelessNetworkDataTest {
         data.writeToNBT(tag);
         WirelessNetworkData loaded = new WirelessNetworkData("test");
         loaded.readFromNBT(tag);
-        assertEquals(2, tag.getInteger("version"));
+        assertEquals(3, tag.getInteger("version"));
         assertEquals(
             2,
             loaded.directory()
@@ -128,5 +128,37 @@ public class WirelessNetworkDataTest {
         assertFalse(
             loaded.directory()
                 .delete(entry.id));
+    }
+
+    @Test
+    public void mergeHistorySurvivesReloadEvenAfterDeletingTheOldDirectoryEntry() {
+        WirelessNetworkData data = new WirelessNetworkData("test");
+        NetworkDirectory.Entry previous = data.directory()
+            .create(UUID.randomUUID());
+        NetworkDirectory.Entry target = data.directory()
+            .create(UUID.randomUUID());
+        assertTrue(
+            data.directory()
+                .redirect(previous.id, target.id));
+        assertTrue(
+            data.directory()
+                .delete(previous.id));
+        NBTTagCompound tag = new NBTTagCompound();
+        data.writeToNBT(tag);
+        WirelessNetworkData loaded = new WirelessNetworkData("test");
+        loaded.readFromNBT(tag);
+        assertNull(
+            loaded.directory()
+                .get(previous.id));
+        assertEquals(
+            target.id,
+            loaded.directory()
+                .resolve(previous.id));
+        assertEquals(data.worldId(), loaded.worldId());
+        assertEquals(
+            1,
+            loaded.directory()
+                .entries()
+                .size());
     }
 }

@@ -3,6 +3,7 @@ package dev.gtnh.factoryautomation.ae.wireless;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -19,7 +20,7 @@ public final class NetworkDirectory {
     public Entry automatic(UUID owner, boolean connected, Predicate<Entry> onSameGrid) {
         if (!connected) return null;
         for (Entry entry : entries.values()) {
-            if (onSameGrid.test(entry)) return entry;
+            if (!redirects.containsKey(entry.id) && onSameGrid.test(entry)) return entry;
         }
         return create(owner);
     }
@@ -29,6 +30,7 @@ public final class NetworkDirectory {
     private final Map<Integer, UUID> numbers = new LinkedHashMap<>();
     private final Map<Location, UUID> points = new LinkedHashMap<>();
     private final Map<UUID, Set<Location>> members = new LinkedHashMap<>();
+    private final Map<UUID, UUID> redirects = new LinkedHashMap<>();
     private int nextNumber = 1;
 
     public Entry create(UUID owner) {
@@ -60,6 +62,37 @@ public final class NetworkDirectory {
         return entries.get(id);
     }
 
+    /** Flattened redirects also cover devices in unloaded chunks and items saved before a merge. */
+    public UUID resolve(UUID id) {
+        UUID target = redirects.getOrDefault(id, id);
+        return get(target) == null ? null : target;
+    }
+
+    public boolean redirect(UUID from, UUID to) {
+        UUID target = resolve(to);
+        if (get(from) == null || pointCount(from) != 0 || target == null || target.equals(from)) return false;
+        redirects.replaceAll((id, previous) -> from.equals(previous) ? target : previous);
+        redirects.put(from, target);
+        return true;
+    }
+
+    Map<UUID, UUID> redirects() {
+        return new LinkedHashMap<>(redirects);
+    }
+
+    /** Normalize saved chains once, rejecting cycles and redirects from identities that still have points. */
+    void restoreRedirects(Map<UUID, UUID> saved) {
+        redirects.clear();
+        Map<UUID, UUID> valid = new LinkedHashMap<>();
+        saved.forEach((from, to) -> { if (from != null && to != null && pointCount(from) == 0) valid.put(from, to); });
+        for (UUID from : valid.keySet()) {
+            Set<UUID> visited = new HashSet<>();
+            UUID target = from;
+            while (valid.containsKey(target) && visited.add(target)) target = valid.get(target);
+            if (!valid.containsKey(target)) redirects.put(from, target);
+        }
+    }
+
     /** Runtime callers check AE permissions before changing directory metadata. */
     public boolean rename(UUID id, int number, String name) {
         Entry old = get(id);
@@ -78,7 +111,8 @@ public final class NetworkDirectory {
 
     /** Membership survives chunk unloading; only breaking or rebinding a block removes its old membership. */
     public boolean track(UUID id, Location location) {
-        if (get(id) == null || location == null || id.equals(points.get(location))) return false;
+        if (get(id) == null || redirects.containsKey(id) || location == null || id.equals(points.get(location)))
+            return false;
         untrack(location);
         points.put(location, id);
         members.computeIfAbsent(id, ignored -> new LinkedHashSet<>())
@@ -110,6 +144,7 @@ public final class NetworkDirectory {
         if (entry == null || pointCount(id) != 0) return false;
         entries.remove(id);
         numbers.remove(entry.number);
+        // Keep migration history after manual deletion: unloaded devices must never bind a reused display number.
         return true;
     }
 

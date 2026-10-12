@@ -2,7 +2,9 @@ package dev.gtnh.factoryautomation.ae.wireless;
 
 import static org.junit.Assert.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.junit.Test;
@@ -175,5 +177,62 @@ public class NetworkDirectoryTest {
         assertTrue(directory.delete(old.id));
         assertFalse(directory.track(UUID.randomUUID(), location));
         assertEquals(1, directory.pointCount(target.id));
+    }
+
+    @Test
+    public void mergesResolveChainsAndKeepUnloadedBindingsAfterManualNumberDeletion() {
+        NetworkDirectory directory = new NetworkDirectory();
+        NetworkDirectory.Entry first = directory.create(owner);
+        NetworkDirectory.Entry second = directory.create(owner);
+        NetworkDirectory.Entry last = directory.create(owner);
+        assertTrue(directory.redirect(first.id, second.id));
+        assertTrue(directory.redirect(second.id, last.id));
+        assertEquals(last.id, directory.resolve(first.id));
+        assertEquals(last.id, directory.resolve(second.id));
+        assertEquals(last.id, directory.automatic(owner, true, entry -> true).id);
+        assertFalse(directory.track(first.id, new NetworkDirectory.Location(0, 1, 2, 3)));
+        assertFalse(directory.redirect(last.id, first.id));
+        assertTrue(directory.delete(first.id));
+        assertEquals(last.id, directory.resolve(first.id));
+        NetworkDirectory.Entry reused = directory.create(owner);
+        assertTrue(directory.rename(reused.id, first.number, "新网络"));
+        assertEquals(last.id, directory.resolve(first.id));
+        assertTrue(directory.delete(last.id));
+        assertNull(directory.resolve(first.id));
+    }
+
+    @Test
+    public void remainingIncludingUnloadedPointsPreventGlobalMigration() {
+        NetworkDirectory directory = new NetworkDirectory();
+        NetworkDirectory.Entry first = directory.create(owner);
+        NetworkDirectory.Entry second = directory.create(owner);
+        directory.track(first.id, new NetworkDirectory.Location(7, 1, 2, 3));
+        assertFalse(directory.redirect(first.id, second.id));
+        assertEquals(first.id, directory.resolve(first.id));
+    }
+
+    @Test
+    public void restoredMigrationsFlattenUnorderedChainsAndRejectCyclesAndOccupiedSources() {
+        NetworkDirectory directory = new NetworkDirectory();
+        NetworkDirectory.Entry first = directory.create(owner);
+        NetworkDirectory.Entry second = directory.create(owner);
+        NetworkDirectory.Entry third = directory.create(owner);
+        Map<UUID, UUID> saved = new LinkedHashMap<>();
+        saved.put(second.id, third.id);
+        saved.put(first.id, second.id);
+        directory.restoreRedirects(saved);
+        assertEquals(third.id, directory.resolve(first.id));
+        saved.put(third.id, first.id);
+        directory.restoreRedirects(saved);
+        assertEquals(first.id, directory.resolve(first.id));
+        assertEquals(second.id, directory.resolve(second.id));
+        directory.track(first.id, new NetworkDirectory.Location(0, 1, 2, 3));
+        saved.clear();
+        saved.put(first.id, third.id);
+        saved.put(null, third.id);
+        saved.put(second.id, null);
+        directory.restoreRedirects(saved);
+        assertEquals(first.id, directory.resolve(first.id));
+        assertEquals(second.id, directory.resolve(second.id));
     }
 }

@@ -1,5 +1,7 @@
 package dev.gtnh.factoryautomation.ae.wireless;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.nbt.NBTTagCompound;
@@ -66,6 +68,15 @@ public final class WirelessNetworkData extends WorldSavedData {
                         point.getInteger("z")));
             }
         }
+        Map<UUID, UUID> redirects = new LinkedHashMap<>();
+        NBTTagList migrations = tag.getTagList("migrations", 10);
+        for (int i = 0; i < migrations.tagCount(); i++) {
+            NBTTagCompound migration = migrations.getCompoundTagAt(i);
+            redirects.put(
+                NetworkDirectory.parseId(migration.getString("from")),
+                NetworkDirectory.parseId(migration.getString("to")));
+        }
+        directory.restoreRedirects(redirects);
     }
 
     @Override
@@ -91,6 +102,15 @@ public final class WirelessNetworkData extends WorldSavedData {
             list.appendTag(saved);
         }
         tag.setTag("networks", list);
-        tag.setInteger("version", 2);
+        NBTTagList migrations = new NBTTagList();
+        directory.redirects()
+            .forEach((from, to) -> {
+                NBTTagCompound migration = new NBTTagCompound();
+                migration.setString("from", from.toString());
+                migration.setString("to", to.toString());
+                migrations.appendTag(migration);
+            });
+        tag.setTag("migrations", migrations);
+        tag.setInteger("version", 3);
     }
 }

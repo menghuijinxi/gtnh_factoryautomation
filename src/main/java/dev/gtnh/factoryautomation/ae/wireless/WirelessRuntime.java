@@ -124,6 +124,18 @@ public final class WirelessRuntime {
         hatches.add(binding);
     }
 
+    public static void shared(TileNetworkAccessPoint point, UUID previous) {
+        if (previous == null || previous.equals(point.network())) return;
+        WirelessNetworkData data = WirelessNetworkData.get();
+        boolean all = pointCount(previous) == 0;
+        if (all && data.directory()
+            .redirect(previous, point.network())) data.markDirty();
+        for (WirelessBinding binding : hatches) {
+            if (binding.endpoint()
+                .loaded()) binding.migrate(previous, point.network(), point, all);
+        }
+    }
+
     public static void clear() {
         WirelessPlacementBinding.clear();
         for (WirelessBinding binding : hatches) binding.disconnect();
@@ -164,7 +176,10 @@ public final class WirelessRuntime {
                 .proxy(),
             player)) return false;
         // An unpowered/disconnected endpoint must not bypass the security of a loaded source network.
-        for (TileNetworkAccessPoint point : accesses(binding.network())) {
+        for (TileNetworkAccessPoint point : accesses(
+            WirelessNetworkData.get()
+                .directory()
+                .resolve(binding.network()))) {
             if (compatible(point)) return permitted(point.getProxy(), player);
         }
         return true;
@@ -172,14 +187,18 @@ public final class WirelessRuntime {
 
     public static boolean visible(NetworkDirectory.Entry entry, EntityPlayer player) {
         if (entry == null || player == null) return false;
+        UUID id = WirelessNetworkData.get()
+            .directory()
+            .resolve(entry.id);
+        if (id == null) return pointCount(entry.id) == 0;
         boolean loaded = false;
-        for (TileNetworkAccessPoint point : accesses(entry.id)) {
+        for (TileNetworkAccessPoint point : accesses(id)) {
             if (!compatible(point)) continue;
             loaded = true;
             if (permitted(point.getProxy(), player)) return true;
         }
         // An unused retained number has no AE network to protect. Unloaded memberships are not unused numbers.
-        return !loaded && pointCount(entry.id) == 0;
+        return !loaded && pointCount(id) == 0;
     }
 
     /** Prune only coordinates whose chunks are loaded; unloading is never evidence that a block was broken. */
@@ -227,6 +246,21 @@ public final class WirelessRuntime {
             if (visible(entry, player)) entries.add(entry);
         }
         return NetworkDirectory.search(entries, search);
+    }
+
+    /** An access point can share only numbers belonging to its physical ME grid, or unused retained numbers. */
+    public static List<NetworkDirectory.Entry> visibleEntries(TileNetworkAccessPoint point, EntityPlayer player,
+        String search) {
+        List<NetworkDirectory.Entry> entries = new ArrayList<>();
+        for (NetworkDirectory.Entry entry : visibleEntries(player, search)) {
+            if (entry.id.equals(point.network()) || point.mayJoin(entry.id, player)
+                .isEmpty()
+                || WirelessNetworkData.get()
+                    .directory()
+                    .resolve(entry.id) == null && pointCount(entry.id) == 0)
+                entries.add(entry);
+        }
+        return entries;
     }
 
     public static WirelessBinding binding(TileEntity tile) {

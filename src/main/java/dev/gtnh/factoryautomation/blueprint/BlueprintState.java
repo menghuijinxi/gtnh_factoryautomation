@@ -219,7 +219,9 @@ public final class BlueprintState {
         WirelessNetworkData data = WirelessNetworkData.get();
         UUID id = NetworkDirectory.parseId(settings.getString("network"));
         NetworkDirectory.Entry entry = data.directory()
-            .get(id);
+            .get(
+                data.directory()
+                    .resolve(id));
         if (!data.worldId()
             .toString()
             .equals(settings.getString("world")) || entry == null || !WirelessRuntime.visible(entry, player))

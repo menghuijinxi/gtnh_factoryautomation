@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -283,6 +284,298 @@ public class WirelessPermissionsTest {
         assertFalse(ContainerWireless.mayConfigure(teammate, point));
     }
 
+    @Test
+    public void accessPointListFiltersOtherPhysicalNetworksBeforeSearchAndPagination() throws Exception {
+        NetworkDirectory.Entry local = data.directory()
+            .create(placer.getUniqueID());
+        point(1, local.id, placer, main);
+        NetworkDirectory.Entry foreign = data.directory()
+            .create(teammate.getUniqueID());
+        data.directory()
+            .rename(foreign.id, foreign.number, "其他物理网络");
+        point(2, foreign.id, teammate, new FakeGrid());
+        NetworkDirectory.Entry retained = data.directory()
+            .create(placer.getUniqueID());
+        assertTrue(WirelessRuntime.visible(foreign, teammate));
+        ContainerWireless container = new ContainerWireless(teammate, point);
+        WirelessSnapshot snapshot = container.handle(request(WirelessRequest.LIST, "", 0, ""));
+        assertEquals(3, snapshot.total);
+        assertTrue(
+            snapshot.rows.stream()
+                .anyMatch(row -> row.network.equals(local.id.toString()) && row.canJoin));
+        assertTrue(
+            snapshot.rows.stream()
+                .anyMatch(row -> row.network.equals(retained.id.toString()) && row.canDelete));
+        assertFalse(
+            snapshot.rows.stream()
+                .anyMatch(row -> row.network.equals(foreign.id.toString())));
+        WirelessSnapshot search = container.handle(new WirelessRequest(0, WirelessRequest.LIST, 20, "其他", "", 0, ""));
+        assertEquals(0, search.total);
+        assertEquals(0, search.page);
+        TileWirelessEnergyReceiver receiver = receiver(3);
+        WirelessSnapshot deviceList = new ContainerWireless(teammate, receiver)
+            .handle(request(WirelessRequest.LIST, "", 0, ""));
+        assertTrue(
+            deviceList.rows.stream()
+                .anyMatch(row -> row.network.equals(foreign.id.toString())));
+        assertEquals(
+            "network_mismatch",
+            container.handle(request(WirelessRequest.JOIN, foreign.id.toString(), 0, "")).error);
+        assertEquals(entry.id, point.network());
+    }
+
+    @Test
+    public void sharingLastPointThroughGuiMigratesDevicesWithoutChangingBinderOrEnergySource() throws Exception {
+        NetworkDirectory.Entry replacement = data.directory()
+            .create(placer.getUniqueID());
+        point(1, replacement.id, placer, main);
+        TileWirelessEnergyReceiver receiver = receiver(3);
+        WirelessBinding binding = receiver.wirelessState()
+            .binding();
+        assertTrue(binding.bind(entry.id, teammate));
+        WirelessRuntime.register(binding);
+        binding.tick(new WirelessChannels(), 20);
+        assertSame(main.energy, binding.energySource());
+        Object source = field(WirelessBinding.class, "targetPoint").get(binding);
+        WirelessSnapshot shared = new ContainerWireless(teammate, point)
+            .handle(request(WirelessRequest.JOIN, replacement.id.toString(), 0, ""));
+        assertEquals("", shared.error);
+        assertEquals(replacement.id, binding.network());
+        assertSame(source, field(WirelessBinding.class, "targetPoint").get(binding));
+        assertSame(main.energy, binding.energySource());
+        NBTTagCompound tag = new NBTTagCompound();
+        binding.save(tag);
+        assertEquals(
+            teammate.getUniqueID()
+                .toString(),
+            tag.getCompoundTag("factoryWireless")
+                .getString("boundBy"));
+        assertEquals(
+            playerId(teammate),
+            tag.getCompoundTag("factoryWireless")
+                .getInteger("playerId"));
+        assertNotNull(
+            data.directory()
+                .get(entry.id));
+        assertEquals(
+            0,
+            data.directory()
+                .pointCount(entry.id));
+        assertEquals(
+            2,
+            data.directory()
+                .pointCount(replacement.id));
+    }
+
+    @Test
+    public void memoryCardShareAlsoMigratesDevicesAndRefreshesOldCardsToTheNewName() throws Exception {
+        NetworkDirectory.Entry replacement = data.directory()
+            .create(placer.getUniqueID());
+        data.directory()
+            .rename(replacement.id, 42, "共用中文网络");
+        replacement = data.directory()
+            .get(replacement.id);
+        point(1, replacement.id, placer, main);
+        TileWirelessEnergyReceiver receiver = receiver(3);
+        WirelessBinding binding = receiver.wirelessState()
+            .binding();
+        assertTrue(binding.bind(entry.id, teammate));
+        WirelessRuntime.register(binding);
+        MemoryCard card = new MemoryCard();
+        ItemStack stack = new ItemStack(ToolBagTestItems.register(card));
+        card.setMemoryCardContents(
+            stack,
+            WirelessCardData.SETTINGS,
+            WirelessCardData.save(data.worldId(), replacement));
+        teammate.inventory.setInventorySlotContents(0, stack);
+        WirelessMemoryCards.interact(teammate, point, null);
+        assertEquals(MemoryCardMessages.SETTINGS_LOADED, card.message);
+        assertEquals(replacement.id, binding.network());
+        card.setMemoryCardContents(stack, WirelessCardData.SETTINGS, WirelessCardData.save(data.worldId(), entry));
+        assertEquals(
+            replacement.id,
+            WirelessMemoryCards.readNetwork(stack, data, item -> WirelessRuntime.visible(item, teammate)));
+        WirelessMemoryCards.refreshInventory(teammate);
+        assertEquals(
+            replacement.id.toString(),
+            card.getData(stack)
+                .getString("network"));
+        assertEquals(
+            42,
+            card.getData(stack)
+                .getInteger("number"));
+        assertEquals(
+            "共用中文网络",
+            card.getData(stack)
+                .getString("name"));
+        main.secure();
+        assertFalse(WirelessRuntime.visible(entry, teammate));
+        assertNull(WirelessMemoryCards.readNetwork(stack, data, item -> WirelessRuntime.visible(item, teammate)));
+    }
+
+    @Test
+    public void unloadedDeviceMigratesAfterReloadAndOldNumberDeletionWithoutLoadingChunks() throws Exception {
+        TileWirelessEnergyReceiver receiver = receiver(3);
+        WirelessBinding binding = receiver.wirelessState()
+            .binding();
+        assertTrue(binding.bind(entry.id, teammate));
+        NBTTagCompound previous = new NBTTagCompound();
+        binding.save(previous);
+        world.tiles.remove(3);
+        NetworkDirectory.Entry replacement = data.directory()
+            .create(placer.getUniqueID());
+        point(1, replacement.id, placer, main);
+        assertTrue(point.restore(replacement.id, teammate));
+        assertTrue(
+            data.directory()
+                .delete(entry.id));
+        NBTTagCompound directory = new NBTTagCompound();
+        data.writeToNBT(directory);
+        data.readFromNBT(directory);
+        dev.gtnh.factoryautomation.blueprint.BlueprintState
+            .verifyBinding(previous.getCompoundTag("factoryWireless"), teammate);
+        binding.load(previous);
+        world.tiles.put(3, receiver);
+        binding.tick(new WirelessChannels(), 40);
+        assertEquals(replacement.id, binding.network());
+        assertSame(main.energy, binding.energySource());
+        NBTTagCompound anotherWorld = (NBTTagCompound) previous.copy();
+        anotherWorld.getCompoundTag("factoryWireless")
+            .setString(
+                "world",
+                UUID.randomUUID()
+                    .toString());
+        binding.load(anotherWorld);
+        binding.tick(new WirelessChannels(), 60);
+        assertEquals(entry.id, binding.network());
+        assertEquals("missing", binding.status());
+    }
+
+    @Test
+    public void sharingOneOfSeveralOldPointsOnlyMovesDevicesAttachedToThatPoint() throws Exception {
+        TileNetworkAccessPoint staying = point(1, entry.id, placer, main);
+        NetworkDirectory.Entry replacement = data.directory()
+            .create(placer.getUniqueID());
+        point(2, replacement.id, placer, main);
+        WirelessBinding moved = connectedBinding(3, point);
+        WirelessBinding kept = connectedBinding(4, staying);
+        Object connection = field(WirelessBinding.class, "connection").get(moved);
+        assertTrue(point.restore(replacement.id, teammate));
+        assertEquals(replacement.id, moved.network());
+        assertSame(connection, field(WirelessBinding.class, "connection").get(moved));
+        assertEquals(entry.id, kept.network());
+        assertEquals(
+            entry.id,
+            data.directory()
+                .resolve(entry.id));
+        moved.tick(new WirelessChannels(), 20);
+        assertSame(connection, field(WirelessBinding.class, "connection").get(moved));
+        assertEquals(
+            0,
+            ((FakeProxy) moved.endpoint()
+                .proxy()).destroyed);
+    }
+
+    @Test
+    public void remainingUnloadedPointPreventsRedirectingAllOldBindings() throws Exception {
+        TileNetworkAccessPoint unloaded = point(1, entry.id, placer, main);
+        WirelessRuntime.remove(unloaded);
+        world.tiles.remove(1);
+        NetworkDirectory.Entry replacement = data.directory()
+            .create(placer.getUniqueID());
+        point(2, replacement.id, placer, main);
+        assertTrue(point.restore(replacement.id, teammate));
+        assertEquals(
+            entry.id,
+            data.directory()
+                .resolve(entry.id));
+        assertEquals(
+            1,
+            data.directory()
+                .pointCount(entry.id));
+    }
+
+    @Test
+    public void deniedShareLeavesDirectoryAndDevicesBoundToTheirOriginalNumber() throws Exception {
+        WirelessBinding binding = connectedBinding(3, point);
+        NetworkDirectory.Entry replacement = data.directory()
+            .create(placer.getUniqueID());
+        point(1, replacement.id, placer, main);
+        main.secure();
+        assertFalse(point.restore(replacement.id, teammate));
+        assertEquals(entry.id, point.network());
+        assertEquals(entry.id, binding.network());
+        assertEquals(
+            entry.id,
+            data.directory()
+                .resolve(entry.id));
+    }
+
+    private TileWirelessEnergyReceiver receiver(int x) throws Exception {
+        TileWirelessEnergyReceiver receiver = new TileWirelessEnergyReceiver();
+        receiver.setWorldObj(world);
+        receiver.xCoord = x;
+        world.tiles.put(x, receiver);
+        field(AENetworkTile.class, "gridProxy").set(receiver, new FakeProxy(new FakeGrid(), playerId(placer)));
+        field(WirelessAEState.class, "owner").set(receiver.wirelessState(), placer.getUniqueID());
+        return receiver;
+    }
+
+    private WirelessBinding connectedBinding(int x, TileNetworkAccessPoint targetPoint) throws Exception {
+        TileEntity tile = new TileEntity();
+        tile.setWorldObj(world);
+        tile.xCoord = x;
+        world.tiles.put(x, tile);
+        FakeProxy proxy = new FakeProxy(main, playerId(teammate));
+        WirelessEndpoint endpoint = new WirelessEndpoint() {
+
+            public TileEntity tile() {
+                return tile;
+            }
+
+            public AENetworkProxy proxy() {
+                return proxy;
+            }
+
+            public UUID owner() {
+                return placer.getUniqueID();
+            }
+
+            public boolean loaded() {
+                return WirelessRuntime.loaded(tile);
+            }
+
+            public void openGui(EntityPlayer player) {}
+        };
+        WirelessBinding binding = new WirelessBinding(endpoint);
+        NBTTagCompound saved = new NBTTagCompound();
+        NBTTagCompound settings = new NBTTagCompound();
+        settings.setString(
+            "network",
+            targetPoint.network()
+                .toString());
+        settings.setString(
+            "world",
+            data.worldId()
+                .toString());
+        settings.setString(
+            "boundBy",
+            teammate.getUniqueID()
+                .toString());
+        settings.setInteger("playerId", playerId(teammate));
+        saved.setTag("factoryWireless", settings);
+        binding.load(saved);
+        field(WirelessBinding.class, "connection").set(binding, proxy.connections.get(0));
+        field(WirelessBinding.class, "source").set(binding, proxy.getNode());
+        field(WirelessBinding.class, "target").set(
+            binding,
+            targetPoint.getProxy()
+                .getNode());
+        field(WirelessBinding.class, "targetPoint").set(binding, targetPoint);
+        WirelessRuntime.register(binding);
+        return binding;
+    }
+
     private EntityPlayerMP player(String name) throws Exception {
         EntityPlayerMP player = ToolBagTestItems.player();
         for (Field field : EntityPlayer.class.getDeclaredFields()) {
@@ -394,6 +687,15 @@ public class WirelessPermissionsTest {
         private final FakeGrid grid;
         private int playerId;
         private final IGridNode node;
+        private int destroyed;
+        private final List<IGridConnection> connections = new ArrayList<>(
+            Collections.singletonList(proxy(IGridConnection.class, (method, args) -> {
+                if (method.equals("destroy")) {
+                    destroyed++;
+                    return null;
+                }
+                throw new AssertionError(method);
+            })));
 
         private FakeProxy(FakeGrid grid, int playerId) {
             super(null, "test", null, true);
@@ -406,8 +708,7 @@ public class WirelessPermissionsTest {
                     this.playerId = (int) args[0];
                     yield null;
                 }
-                case "getConnections" -> new ReadOnlyCollection<>(
-                    Collections.singletonList(proxy(IGridConnection.class, (name, values) -> null)));
+                case "getConnections" -> new ReadOnlyCollection<>(connections);
                 case "isActive" -> false;
                 case "updateState" -> null;
                 default -> throw new AssertionError(method);

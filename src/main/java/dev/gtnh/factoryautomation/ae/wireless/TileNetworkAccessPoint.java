@@ -50,15 +50,16 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
             readColor(stack.getTagCompound());
             NBTTagCompound tag = stack.getTagCompound()
                 .getCompoundTag("factoryWireless");
-            UUID savedNetwork = NetworkDirectory.parseId(tag.getString("network"));
             WirelessNetworkData data = WirelessNetworkData.get();
+            UUID savedNetwork = data.directory()
+                .resolve(NetworkDirectory.parseId(tag.getString("network")));
             if (data.worldId()
                 .equals(NetworkDirectory.parseId(tag.getString("world")))
                 && WirelessRuntime.visible(
                     data.directory()
                         .get(savedNetwork),
                     player)) {
-                network = NetworkDirectory.parseId(tag.getString("network"));
+                network = savedNetwork;
                 world = NetworkDirectory.parseId(tag.getString("world"));
             }
         }
@@ -99,6 +100,16 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
                 .equals(world)) network = null;
             proxy.onReady();
             ready = true;
+        }
+        if (network != null) {
+            UUID resolved = WirelessNetworkData.get()
+                .directory()
+                .resolve(network);
+            if (resolved != null && !resolved.equals(network)) {
+                WirelessRuntime.remove(this);
+                network = resolved;
+                markDirty();
+            }
         }
         if (network == null) {
             IGridNode node = proxy.getNode();
@@ -143,9 +154,10 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
     }
 
     public String mayJoin(UUID id, EntityPlayer player) {
-        NetworkDirectory.Entry entry = WirelessNetworkData.get()
-            .directory()
-            .get(id);
+        NetworkDirectory directory = WirelessNetworkData.get()
+            .directory();
+        id = directory.resolve(id);
+        NetworkDirectory.Entry entry = directory.get(id);
         if (!ready || !WirelessRuntime.permitted(proxy, player) || !WirelessRuntime.visible(entry, player))
             return "denied";
         TileNetworkAccessPoint existing = WirelessRuntime.access(id);
@@ -155,20 +167,30 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
     public boolean restore(UUID id, EntityPlayer player) {
         WirelessNetworkData data = WirelessNetworkData.get();
         if (!mayJoin(id, player).isEmpty()) return false;
+        id = data.directory()
+            .resolve(id);
+        if (id.equals(network)) return true;
+        UUID previous = network;
         WirelessRuntime.remove(this);
         network = id;
         world = data.worldId();
         markDirty();
-        return WirelessRuntime.register(this);
+        boolean registered = WirelessRuntime.register(this);
+        if (registered) WirelessRuntime.shared(this, previous);
+        return registered;
     }
 
     /** A freshly placed blueprint point has not yet initialized its AE node. Runtime still enforces grid membership. */
     public void restoreBlueprint(UUID id, int savedColor, EntityPlayer player) {
         if (!WirelessRuntime.permitted(proxy, player))
             throw new IllegalArgumentException("factoryautomation.blueprint.permission");
-        NetworkDirectory.Entry entry = WirelessNetworkData.get()
-            .directory()
-            .get(id);
+        NetworkDirectory directory = WirelessNetworkData.get()
+            .directory();
+        if (id != null) {
+            id = directory.resolve(id);
+            if (id == null) throw new IllegalArgumentException("factoryautomation.blueprint.network");
+        }
+        NetworkDirectory.Entry entry = directory.get(id);
         if (id != null && !WirelessRuntime.visible(entry, player))
             throw new IllegalArgumentException("factoryautomation.blueprint.network");
         if (ready && id != null && !mayJoin(id, player).isEmpty())
