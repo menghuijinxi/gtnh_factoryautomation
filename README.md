@@ -1,5 +1,7 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.0-dev` 新增 ME 网页接口，配合仅服务器安装的 `singleport-http-probe-0.6.0.jar`，提供库存、合成任务、接口与样板编辑、合成链和公共配方页面；图标与拼音由更新服务 mod 提供。安装与首版验收范围见 [ME 网页接口](docs/AE-Web-First-Version.md)。
+
 `0.8.5-dev` 将编号接入点和无线设备统一交给 AE 的 BUILD 权限管理：未启用安全终端时允许多人共同配置，启用后按生物识别卡授权；共享编号、自动选编号、内存卡、染色和蓝图不再要求操作者是原放置者。无线连接仍使用实际绑定玩家的 AE 身份，撤销权限后停止连接与供能。
 
 `0.8.4-dev` 修正无线编号名称编辑的刷新问题，名称改为独立输入行，支持 Tab 切换和回车保存；信息框按原格式在一行显示网络编号和中文名称。
@@ -25,7 +27,8 @@
 - [HTTP、更新启动器与 AE 网页可行性](docs/Single-Port-HTTP-Launcher-and-AE-Feasibility.md)：固定 GTNH 基线、托管端口约束、协议探测与分阶段方案。
 - [客户端共用 mod 同步](docs/Client-Update-Architecture.md)：服务器自动扫描、共用 mod 版本双向对齐、C++ 静态链接 EXE 和 Prism 启动前接入。
 - [更新器安装与使用](docs/Client-Mod-Sync.md)：0.3.0 服务端更新与可选同端口 HTTPS、C++ 单 EXE、无需填写指纹、Prism 启动前及包装命令、恢复与构建。
-- [网页设备 API 与 AE 网络访问设计](docs/Web-Device-API-and-AE-Design.md)：API 与公共服务归现有服务端更新 mod，ME 网页方块归 Factory Automation；支持微软正版身份、AE 权限、默认开启且可关闭的团队限制和同端口 HTTPS；当前为设计阶段。
+- [ME 网页接口安装与使用](docs/AE-Web-First-Version.md)：两个既有 mod 的安装、公共 API、默认团队与 AE 权限、页面功能、配方图标与首版验证边界。
+- [网页设备 API 与 AE 网络访问设计](docs/Web-Device-API-and-AE-Design.md)：既有设计与后续目标；当前实现使用游戏绑定账号，实际契约见首版使用文档。
 - [通用工具包](docs/Universal-Tool-Bag.md)：54 格通用储存、长按 R 圆盘、松开选择、真实物品使用与验证范围。
 - [电子单元机械方块升降级](docs/Precise-Assembler-Casing-Upgrades.md)：精密组装机普通电子单元至 Mk-IV 的等级链、跨级选料与登记边界。
 - [消声仓与 TFFT 存储单元升降级](docs/Muffler-and-TFFT-Upgrades.md)：消声仓状态与过滤器保留、T1～T10 存储等级及容量变化。

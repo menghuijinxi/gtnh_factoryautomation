@@ -19,6 +19,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import dev.gtnh.portprobe.ProbeSettings;
+import dev.gtnh.portprobe.api.web.WebFailure;
+import dev.gtnh.portprobe.api.web.WebJson;
+import dev.gtnh.portprobe.api.web.WebPlatform;
+import dev.gtnh.portprobe.api.web.WebResources;
+import dev.gtnh.portprobe.api.web.WebUser;
 import dev.gtnh.webaccount.WebAddress;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFutureListener;
@@ -37,7 +42,7 @@ public final class WebAuth implements AutoCloseable {
     private final AuthService service;
     private final ThreadPoolExecutor workers;
     private final Set<UUID> gamePending = new HashSet<>();
-    private final java.util.Map<String, String> assets = new java.util.HashMap<>();
+    private final java.util.Map<String, byte[]> assets = new java.util.HashMap<>();
 
     public static WebAuth configure(Path game, Path world) throws Exception {
         Configuration config = new Configuration(
@@ -65,13 +70,14 @@ public final class WebAuth implements AutoCloseable {
 
     WebAuth(AuthService service) throws Exception {
         this.service = service;
-        for (String name : new String[] { "index.html", "login.js", "crypto-worker.js", "sjcl.js" }) {
+        for (String name : new String[] { "index.html", "login.js", "crypto-worker.js", "sjcl.js", "app.js",
+            "style.css", "login-network.png" }) {
             try (InputStream input = WebAuth.class.getResourceAsStream("/webaccount/" + name)) {
                 if (input == null) throw new IllegalStateException("missing_web_resource");
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 byte[] bytes = new byte[4096];
                 for (int read; (read = input.read(bytes)) != -1;) output.write(bytes, 0, read);
-                assets.put(name, new String(output.toByteArray(), StandardCharsets.UTF_8));
+                assets.put(name, output.toByteArray());
             }
         }
         workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16), runnable -> {
@@ -139,7 +145,11 @@ public final class WebAuth implements AutoCloseable {
     }
 
     boolean dispatch(ChannelHandlerContext context, FullHttpRequest request, String path) {
-        boolean api = path.startsWith("/api/v1/auth/") || path.startsWith("/auth/");
+        boolean device = path.equals("/api/v1/devices") || path.equals("/api/v1/device-types")
+            || path.startsWith("/api/v1/devices/")
+            || path.startsWith("/api/v1/catalog/")
+            || path.startsWith("/api/v1/icons/");
+        boolean api = path.startsWith("/api/v1/auth/") || path.startsWith("/auth/") || device;
         boolean page = path.equals("/") || path.startsWith("/webaccount/");
         if (!api && !page) return false;
         boolean head = HttpMethod.HEAD.equals(request.getMethod());
@@ -165,17 +175,139 @@ public final class WebAuth implements AutoCloseable {
             boolean get = HttpMethod.GET.equals(request.getMethod()) || head;
             if (get && page) {
                 String name = path.equals("/") ? "index.html" : path.substring("/webaccount/".length());
-                String body = assets.get(name);
-                reply(
+                byte[] body = assets.get(name);
+                replyBytes(
                     context,
                     body == null ? 404 : 200,
-                    name.endsWith(".js") ? "application/javascript" : "text/html",
-                    body == null ? "" : body,
+                    name.endsWith(".png") ? "image/png"
+                        : name.endsWith(".js") ? "application/javascript; charset=utf-8"
+                            : name.endsWith(".css") ? "text/css; charset=utf-8" : "text/html; charset=utf-8",
+                    body == null ? new byte[0] : body,
                     null,
                     head);
                 return true;
             }
             String sessionToken = cookie(request, AuthService.SESSION_COOKIE);
+            if (device) {
+                AuthService.Session session = service.session(sessionToken);
+                if (session == null) {
+                    reply(context, 401, "application/json", error("login_required"), null, head);
+                    return true;
+                }
+                if (get && path.matches("/api/v1/icons/[a-f0-9]{64}")) {
+                    WebResources
+                        .render(dev.gtnh.portprobe.api.web.WebCatalog.sprite(path.substring("/api/v1/icons/".length())))
+                        .whenComplete((bytes, failure) -> {
+                            if (failure == null && service.session(sessionToken) == session)
+                                replyBytes(context, 200, "image/png", bytes, null, head);
+                            else reply(
+                                context,
+                                failure == null ? 401 : 503,
+                                "application/json",
+                                error("icon_unavailable"),
+                                null,
+                                head);
+                        });
+                    return true;
+                }
+                boolean action = HttpMethod.POST.equals(request.getMethod());
+                if (!get && !action) {
+                    reply(context, 405, "application/json", error("method_not_allowed"), null, head);
+                    return true;
+                }
+                JsonObject input = new JsonObject();
+                if (action) {
+                    if (!sameOrigin(request, origin) || !AuthService.equal(
+                        session.csrf,
+                        request.headers()
+                            .get("X-CSRF-Token") == null ? ""
+                                : request.headers()
+                                    .get("X-CSRF-Token"))) {
+                        reply(context, 403, "application/json", error("invalid_csrf"), null, false);
+                        return true;
+                    }
+                    if (request.content()
+                        .readableBytes() > 65536
+                        || !"application/json".equals(
+                            request.headers()
+                                .get("Content-Type")))
+                        throw new IllegalArgumentException("invalid_request");
+                    input = new JsonParser().parse(
+                        request.content()
+                            .toString(StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+                } else {
+                    for (java.util.Map.Entry<String, java.util.List<String>> field : new io.netty.handler.codec.http.QueryStringDecoder(
+                        request.getUri()).parameters()
+                            .entrySet()) {
+                        if (field.getKey()
+                            .length() > 64
+                            || field.getValue()
+                                .size() != 1
+                            || field.getValue()
+                                .get(0)
+                                .length() > 200)
+                            throw new IllegalArgumentException("invalid_request");
+                        input.addProperty(
+                            field.getKey(),
+                            field.getValue()
+                                .get(0));
+                    }
+                }
+                WebPlatform
+                    .request(
+                        new WebUser(session.uuid, session.playerName),
+                        path,
+                        input,
+                        action,
+                        () -> context.channel()
+                            .isActive() && service.session(sessionToken) == session)
+                    .whenComplete((data, failure) -> {
+                        if (failure == null && path.startsWith("/api/v1/icons/")) {
+                            WebResources.Sprite sprite = data.has("base")
+                                ? new WebResources.Sprite(
+                                    WebJson.text(data, "base", null),
+                                    WebJson.text(data, "fallback", null),
+                                    WebJson.text(data, "overlay", null),
+                                    data.get("color")
+                                        .getAsInt(),
+                                    data.get("cube")
+                                        .getAsBoolean())
+                                : null;
+                            WebResources.render(sprite)
+                                .whenComplete((bytes, error) -> {
+                                    if (error == null && service.session(sessionToken) == session)
+                                        replyBytes(context, 200, "image/png", bytes, null, head);
+                                    else reply(
+                                        context,
+                                        error == null ? 401 : 503,
+                                        "application/json",
+                                        error("icon_unavailable"),
+                                        null,
+                                        head);
+                                });
+                        } else
+                            if (failure == null) reply(context, 200, "application/json", data.toString(), null, head);
+                        else {
+                            Throwable cause = failure instanceof java.util.concurrent.CompletionException
+                                ? failure.getCause()
+                                : failure;
+                            String reason = cause instanceof Exception ? code((Exception) cause) : "request_failed";
+                            reply(
+                                context,
+                                cause instanceof WebFailure ? ((WebFailure) cause).status
+                                    : reason.equals("not_found") ? 404
+                                        : reason.equals("forbidden") ? 403
+                                            : reason.equals("web_busy") ? 429
+                                                : reason.equals("device_unavailable") ? 503 : 400,
+                                "application/json",
+                                error(reason),
+                                null,
+                                head);
+                        }
+                    });
+                return true;
+            }
             if (get && path.equals("/api/v1/auth/me")) {
                 AuthService.Session session = service.session(sessionToken);
                 JsonObject json = new JsonObject();
@@ -227,6 +359,8 @@ public final class WebAuth implements AutoCloseable {
             } catch (RejectedExecutionException failure) {
                 reply(context, 503, "application/json", error("login_busy"), null, false);
             }
+        } catch (WebFailure failure) {
+            reply(context, failure.status, "application/json", error(failure.getMessage()), null, head);
         } catch (Exception failure) {
             reply(context, 400, "application/json", error("invalid_request"), null, head);
         }
@@ -322,12 +456,17 @@ public final class WebAuth implements AutoCloseable {
     private static void reply(ChannelHandlerContext context, int status, String type, String body, String cookie,
         boolean head) {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        replyBytes(context, status, type + "; charset=utf-8", bytes, cookie, head);
+    }
+
+    private static void replyBytes(ChannelHandlerContext context, int status, String type, byte[] bytes, String cookie,
+        boolean head) {
         DefaultFullHttpResponse response = new DefaultFullHttpResponse(
             HttpVersion.HTTP_1_1,
             HttpResponseStatus.valueOf(status),
             head ? Unpooled.EMPTY_BUFFER : Unpooled.wrappedBuffer(bytes));
         response.headers()
-            .set("Content-Type", type + "; charset=utf-8");
+            .set("Content-Type", type);
         response.headers()
             .set("Content-Length", bytes.length);
         response.headers()
@@ -341,7 +480,7 @@ public final class WebAuth implements AutoCloseable {
         response.headers()
             .set(
                 "Content-Security-Policy",
-                "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+                "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
         if (cookie != null) response.headers()
             .set("Set-Cookie", cookie);
         if (status == 405) response.headers()
@@ -356,6 +495,7 @@ public final class WebAuth implements AutoCloseable {
     public void close() {
         if (active == this) active = null;
         service.clear();
+        WebPlatform.clear();
         workers.shutdownNow();
     }
 }

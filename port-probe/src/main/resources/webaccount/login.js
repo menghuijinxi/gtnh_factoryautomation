@@ -13,9 +13,14 @@
   }
   async function refresh() {
     session = await api("me");
+    document.body.classList.toggle("login-mode", !session.authenticated);
+    $("login-footer").hidden = session.authenticated;
     $("login").hidden = session.authenticated;
     $("account").hidden = !session.authenticated;
-    $("identity").textContent = session.authenticated ? "已登录：" + session.username + " · 玩家 " + session.name : "";
+    $("identity").textContent = session.authenticated ? session.name + " · " + session.username : "";
+    $("logout").hidden = !session.authenticated;
+    window.webSession = session;
+    window.dispatchEvent(new CustomEvent("web-session", {detail:session}));
   }
   function calculate(password, challenge) {
     return new Promise((resolve,reject) => {
@@ -56,5 +61,6 @@
     try {await api("logout",{csrf:session.csrf});await refresh();$("status").textContent = "";}
     catch(error) {$("status").textContent = messages[error.message] || error.message;}
   });
+  window.webAccountRefresh = refresh;
   refresh().catch(() => {$("status").textContent = "无法连接账号服务，请检查服务器是否运行以及访问地址。";});
 })();

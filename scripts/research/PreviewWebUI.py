@@ -1,0 +1,131 @@
+"""Disposable loopback UI fixtures. Serves the production assets with explicit example data; never shipped in a mod."""
+import argparse
+import hashlib
+import json
+import mimetypes
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+ROOT = Path(__file__).resolve().parents[2]
+ASSETS = ROOT / 'port-probe/src/main/resources/webaccount'
+MODS = Path('D:/Game/PrismLauncher/instances/modTest/.minecraft/mods')
+pngs = {}
+
+def item(name, texture, count, meta=0):
+    key = hashlib.sha256(name.encode()).hexdigest()
+    jar = next(MODS.glob('appliedenergistics2-*.jar'))
+    with zipfile.ZipFile(jar) as archive:
+        try:
+            pngs[key] = archive.read('assets/appliedenergistics2/textures/items/' + texture + '.png')
+        except KeyError:
+            pngs[key] = archive.read('assets/appliedenergistics2/textures/items/ItemMaterial.CertusQuartzCrystal.png')
+    return dict(key=key, name=name, registry='appliedenergistics2:material', meta=meta, count=str(count), mod='appliedenergistics2',
+                icon='/api/v1/icons/' + key, craftable=True, tagged=False, variant='', search=name)
+
+ITEMS = [item(*row) for row in [
+    ('赛特斯石英水晶', 'ItemMaterial.CertusQuartzCrystal', 131072, 0),
+    ('逻辑处理器', 'ItemMaterial.LogicProcessor', 1024, 22),
+    ('工程处理器', 'ItemMaterial.EngProcessor', 512, 23),
+    ('运算处理器', 'ItemMaterial.CalcProcessor', 256, 24),
+    ('ME 存储元件 1K', 'ItemMaterial.Cell1kPart', 128, 35),
+    ('ME 存储元件 4K', 'ItemMaterial.Cell4kPart', 64, 36),
+    ('ME 存储元件 16K', 'ItemMaterial.Cell16kPart', 32, 37),
+    ('ME 存储元件 64K', 'ItemMaterial.Cell64kPart', 16, 38),
+    ('福鲁伊克斯水晶', 'ItemMaterial.FluixCrystal', 65536, 7),
+    ('空白样板', 'ItemMaterial.BlankPattern', 128, 52),
+    ('硅', 'ItemMaterial.Silicon', 65536, 5),
+    ('赛特斯石英粉', 'ItemMaterial.CertusQuartzDust', 16384, 2),
+    ('下界石英粉', 'ItemMaterial.NetherQuartzDust', 8192, 3),
+    ('ME 存储元件 256K', 'ItemMaterial.Cell256kPart', 8, 39),
+    ('ME 存储元件 1M', 'ItemMaterial.Cell1024kPart', 4, 40),
+    ('ME 存储元件 4M', 'ItemMaterial.Cell4096kPart', 2, 41),
+    ('ME 存储单元 1K', 'ItemBasicStorageCell.1k', 32, 42),
+    ('ME 存储单元 4K', 'ItemBasicStorageCell.4k', 16, 43),
+]]
+INTERFACES = [dict(id='interface-1', name='搅拌机 · 网页验证示例', location='16, 64, -8', priority=0, rows=1, rowSize=9,
+                   slots=[dict(slot=i, **({'item': ITEMS[9], 'outputs': [ITEMS[i % 5]]} if i < 5 else {})) for i in range(9)])]
+TASK = dict(id='task-1', cpu='cpu-1', cpuName='CPU #1', status='running', output=ITEMS[4], player='本地测试玩家', canControl=True,
+            total='1000', remaining='600', created=0, materials=[dict(i, stored='128', active='16', pending='96', unfinished=True) for i in ITEMS[:5]])
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+    def send(self, data, type='application/json'):
+        if isinstance(data, (dict, list)):
+            data = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', type)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        args = {key: value[0] for key, value in parse_qs(parsed.query).items()}
+        if path == '/api/v1/auth/me':
+            return self.send(dict(authenticated=not self.server.login, name='本地预览 · 示例数据', username='preview', csrf='fixture'))
+        if path == '/api/v1/devices':
+            return self.send(dict(devices=[dict(id='network-1', type='factoryautomation:ae', name='ME 主网络 · 预览数据', location='16,64,-8', teamOnly=True, canCraft=True, canEdit=True),dict(id='demo-machine',type='example:machine',name='通用设备 · 预览数据',location='32,64,0')]))
+        if path == '/api/v1/device-types':
+            return self.send(dict(types=[dict(type='factoryautomation:ae',name='AE 网络'),dict(type='example:machine',name='第三方机器',views=[dict(id='state',name='机器状态')])]))
+        if path == '/api/v1/devices/demo-machine/views/state':
+            return self.send(dict(title='第三方设备字段与表格',fields=[dict(label='运行状态',value='正常 · 示例'),dict(label='能量',value='128,000 EU')],columns=[dict(key='name',title='物品'),dict(key='count',title='数量')],rows=[dict(name='铜锭',count=64)]))
+        if path.startswith('/api/v1/icons/'):
+            return self.send(pngs.get(path.rsplit('/', 1)[-1], next(iter(pngs.values()))), 'image/png')
+        if path.endswith('/views/inventory') or path == '/api/v1/catalog/items':
+            rows = ITEMS if not args.get('q') else [i for i in ITEMS if args['q'] in i['name'] or args['q'] in ('luojichuliqi', 'ljclq') and i == ITEMS[1]]
+            if args.get('sort') == 'count': rows=sorted(rows,key=lambda i:int(i['count']),reverse=True)
+            offset=int(args.get('offset',int(args.get('page',0))*int(args.get('limit',60))))
+            return self.send(dict(items=rows[offset:offset+int(args.get('limit',60))], total=len(rows), types=len(ITEMS), resourcesReady=True))
+        if path.endswith('/views/interfaces'):
+            providers=[dict(INTERFACES[0],id='interface-'+str(i+1),name=name,location=str(16+i*4)+', 64, -8') for i,name in enumerate(['电路组装机 · 示例','搅拌机 · 示例','电炉 · 示例','压模机 · 示例'])]
+            return self.send(dict(interfaces=providers, total=len(providers)))
+        if path.endswith('/views/tasks'):
+            rows=list(self.server.preview_orders)+[TASK,dict(TASK,id='task-2',cpuName='CPU #2',output=ITEMS[1],status='paused'),dict(TASK,id='task-3',cpuName='CPU #3',status='completed',canControl=False,remaining='0')]
+            if args.get('taskFilter') == 'active': rows=[r for r in rows if r['status']!='completed']
+            if args.get('q') and args['q'] not in ('luojichuliqi','ljclq'): rows=[r for r in rows if args['q'] in r['output']['name']]
+            if args.get('materialFilter') == 'completed': rows=[dict(r,materials=[]) for r in rows]
+            return self.send(dict(tasks=rows,total=len(rows),cpus=[]))
+        if path.endswith('/views/pattern'):
+            result=dict(normalInputs=9,normalOutputs=3,expandedInputs=32,expandedOutputs=8,expandedPages=2,blankPattern=ITEMS[9])
+            if args.get('interface'):
+                result.update(interface=args['interface'],slot=int(args.get('slot',0)),expectedKey=ITEMS[9]['key'],inputs=[dict(i,count='1') for i in ITEMS[:4]],outputs=[dict(ITEMS[4],count='4')],crafting=False,substitute=True,beSubstitute=True)
+            return self.send(result)
+        if path.endswith('/views/plan'):
+            return self.send(dict(status='ready',output=self.server.preview_plans.get(args.get('id'),dict(ITEMS[1],count='64')),bytes='4096',simulation=False,
+                materials=[dict(i,stored='16',craft='48') for i in ITEMS[:3]],
+                cpus=[dict(id='cpu-1',name='CPU #1 · 本地模拟',bytes='16384',coprocessors=4,busy=False,playerAllowed=True),
+                      dict(id='cpu-busy',name='忙碌 CPU',bytes='16384',coprocessors=4,busy=True,playerAllowed=True),
+                      dict(id='cpu-machine',name='仅机器 CPU',bytes='16384',coprocessors=4,busy=False,playerAllowed=False)]))
+        if path.endswith('/views/chain'):
+            center=args.get('key',ITEMS[1]['key'])
+            edges=[(ITEMS[0]['key'],ITEMS[1]['key'],'48'),(ITEMS[10]['key'],ITEMS[1]['key'],'16'),(ITEMS[1]['key'],ITEMS[4]['key'],'64'),(ITEMS[4]['key'],ITEMS[5]['key'],'16')]
+            return self.send(dict(nodes=[dict(i,matches=not args.get('q') or args['q'] in i['name']) for i in ITEMS],edges=[{'from':a,'to':b,'amount':amount,'pattern':ITEMS[9]['key']} for a,b,amount in edges],center=center,mode=args.get('mode','actual'),complete=True,notice='本地页面验证数据，不连接实际游戏网络。'))
+        if path == '/api/v1/catalog/recipes':
+            return self.send(dict(recipes=[dict(kind='machine',machine='电路组装机 · 示例配方',inputs=[dict(choices=[ITEMS[0]]),dict(choices=[ITEMS[1]])],outputs=[ITEMS[4]],eut='120',durationTicks=200,fluidInputs=[dict(name='焊锡',amount='144')],fluidOutputs=[])],total=1,indexing=False))
+        name='index.html' if path == '/' else path.removeprefix('/webaccount/')
+        if name not in {'index.html','style.css','app.js','login.js','crypto-worker.js','sjcl.js','login-network.png'}:
+            self.send_error(404);return
+        self.send((ASSETS/name).read_bytes(), mimetypes.guess_type(name)[0] or 'application/octet-stream')
+    def do_POST(self):
+        parameters=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
+        # UI simulation only. There is no game connection, account write or real order in this fixture.
+        if self.path.endswith('/actions/plan'):
+            plan_id='preview-plan-'+str(len(self.server.preview_plans)+1)
+            output=next((i for i in ITEMS if i['key']==parameters.get('key')),ITEMS[1])
+            self.server.preview_plans[plan_id]=dict(output,count=str(parameters.get('amount',64)))
+            return self.send(dict(id=plan_id))
+        if self.path.endswith('/actions/submit'):
+            output=self.server.preview_plans.get(parameters.get('id'),dict(ITEMS[1],count='64'))
+            order=dict(TASK,id='preview-task-'+str(len(self.server.preview_orders)+1),output=output,status='pending',cpuName='CPU #1 · 本地模拟下单',canControl=False,total=output['count'],remaining=output['count'])
+            self.server.preview_orders.insert(0,order)
+            return self.send(dict(id=order['id'],preview=True))
+        self.send(dict(error='preview_read_only'))
+
+if __name__ == '__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--login',action='store_true');parser.add_argument('--port',type=int,default=0);args=parser.parse_args()
+    server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler);server.login=args.login;server.preview_plans={};server.preview_orders=[]
+    print('WEB_UI_PREVIEW=http://127.0.0.1:'+str(server.server_port)+'/',flush=True)
+    server.serve_forever()

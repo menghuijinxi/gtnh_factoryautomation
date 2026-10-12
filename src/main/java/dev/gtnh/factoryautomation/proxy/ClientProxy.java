@@ -178,6 +178,14 @@ public final class ClientProxy extends CommonProxy {
     }
 
     @Override
+    public Object createWebInterfaceScreen(net.minecraft.tileentity.TileEntity tile) {
+        return tile instanceof dev.gtnh.factoryautomation.ae.web.TileWebInterface
+            ? new dev.gtnh.factoryautomation.ae.web.GuiWebInterface(
+                (dev.gtnh.factoryautomation.ae.web.TileWebInterface) tile)
+            : null;
+    }
+
+    @Override
     public Object createCategoryCardScreen() {
         return new dev.gtnh.factoryautomation.gui.GuiCategoryCard(
             new dev.gtnh.factoryautomation.gui.ContainerCategoryCard());

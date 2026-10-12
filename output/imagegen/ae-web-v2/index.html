@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GTNH 网页面板 · 七页设计预览</title>
+  <style>
+    :root{color-scheme:light;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:#20323d;background:#eef2f4}
+    *{box-sizing:border-box}body{margin:0}header{padding:22px 30px;background:#202a32;color:#f3f7f8;display:flex;justify-content:space-between;gap:20px;align-items:center}
+    h1{font-size:23px;letter-spacing:.02em;margin:0 0 6px}header p{margin:0;color:#b6c6cc;font-size:13px}header span{font:13px monospace;white-space:nowrap;color:#8bd7d5}
+    main{max-width:1600px;margin:0 auto;padding:22px 26px}nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}button,a.control{font:inherit;font-size:14px;border:1px solid #c6d1d5;border-radius:7px;padding:10px 15px;background:white;color:#29414e;cursor:pointer;text-decoration:none}
+    nav button[aria-current="page"]{color:#fff;background:#087f85;border-color:#087f85}button:focus-visible,a:focus-visible{outline:3px solid #3fb9be;outline-offset:3px}
+    .caption{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:14px}.caption h2{font-size:20px;margin:0 0 6px}.caption p{margin:0;color:#647985;font-size:13px;line-height:1.7}.actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+    figure{margin:0;background:#fff;border:1px solid #ced8dd;border-radius:10px;overflow:hidden;box-shadow:0 7px 24px #1833420c}figure img{width:100%;height:auto;display:block;cursor:zoom-in}footer{margin-top:14px;font-size:12px;color:#687f89;line-height:1.8}
+    dialog{width:98vw;max-width:none;height:96vh;max-height:none;padding:0;border:0;border-radius:8px;background:#16232b;color:#fff}dialog::backdrop{background:#101b23df}.zoom-toolbar{position:sticky;top:0;z-index:2;background:#202a32;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:15px}.zoom-scroll{overflow:auto;height:calc(100% - 66px);padding:18px;text-align:center}.zoom-scroll img{display:inline-block;width:1536px;max-width:none;height:auto}.zoom-toolbar p{margin:0;font-size:13px;color:#bcccd2}
+    @media(max-width:800px){header{padding:18px;align-items:flex-start}header span{display:none}main{padding:16px}.caption{display:block}.actions{margin-top:12px}nav button{padding:9px 12px}h1{font-size:20px}.caption p{font-size:12px}}
+  </style>
+</head>
+<body>
+  <header><div><h1>GTNH 网页面板 · 设计预览</h1><p>七个页面统一布局，查看完整图片或放大文字与细节。</p></div><span>GPT-IMAGE-2 · 1536 × 1024 · 2026-10-12</span></header>
+  <main>
+    <nav aria-label="设计页面"></nav>
+    <section class="caption" aria-live="polite"><div><h2 id="page-title"></h2><p id="page-description"></p></div><div class="actions"><button id="zoom-open">放大查看</button><a class="control" id="original-link" target="_blank" rel="noopener">打开图片</a></div></section>
+    <figure><img id="preview" width="1536" height="1024" alt=""></figure>
+    <footer>使用指定的生图 API 生成，已校正部分文字。此处是设计参考，图中的物品、配方、数量与身份数据为示意；实际页面以服务端数据为准。<br>键盘 ← / → 切换页面，数字 1–7 直接选择，Esc 关闭放大。</footer>
+  </main>
+  <dialog id="zoom"><div class="zoom-toolbar"><p id="zoom-title"></p><button id="zoom-close">关闭放大</button></div><div class="zoom-scroll"><img id="zoom-image" width="1536" height="1024" alt=""></div></dialog>
+  <script>
+    const pages = [
+      {id:'login',title:'登录',description:'本服账号密码登录；在游戏内注册，忘记密码后进入游戏重置。'},
+      {id:'inventory',title:'AE 网络库存',description:'库存与可合成物品搜索、数量选择、合成预览及配方入口。'},
+      {id:'interfaces',title:'接口终端',description:'按机器/接口分组查看样板，搜索原料和产物，检查样板来源。'},
+      {id:'patterns',title:'样板终端',description:'常规工作台与加工样板编辑、从接口载入、编码与覆盖确认。'},
+      {id:'expanded',title:'增广样板终端',description:'多槽位加工样板、逐槽数量和输入分页；实际容量由 AE 提供。'},
+      {id:'crafting',title:'AE 合成进度',description:'任务搜索与任务内材料搜索、未完成项优先排序、材料合成链入口。'},
+      {id:'chain',title:'合成链查看器',description:'以选中材料为中心查看上游原料和下游产品，核对本次任务的实际方案。'}
+    ];
+    const nav=document.querySelector('nav'),preview=document.querySelector('#preview'),zoom=document.querySelector('#zoom');
+    let selected=0;
+    pages.forEach((page,index)=>{const button=document.createElement('button');button.textContent=page.title;button.type='button';button.addEventListener('click',()=>select(index));nav.append(button);});
+    function select(index){
+      selected=(index+pages.length)%pages.length;
+      const page=pages[selected],src=page.id+'.png';
+      document.querySelector('#page-title').textContent=page.title;
+      document.querySelector('#page-description').textContent=page.description;
+      document.querySelector('#original-link').href=src;
+      preview.src=src;preview.alt=page.title+'设计参考';
+      document.querySelector('#zoom-image').src=src;document.querySelector('#zoom-image').alt=preview.alt;
+      document.querySelector('#zoom-title').textContent=page.title+' · 原始尺寸 1536 × 1024';
+      [...nav.children].forEach((button,i)=>i===selected?button.setAttribute('aria-current','page'):button.removeAttribute('aria-current'));
+      history.replaceState(null,'','#'+page.id);
+    }
+    function openZoom(){if(!zoom.open)zoom.showModal();}
+    document.querySelector('#zoom-open').addEventListener('click',openZoom);preview.addEventListener('click',openZoom);
+    document.querySelector('#zoom-close').addEventListener('click',()=>zoom.close());
+    zoom.addEventListener('click',event=>{if(event.target===zoom)zoom.close();});
+    document.addEventListener('keydown',event=>{
+      if(event.altKey||event.ctrlKey||event.metaKey)return;
+      if(event.key==='ArrowRight'){event.preventDefault();select(selected+1);}
+      else if(event.key==='ArrowLeft'){event.preventDefault();select(selected-1);}
+      else if(/^[1-7]$/.test(event.key)){select(Number(event.key)-1);}
+    });
+    const initial=pages.findIndex(page=>'#'+page.id===location.hash);select(initial<0?0:initial);
+  </script>
+</body>
+</html>

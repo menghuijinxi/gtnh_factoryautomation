@@ -132,7 +132,7 @@ public final class ProtocolDetector extends ByteToMessageDecoder {
         context.pipeline()
             .addAfter(previous, "http_probe_codec", new HttpServerCodec(4096, 8192, 4096));
         context.pipeline()
-            .addAfter("http_probe_codec", "http_probe_body", new HttpObjectAggregator(4096));
+            .addAfter("http_probe_codec", "http_probe_body", new HttpObjectAggregator(65536));
         context.pipeline()
             .addAfter("http_probe_body", "http_probe_request", new ProbeHttpHandler());
     }

@@ -106,11 +106,20 @@ public class WebAuthTest {
             String page = request(tls, port, "GET", "/", "", "");
             assertTrue(page.contains("/webaccount/login.js"));
             assertTrue(page.contains("背包左侧"));
-            assertTrue(page.contains("无需旧密码"));
+            assertTrue(page.contains("无需输入旧密码"));
             assertEquals("no-store", header(page, "Cache-Control"));
             assertTrue(header(page, "Content-Security-Policy").contains("script-src 'self'"));
             assertTrue(request(tls, port, "GET", "/webaccount/crypto-worker.js", "", "").contains("sjcl.misc.pbkdf2"));
             assertTrue(request(tls, port, "GET", "/webaccount/sjcl.js", "", "").startsWith("HTTP/1.1 200"));
+            String illustration = request(tls, port, "GET", "/webaccount/login-network.png", "", "");
+            assertTrue(illustration.startsWith("HTTP/1.1 200"));
+            assertEquals("image/png", header(illustration, "Content-Type"));
+            assertTrue(
+                illustration.split("\r\n\r\n", 2)[1].substring(0, 8)
+                    .contains("PNG"));
+            String illustrationHead = request(tls, port, "HEAD", "/webaccount/login-network.png", "", "");
+            assertEquals(header(illustration, "Content-Length"), header(illustrationHead, "Content-Length"));
+            assertEquals("", illustrationHead.split("\r\n\r\n", 2)[1]);
             String head = request(tls, port, "HEAD", "/", "", "");
             assertEquals("", head.split("\r\n\r\n", 2)[1]);
             assertEquals(header(page, "Content-Length"), header(head, "Content-Length"));

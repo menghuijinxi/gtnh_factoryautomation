@@ -65,6 +65,7 @@ public final class FactoryAutomation {
         ToolBagNetwork.init();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.init();
         WirelessContent.preInit(event.getModConfigurationDirectory());
+        dev.gtnh.factoryautomation.ae.web.WebContent.preInit();
         commandItem = new FactoryCommandItem();
         GameRegistry.registerItem(commandItem, "command");
         categoryCard = new CategoryFilterCardItem();
@@ -83,6 +84,10 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         WirelessContent.init();
+        dev.gtnh.factoryautomation.ae.web.WebContent.init();
+        if (cpw.mods.fml.common.FMLCommonHandler.instance()
+            .getSide()
+            .isServer()) dev.gtnh.factoryautomation.ae.web.WebContent.call("init", null, null);
         ToolBagMaterials.register();
         cpw.mods.fml.common.event.FMLInterModComms
             .sendMessage("Waila", "register", "dev.gtnh.factoryautomation.ae.wireless.WirelessWaila.register");
@@ -128,6 +133,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        dev.gtnh.factoryautomation.ae.web.WebContent.call("start", null, null);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
@@ -149,6 +155,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        dev.gtnh.factoryautomation.ae.web.WebContent.call("stop", null, null);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();

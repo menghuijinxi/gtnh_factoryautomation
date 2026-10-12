@@ -1,0 +1,220 @@
+package dev.gtnh.portprobe.api.web;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.CraftingManager;
+import net.minecraft.item.crafting.FurnaceRecipes;
+import net.minecraft.item.crafting.IRecipe;
+import net.minecraft.item.crafting.ShapedRecipes;
+import net.minecraft.item.crafting.ShapelessRecipes;
+import net.minecraftforge.oredict.ShapedOreRecipe;
+import net.minecraftforge.oredict.ShapelessOreRecipe;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+
+/** Shared service-side recipe registry. Optional machine adapters can register without an AE dependency. */
+public final class WebRecipes {
+
+    public interface Entry {
+
+        ItemStack output();
+
+        JsonObject describe();
+
+        default String machine() {
+            return describe().get("machine")
+                .getAsString();
+        }
+    }
+
+    private static final List<Supplier<Iterator<Entry>>> sources = new ArrayList<>();
+    private static final Map<Item, List<Entry>> outputs = new HashMap<>();
+    private static Iterator<Entry> current;
+    private static int sourceIndex;
+    private static boolean building;
+    private static int count;
+
+    private WebRecipes() {}
+
+    /** Run the ordinary server recipe registry without client NEI code or consuming inventory. */
+    public static ItemStack craftingOutput(ItemStack[] slots, net.minecraft.world.World world) {
+        if (slots.length > 9) throw new WebFailure(400, "invalid_recipe_grid");
+        net.minecraft.inventory.InventoryCrafting grid = new net.minecraft.inventory.InventoryCrafting(
+            new net.minecraft.inventory.Container() {
+
+                @Override
+                public boolean canInteractWith(net.minecraft.entity.player.EntityPlayer player) {
+                    return false;
+                }
+            },
+            3,
+            3);
+        for (int i = 0; i < slots.length; i++)
+            grid.setInventorySlotContents(i, slots[i] == null ? null : slots[i].copy());
+        ItemStack output = CraftingManager.getInstance()
+            .findMatchingRecipe(grid, world);
+        return output == null ? null : output.copy();
+    }
+
+    public static void register(Supplier<Iterator<Entry>> source) {
+        sources.add(source);
+    }
+
+    public static void start() {
+        outputs.clear();
+        sourceIndex = 0;
+        count = 0;
+        current = null;
+        building = true;
+    }
+
+    public static void tick() {
+        if (!building) return;
+        long deadline = System.nanoTime() + 2000000;
+        for (int n = 0; n < 300 && System.nanoTime() < deadline; n++) {
+            if (current == null || !current.hasNext()) {
+                if (sourceIndex >= sources.size()) {
+                    building = false;
+                    return;
+                }
+                current = sources.get(sourceIndex++)
+                    .get();
+                continue;
+            }
+            Entry entry = current.next();
+            ItemStack item = entry.output();
+            if (item == null) continue;
+            outputs.computeIfAbsent(item.getItem(), ignored -> new ArrayList<>())
+                .add(entry);
+            WebCatalog.publish(item);
+            count++;
+        }
+    }
+
+    public static JsonObject query(JsonObject parameters) {
+        ItemStack selected = WebCatalog.stack(WebJson.text(parameters, "item", ""));
+        String query = WebJson.text(parameters, "q", "");
+        int page = WebJson.integer(parameters, "page", 0, 0, 100000), total = 0;
+        JsonArray rows = new JsonArray();
+        for (Entry entry : outputs.getOrDefault(selected.getItem(), java.util.Collections.emptyList())) {
+            ItemStack output = entry.output();
+            if (output.getItemDamage() != selected.getItemDamage() && output.getItemDamage() != 32767) continue;
+            if (output.hasTagCompound() && !ItemStack.areItemStackTagsEqual(output, selected)) continue;
+            if (!query.isEmpty() && !WebSearch.matches(entry.machine(), query)) continue;
+            if (total++ >= page * 12 && rows.size() < 12) rows.add(entry.describe());
+        }
+        JsonObject result = new JsonObject();
+        result.add("recipes", rows);
+        result.addProperty("total", total);
+        result.addProperty("indexing", building);
+        result.addProperty("indexed", count);
+        return result;
+    }
+
+    public static JsonArray ingredients(Object[] values) {
+        JsonArray slots = new JsonArray();
+        for (Object value : values) {
+            JsonObject slot = new JsonObject();
+            JsonArray choices = new JsonArray();
+            if (value instanceof ItemStack) {
+                ItemStack ingredient = (ItemStack) value;
+                JsonObject row = WebCatalog.describe(ingredient, Math.max(1, ingredient.stackSize));
+                row.addProperty("consumed", ingredient.stackSize != 0);
+                choices.add(row);
+            } else if (value instanceof List) for (Object option : (List<?>) value) {
+                if (option instanceof ItemStack)
+                    choices.add(WebCatalog.describe((ItemStack) option, ((ItemStack) option).stackSize));
+                if (choices.size() >= 32) break;
+            }
+            slot.add("choices", choices);
+            slots.add(slot);
+        }
+        return slots;
+    }
+
+    public static void vanilla() {
+        register(() -> {
+            List<Entry> entries = new ArrayList<>();
+            for (Object value : CraftingManager.getInstance()
+                .getRecipeList()) {
+                if (!(value instanceof IRecipe)) continue;
+                final IRecipe recipe = (IRecipe) value;
+                if (!(recipe instanceof ShapedRecipes) && !(recipe instanceof ShapelessRecipes)
+                    && !(recipe instanceof ShapedOreRecipe)
+                    && !(recipe instanceof ShapelessOreRecipe)) continue;
+                entries.add(new Entry() {
+
+                    @Override
+                    public ItemStack output() {
+                        return recipe.getRecipeOutput();
+                    }
+
+                    @Override
+                    public JsonObject describe() {
+                        Object[] input;
+                        int width = 0;
+                        if (recipe instanceof ShapedRecipes) {
+                            input = ((ShapedRecipes) recipe).recipeItems;
+                            width = ((ShapedRecipes) recipe).recipeWidth;
+                        } else if (recipe instanceof ShapelessRecipes)
+                            input = ((ShapelessRecipes) recipe).recipeItems.toArray();
+                        else if (recipe instanceof ShapedOreRecipe) {
+                            input = ((ShapedOreRecipe) recipe).getInput();
+                            Object w = WebCatalog.field(recipe, "width");
+                            width = w instanceof Integer ? (Integer) w : 3;
+                        } else input = ((ShapelessOreRecipe) recipe).getInput()
+                            .toArray();
+                        JsonObject row = new JsonObject();
+                        row.addProperty("machine", width == 0 ? "工作台（无序）" : "工作台");
+                        row.addProperty("kind", "crafting");
+                        row.addProperty("width", width);
+                        row.add("inputs", ingredients(input));
+                        JsonArray out = new JsonArray();
+                        out.add(WebCatalog.describe(output(), output().stackSize));
+                        row.add("outputs", out);
+                        return row;
+                    }
+                });
+            }
+            for (Object value : FurnaceRecipes.smelting()
+                .getSmeltingList()
+                .entrySet()) {
+                final Map.Entry<?, ?> smelting = (Map.Entry<?, ?>) value;
+                entries.add(new Entry() {
+
+                    @Override
+                    public ItemStack output() {
+                        return (ItemStack) smelting.getValue();
+                    }
+
+                    @Override
+                    public JsonObject describe() {
+                        JsonObject row = new JsonObject();
+                        row.addProperty("machine", "熔炉");
+                        row.addProperty("kind", "smelting");
+                        row.add("inputs", ingredients(new Object[] { smelting.getKey() }));
+                        JsonArray out = new JsonArray();
+                        out.add(WebCatalog.describe(output(), output().stackSize));
+                        row.add("outputs", out);
+                        return row;
+                    }
+                });
+            }
+            return entries.iterator();
+        });
+    }
+
+    public static void clear() {
+        outputs.clear();
+        current = null;
+        building = false;
+    }
+}

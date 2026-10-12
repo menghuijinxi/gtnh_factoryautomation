@@ -20,7 +20,7 @@ tasks.withType<com.gtnewhorizons.retrofuturagradle.mcp.JSTTransformerTask>().con
     })
 }
 
-// A separate server-only diagnostic mod, with no Minecraft class/member references to reobfuscate.
+// The existing server-only update mod also owns the common web catalog.
 val portProbe = sourceSets.create("portProbe") {
     java.setSrcDirs(listOf("port-probe/src/main/java", "web-account-common/src/main/java"))
     resources.setSrcDirs(listOf("port-probe/src/main/resources"))
@@ -31,6 +31,9 @@ val portProbeTest = sourceSets.create("portProbeTest") {
     compileClasspath += portProbe.output + sourceSets.test.get().compileClasspath
     runtimeClasspath += portProbe.output + sourceSets.test.get().runtimeClasspath
 }
+sourceSets.main.get().compileClasspath += portProbe.output
+sourceSets.test.get().compileClasspath += portProbe.output
+sourceSets.test.get().runtimeClasspath += portProbe.output
 configurations[portProbe.annotationProcessorConfigurationName].extendsFrom(configurations.annotationProcessor.get())
 configurations[portProbeTest.annotationProcessorConfigurationName].extendsFrom(configurations.testAnnotationProcessor.get())
 tasks.named<JavaCompile>(portProbe.compileJavaTaskName) {
@@ -43,6 +46,14 @@ val testPortProbe = tasks.register<Test>("testPortProbe") {
     inputs.files(fileTree("build/libs") { include("gtnh-mod-sync-*.exe") })
     inputs.files(fileTree("build/updater/Release") { include("sync_tests.exe") })
 }
+tasks.register<JavaExec>("webBrowserSmoke") {
+    description = "Start the disposable localhost HTTPS browser fixture, never a production server."
+    dependsOn(tasks.named(portProbeTest.classesTaskName))
+    classpath = portProbeTest.runtimeClasspath
+    mainClass.set("dev.gtnh.portprobe.auth.BrowserSmokeServer")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    jvmArgs("-Djava.awt.headless=true")
+}
 val portProbeConfig = tasks.register<Copy>("portProbeConfig") {
     from("examples/singleporthttpprobe-tls.cfg")
     from("examples/singleporthttpprobe-auth.cfg")
@@ -54,15 +65,30 @@ testPortProbe.configure {
 tasks.named("reobfJar") {
     mustRunAfter(portProbeConfig)
 }
-tasks.register<Jar>("portProbeJar") {
+val portProbeDevJar = tasks.register<org.gradle.jvm.tasks.Jar>("portProbeDevJar") {
     description = "Build the standalone server-only HTTP probe without bundling Factory Automation."
     dependsOn(testPortProbe, portProbeConfig)
-    archiveFileName.set("singleport-http-probe-0.5.1.jar")
+    archiveFileName.set("singleport-http-probe-0.6.0-dev.jar")
     from(portProbe.output)
     manifest.attributes(
         "FMLCorePlugin" to "dev.gtnh.portprobe.core.PortProbeLoadingPlugin",
         "FMLCorePluginContainsFMLMod" to "true"
     )
+}
+
+tasks.register<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("portProbeJar") {
+    val base = tasks.named<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("reobfJar")
+    setInputJarFromTask(portProbeDevJar)
+    archiveFileName.set("singleport-http-probe-0.6.0.jar")
+    mcVersion.set(base.flatMap { it.mcVersion })
+    srg.set(base.flatMap { it.srg })
+    fieldCsv.set(base.flatMap { it.fieldCsv })
+    methodCsv.set(base.flatMap { it.methodCsv })
+    exceptorCfg.set(base.flatMap { it.exceptorCfg })
+    recompMcJar.set(base.flatMap { it.recompMcJar })
+    extraSrgEntries.set(base.flatMap { it.extraSrgEntries })
+    extraSrgFiles.from(base.map { it.extraSrgFiles })
+    referenceClasspath.from(portProbe.compileClasspath, portProbe.output)
 }
 
 extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {

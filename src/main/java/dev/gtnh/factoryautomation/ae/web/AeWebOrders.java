@@ -1,0 +1,504 @@
+package dev.gtnh.factoryautomation.ae.web;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import appeng.api.AEApi;
+import appeng.api.config.CraftingAllow;
+import appeng.api.config.SecurityPermissions;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.crafting.CraftingItemList;
+import appeng.api.networking.crafting.ICraftingCPU;
+import appeng.api.networking.crafting.ICraftingJob;
+import appeng.api.networking.crafting.ICraftingLink;
+import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IItemList;
+import appeng.me.cluster.implementations.CraftingCPUCluster;
+import appeng.util.item.AEItemStack;
+import dev.gtnh.portprobe.api.web.WebCatalog;
+import dev.gtnh.portprobe.api.web.WebFailure;
+import dev.gtnh.portprobe.api.web.WebJson;
+import dev.gtnh.portprobe.api.web.WebOrders;
+import dev.gtnh.portprobe.api.web.WebSearch;
+import dev.gtnh.portprobe.api.web.WebUser;
+
+final class AeWebOrders {
+
+    private static final Map<String, Plan> plans = new LinkedHashMap<>();
+    private static final Map<String, Order> orders = new LinkedHashMap<>();
+    private static boolean loaded;
+
+    static final class Plan {
+
+        String id = UUID.randomUUID()
+            .toString();
+        WebUser user;
+        String device;
+        IGrid grid;
+        long expires = System.currentTimeMillis() + 300000;
+        Future<ICraftingJob> future;
+        ICraftingJob job;
+        JsonObject data;
+        JsonObject chain;
+        String reservedOrder;
+    }
+
+    static final class Order {
+
+        JsonObject data;
+        Plan plan;
+        CompletableFuture<Void> durable;
+        ICraftingLink link;
+        ICraftingCPU cpu;
+    }
+
+    static void start() {
+        clear();
+    }
+
+    static void clear() {
+        for (Plan plan : plans.values()) if (plan.future != null) plan.future.cancel(true);
+        plans.clear();
+        orders.clear();
+        loaded = false;
+    }
+
+    static JsonObject copy(JsonObject value) {
+        return new JsonParser().parse(value.toString())
+            .getAsJsonObject();
+    }
+
+    static String value(JsonObject data, String key) {
+        return data.has(key) ? data.get(key)
+            .getAsString() : "";
+    }
+
+    private static boolean sameNetwork(Order order, TileWebInterface tile) {
+        try {
+            if (order.plan != null && order.plan.grid != tile.getProxy()
+                .getGrid()) return false;
+            if (order.plan == null && !value(order.data, "grid").equals(
+                tile.getProxy()
+                    .getGrid()
+                    .getId()
+                    .toString()))
+                return false;
+        } catch (Exception unavailable) {
+            return false;
+        }
+        if (value(order.data, "device").equals(tile.id.toString())) return true;
+        TileWebInterface origin = AeWebServer.tiles.get(value(order.data, "device"));
+        try {
+            return origin != null && origin.getProxy()
+                .getGrid()
+                == tile.getProxy()
+                    .getGrid();
+        } catch (Exception unavailable) {
+            return false;
+        }
+    }
+
+    static JsonObject begin(WebUser user, TileWebInterface tile, JsonObject input) throws Exception {
+        long userPlans = plans.values()
+            .stream()
+            .filter(p -> p.user.uuid.equals(user.uuid) && !p.future.isDone())
+            .count();
+        if (userPlans >= 2 || plans.size() >= 128) throw new WebFailure(429, "web_busy");
+        String key = WebJson.text(input, "key", "");
+        int amount = WebJson.integer(input, "amount", 1, 1, 1000000000);
+        Plan plan = new Plan();
+        plan.user = user;
+        plan.device = tile.id.toString();
+        plan.grid = tile.getProxy()
+            .getGrid();
+        plan.future = AeWebServer.crafting(tile)
+            .beginCraftingJob(
+                tile.getWorldObj(),
+                plan.grid,
+                AeWebServer.source(user, tile),
+                AEItemStack.create(WebCatalog.stack(key))
+                    .setStackSize(amount),
+                null);
+        if (plan.future == null) throw new WebFailure(503, "calculation_unavailable");
+        plans.put(plan.id, plan);
+        JsonObject row = new JsonObject();
+        row.addProperty("id", plan.id);
+        row.addProperty("status", "calculating");
+        return row;
+    }
+
+    private static Plan owned(WebUser user, TileWebInterface tile, String id) throws Exception {
+        Plan plan = plans.get(id);
+        if (plan == null || !plan.user.uuid.equals(user.uuid)
+            || !plan.device.equals(tile.id.toString())
+            || plan.grid != tile.getProxy()
+                .getGrid()
+            || plan.expires < System.currentTimeMillis()) throw new WebFailure(409, "plan_expired");
+        return plan;
+    }
+
+    static JsonObject plan(WebUser user, TileWebInterface tile, JsonObject parameters) throws Exception {
+        Plan plan = owned(user, tile, WebJson.text(parameters, "id", ""));
+        if (!plan.future.isDone()) {
+            JsonObject result = new JsonObject();
+            result.addProperty("id", plan.id);
+            result.addProperty("status", "calculating");
+            return result;
+        }
+        if (plan.data == null) {
+            try {
+                plan.job = plan.future.get();
+            } catch (Exception error) {
+                throw new WebFailure(409, "calculation_failed");
+            }
+            if (plan.job == null) throw new WebFailure(409, "calculation_failed");
+            JsonObject data = new JsonObject();
+            data.addProperty("id", plan.id);
+            data.addProperty("status", "ready");
+            data.addProperty("simulation", plan.job.isSimulation());
+            data.addProperty("bytes", Long.toString(plan.job.getByteTotal()));
+            data.add(
+                "output",
+                AeWebServer.describe(
+                    plan.job.getOutput(),
+                    plan.job.getOutput()
+                        .getStackSize()));
+            data.addProperty("error", plan.job.getErrorMessage());
+            IItemList<IAEStack<?>> list = AEApi.instance()
+                .storage()
+                .createAEStackList();
+            plan.job.populatePlan(list);
+            JsonArray materials = new JsonArray();
+            for (IAEStack<?> stack : list) {
+                if (materials.size() >= 2048) {
+                    data.addProperty("truncated", true);
+                    break;
+                }
+                JsonObject row = AeWebServer.describe(stack, stack.getStackSize());
+                row.addProperty("stored", Long.toString(stack.getStackSize()));
+                row.addProperty("craft", Long.toString(stack.getCountRequestable()));
+                row.addProperty("missing", stack.isCraftable());
+                materials.add(row);
+            }
+            data.add("materials", materials);
+            plan.chain = AeWebChain.snapshot(plan.job);
+            plan.data = data;
+        }
+        JsonObject result = copy(plan.data);
+        result.add("cpus", AeWebServer.cpuRows(tile));
+        return result;
+    }
+
+    static JsonObject submit(WebUser user, TileWebInterface tile, JsonObject input) throws Exception {
+        String request = WebJson.text(input, "requestId", "");
+        if (!request.matches("[a-f0-9-]{36}")) throw new WebFailure(400, "invalid_request");
+        String id = user.uuid + ":" + request;
+        Order previous = orders.get(id);
+        if (previous != null) {
+            if (!sameNetwork(previous, tile)) throw new WebFailure(409, "request_conflict");
+            return copy(previous.data);
+        }
+        if (orders.size() >= 10000) throw new WebFailure(429, "order_history_full");
+        Plan plan = owned(user, tile, WebJson.text(input, "plan", ""));
+        if (plan.reservedOrder != null) throw new WebFailure(409, "plan_already_submitted");
+        if (plan.data == null || plan.job == null || plan.job.isSimulation())
+            throw new WebFailure(409, "plan_not_ready");
+        ICraftingCPU cpu = AeWebServer.cpu(tile, WebJson.text(input, "cpu", ""));
+        validateCpu(plan, cpu);
+        Order order = new Order();
+        order.plan = plan;
+        order.cpu = cpu;
+        order.data = new JsonObject();
+        order.data.addProperty("id", id);
+        order.data.addProperty("device", tile.id.toString());
+        order.data.addProperty(
+            "grid",
+            tile.getProxy()
+                .getGrid()
+                .getId()
+                .toString());
+        order.data.addProperty("owner", user.uuid.toString());
+        order.data.addProperty("player", user.name);
+        order.data.addProperty("plan", plan.id);
+        order.data.addProperty("cpu", AeWebServer.cpuId(cpu));
+        order.data.addProperty("created", System.currentTimeMillis());
+        order.data.addProperty("status", "pending");
+        order.data.add("output", plan.data.get("output"));
+        order.data.add("chain", plan.chain);
+        order.durable = WebOrders.write(order.data);
+        plan.reservedOrder = id;
+        orders.put(id, order);
+        return copy(order.data);
+    }
+
+    private static void validateCpu(Plan plan, ICraftingCPU cpu) {
+        if (cpu.isBusy() || cpu.getCraftingAllowMode() == CraftingAllow.ONLY_NONPLAYER
+            || cpu.getAvailableStorage() < plan.job.getByteTotal()
+            || !plan.job.supportsCPUCluster(cpu)) throw new WebFailure(409, "cpu_unavailable");
+    }
+
+    static void tick() {
+        if (!loaded) {
+            for (Map.Entry<String, JsonObject> row : WebOrders.restored()
+                .entrySet()) {
+                Order order = new Order();
+                order.data = copy(row.getValue());
+                String status = value(order.data, "status");
+                if (status.equals("pending") || status.equals("running") || status.equals("paused"))
+                    order.data.addProperty("status", "unknown");
+                orders.put(row.getKey(), order);
+            }
+            loaded = true;
+        }
+        plans.values()
+            .removeIf(p -> {
+                if (p.expires >= System.currentTimeMillis()) return false;
+                p.future.cancel(true);
+                return true;
+            });
+        int processed = 0;
+        for (Order order : orders.values()) {
+            if (processed >= 8) break;
+            if (order.durable != null && order.durable.isDone()) {
+                processed++;
+                CompletableFuture<Void> durable = order.durable;
+                order.durable = null;
+                boolean persisted = false;
+                try {
+                    durable.get();
+                    persisted = true;
+                    finishSubmit(order);
+                } catch (Exception failed) {
+                    order.data.addProperty(
+                        "error",
+                        !persisted ? "order_log_failed"
+                            : failed instanceof WebFailure ? failed.getMessage() : "submit_failed");
+                    state(order, "failed");
+                    order.plan = null;
+                    order.cpu = null;
+                }
+            }
+            if (order.link != null && (order.link.isDone() || order.link.isCanceled())) {
+                state(order, order.link.isDone() ? "completed" : "cancelled");
+                order.link = null;
+                order.cpu = null;
+                order.plan = null;
+            }
+        }
+    }
+
+    private static void finishSubmit(Order order) throws Exception {
+        TileWebInterface tile = AeWebServer.require(order.plan.user, order.plan.device, SecurityPermissions.CRAFT);
+        if (tile.getProxy()
+            .getGrid() != order.plan.grid || order.plan.expires < System.currentTimeMillis())
+            throw new WebFailure(409, "plan_expired");
+        if (!AeWebServer.crafting(tile)
+            .getCpus()
+            .contains(order.cpu)) throw new WebFailure(409, "cpu_unavailable");
+        validateCpu(order.plan, order.cpu);
+        order.link = AeWebServer.crafting(tile)
+            .submitJob(order.plan.job, null, order.cpu, false, AeWebServer.source(order.plan.user, tile), false);
+        if (order.link == null) throw new WebFailure(409, "submit_failed");
+        order.data.addProperty("link", order.link.getCraftingID());
+        state(order, "running");
+        plans.remove(order.plan.id);
+    }
+
+    private static void state(Order order, String state) {
+        order.data.addProperty("status", state);
+        order.data.addProperty("updated", System.currentTimeMillis());
+        WebOrders.write(order.data);
+    }
+
+    static JsonObject control(WebUser user, TileWebInterface tile, String action, JsonObject input) throws Exception {
+        Order order = orders.get(WebJson.text(input, "id", ""));
+        if (order == null || !value(order.data, "owner").equals(user.uuid.toString())
+            || !sameNetwork(order, tile)
+            || order.link == null
+            || order.cpu == null
+            || !AeWebServer.crafting(tile)
+                .getCpus()
+                .contains(order.cpu)
+            || !(order.cpu instanceof CraftingCPUCluster)
+            || ((CraftingCPUCluster) order.cpu).getLastCraftingLink() != order.link)
+            throw new WebFailure(403, "forbidden");
+        CraftingCPUCluster cpu = (CraftingCPUCluster) order.cpu;
+        if (action.equals("cancel")) {
+            cpu.cancel();
+            state(order, "cancelled");
+        } else {
+            cpu.setSuspended(!cpu.isSuspended());
+            state(order, cpu.isSuspended() ? "paused" : "running");
+        }
+        return copy(order.data);
+    }
+
+    static JsonObject chain(WebUser user, TileWebInterface tile, String id) throws Exception {
+        Order order = orders.get(id);
+        if (order != null && sameNetwork(order, tile)) return copy(order.data.getAsJsonObject("chain"));
+        Plan plan = owned(user, tile, id);
+        if (plan.chain == null) throw new WebFailure(409, "plan_not_ready");
+        return copy(plan.chain);
+    }
+
+    static JsonObject tasks(WebUser user, TileWebInterface tile, JsonObject parameters) throws Exception {
+        List<JsonObject> rows = new ArrayList<>();
+        String query = WebJson.text(parameters, "q", "");
+        String materialQuery = WebJson.text(parameters, "materialQ", "");
+        String selected = WebJson.text(parameters, "selected", "");
+        String taskFilter = WebJson.text(parameters, "taskFilter", "all");
+        String materialFilter = WebJson.text(parameters, "materialFilter", "all");
+        Map<ICraftingCPU, Order> tracked = new java.util.IdentityHashMap<>();
+        for (Order order : orders.values()) if (sameNetwork(order, tile)) {
+            JsonObject row = copy(order.data);
+            row.remove("chain");
+            row.addProperty("canControl", order.link != null && value(row, "owner").equals(user.uuid.toString()));
+            if (order.cpu != null) tracked.put(order.cpu, order);
+            rows.add(row);
+        }
+        for (ICraftingCPU cpu : AeWebServer.crafting(tile)
+            .getCpus()) if (cpu.isBusy()) {
+                Order order = tracked.get(cpu);
+                String id = order == null ? AeWebServer.cpuId(cpu) : value(order.data, "id");
+                JsonObject row = order == null ? new JsonObject()
+                    : rows.stream()
+                        .filter(r -> value(r, "id").equals(id))
+                        .findFirst()
+                        .orElse(new JsonObject());
+                row.addProperty("id", id);
+                row.addProperty("cpu", AeWebServer.cpuId(cpu));
+                row.addProperty("cpuName", cpu.getName());
+                row.addProperty("status", cpu.isSuspended() ? "paused" : "running");
+                row.addProperty("remaining", Long.toString(cpu.getRemainingItemCount()));
+                row.addProperty("total", Long.toString(cpu.getStartItemCount()));
+                row.addProperty("elapsed", Long.toString(cpu.getElapsedTime()));
+                row.addProperty("player", cpu.getSourcePlayer());
+                row.addProperty("canControl", order != null && value(order.data, "owner").equals(user.uuid.toString()));
+                if (cpu.getFinalMultiOutput() != null) row.add(
+                    "output",
+                    AeWebServer.describe(
+                        cpu.getFinalMultiOutput(),
+                        cpu.getFinalMultiOutput()
+                            .getStackSize()));
+                if (order == null) rows.add(row);
+                if (!query.isEmpty() && !headerMatches(row, query) && cpu instanceof CraftingCPUCluster) {
+                    JsonArray candidates = materials((CraftingCPUCluster) cpu, query);
+                    if (candidates.size() > 0) row.addProperty(
+                        "matchedMaterial",
+                        value(
+                            candidates.get(0)
+                                .getAsJsonObject(),
+                            "name"));
+                }
+                if (id.equals(selected) && cpu instanceof CraftingCPUCluster) {
+                    JsonArray filtered = new JsonArray();
+                    for (com.google.gson.JsonElement element : materials((CraftingCPUCluster) cpu, materialQuery))
+                        if (materialMatches(element.getAsJsonObject(), materialFilter)) filtered.add(element);
+                    row.add("materials", filtered);
+                }
+            }
+        if (!query.isEmpty()) rows.removeIf(row -> {
+            if (headerMatches(row, query) || row.has("matchedMaterial")) return false;
+            Order order = orders.get(value(row, "id"));
+            if (order != null && order.data.has("chain")) {
+                for (com.google.gson.JsonElement node : order.data.getAsJsonObject("chain")
+                    .getAsJsonArray("nodes")) {
+                    JsonObject material = node.getAsJsonObject();
+                    if (WebSearch.matches(value(material, "name") + " " + value(material, "registry"), query)) {
+                        row.addProperty("matchedMaterial", value(material, "name"));
+                        return false;
+                    }
+                }
+            }
+            return true;
+        });
+        rows.removeIf(row -> !taskMatches(value(row, "status"), taskFilter));
+        rows.sort(
+            Comparator.comparingInt((JsonObject r) -> terminal(value(r, "status")) ? 1 : 0)
+                .thenComparing(
+                    Comparator.comparingLong(
+                        (JsonObject r) -> r.has("created") ? r.get("created")
+                            .getAsLong() : Long.MAX_VALUE)
+                        .reversed())
+                .thenComparing(row -> value(row, "id")));
+        int offset = WebJson.integer(parameters, "offset", 0, 0, 10000),
+            limit = WebJson.integer(parameters, "limit", 100, 1, 200);
+        JsonArray list = new JsonArray();
+        for (int i = offset; i < Math.min(rows.size(), offset + limit); i++) list.add(rows.get(i));
+        JsonObject result = new JsonObject();
+        result.add("tasks", list);
+        result.add("cpus", AeWebServer.cpuRows(tile));
+        result.addProperty("total", rows.size());
+        return result;
+    }
+
+    private static boolean terminal(String status) {
+        return status.equals("completed") || status.equals("cancelled") || status.equals("failed");
+    }
+
+    static boolean taskMatches(String status, String filter) {
+        return filter.equals("active") ? !terminal(status) : filter.equals("completed") ? terminal(status) : true;
+    }
+
+    static boolean materialMatches(JsonObject material, String filter) {
+        if (filter.equals("pending")) return material.get("pending")
+            .getAsLong() > 0;
+        if (filter.equals("active")) return material.get("active")
+            .getAsLong() > 0;
+        if (filter.equals("completed")) return !material.get("unfinished")
+            .getAsBoolean();
+        return true;
+    }
+
+    private static boolean headerMatches(JsonObject row, String query) {
+        JsonObject output = row.has("output") ? row.getAsJsonObject("output") : new JsonObject();
+        return WebSearch.matches(
+            value(output, "name") + " "
+                + value(output, "registry")
+                + " "
+                + value(row, "cpuName")
+                + " "
+                + value(row, "player")
+                + " "
+                + value(row, "id"),
+            query);
+    }
+
+    private static JsonArray materials(CraftingCPUCluster cpu, String query) {
+        IItemList<IAEStack<?>> list = AEApi.instance()
+            .storage()
+            .createAEStackList();
+        cpu.getModernListOfItem(list, CraftingItemList.ALL);
+        List<JsonObject> rows = new ArrayList<>();
+        for (IAEStack<?> stack : list) {
+            JsonObject row = AeWebServer.describe(stack, 0);
+            if (!WebSearch.matches(value(row, "name"), query)) continue;
+            long pending = cpu.getStackAmount(stack, CraftingItemList.PENDING),
+                active = cpu.getStackAmount(stack, CraftingItemList.ACTIVE),
+                stored = cpu.getStackAmount(stack, CraftingItemList.STORAGE);
+            row.addProperty("pending", Long.toString(pending));
+            row.addProperty("active", Long.toString(active));
+            row.addProperty("stored", Long.toString(stored));
+            row.addProperty("unfinished", pending > 0 || active > 0);
+            rows.add(row);
+        }
+        rows.sort(
+            Comparator.comparingInt(
+                (JsonObject r) -> r.get("unfinished")
+                    .getAsBoolean() ? 0 : 1)
+                .thenComparing(r -> value(r, "name")));
+        JsonArray result = new JsonArray();
+        for (int i = 0; i < Math.min(512, rows.size()); i++) result.add(rows.get(i));
+        return result;
+    }
+}

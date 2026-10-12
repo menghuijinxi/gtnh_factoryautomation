@@ -5,6 +5,10 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
 public class CommonProxy {
 
+    public Object createWebInterfaceScreen(net.minecraft.tileentity.TileEntity tile) {
+        return null;
+    }
+
     public void receiveWebAccount(dev.gtnh.factoryautomation.network.WebAccountNetwork.Packet packet) {}
 
     public void receiveBlueprint(net.minecraft.nbt.NBTTagCompound tag) {}

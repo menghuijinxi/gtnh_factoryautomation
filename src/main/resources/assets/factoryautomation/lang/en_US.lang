@@ -332,3 +332,4 @@ factoryautomation.webaccount.error.invalid_salt=Request mismatch. Refresh and re
 factoryautomation.webaccount.error.account_limit=Server account limit reached.
 factoryautomation.webaccount.error.request_failed=Account operation failed. Check server logs.
 factoryautomation.webaccount.error.calculation_failed=Password calculation failed. Please retry.
+tile.factoryautomation.ae_web_interface.name=ME Web Interface

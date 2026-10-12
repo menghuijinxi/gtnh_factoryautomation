@@ -14,6 +14,7 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.ModContainer;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartedEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
@@ -29,6 +30,7 @@ import dev.gtnh.portprobe.updates.UpdateRepository;
     name = "Single Port HTTP Probe",
     version = ProbeSettings.VERSION,
     acceptedMinecraftVersions = "[1.7.10]",
+    dependencies = "after:gregtech;after:serverutilities",
     acceptableRemoteVersions = "*")
 public final class ProbeMod {
 
@@ -37,6 +39,22 @@ public final class ProbeMod {
     private String[] excludedPrefixes;
     private CertificateManager certificates;
     private WebAuth webAuth;
+
+    @Mod.EventHandler
+    public void init(FMLInitializationEvent event) {
+        if (!FMLCommonHandler.instance()
+            .getSide()
+            .isServer()) return;
+        dev.gtnh.portprobe.api.web.WebPlatform.attach();
+        dev.gtnh.portprobe.api.web.WebRecipes.vanilla();
+        if (Loader.isModLoaded("gregtech")) dev.gtnh.portprobe.catalog.GregTechWeb.register();
+        if (Loader.isModLoaded("appliedenergistics2")) dev.gtnh.portprobe.catalog.AppliedEnergisticsWeb.register();
+        if (Loader.isModLoaded("serverutilities")) {
+            dev.gtnh.portprobe.teams.ServerUtilitiesTeams provider = new dev.gtnh.portprobe.teams.ServerUtilitiesTeams();
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(provider);
+            dev.gtnh.portprobe.api.web.WebPlatform.registerTeams(provider);
+        }
+    }
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
@@ -167,6 +185,15 @@ public final class ProbeMod {
             Object save = invoke(world, "getSaveHandler", "func_72860_G", new Class<?>[0]);
             File directory = (File) invoke(save, "getWorldDirectory", "func_75765_b", new Class<?>[0]);
             webAuth = WebAuth.configure(game, directory.toPath());
+            dev.gtnh.portprobe.api.web.WebOrders.start(directory.toPath());
+            dev.gtnh.portprobe.api.web.WebRecipes.start();
+            java.util.List<Path> resources = new java.util.ArrayList<>();
+            for (ModContainer container : Loader.instance()
+                .getActiveModList())
+                if (container.getSource() != null) resources.add(
+                    container.getSource()
+                        .toPath());
+            dev.gtnh.portprobe.api.web.WebResources.start(resources, game);
         } catch (Exception error) {
             ProbeSettings.LOG.error(
                 "Local web accounts could not start; check singleporthttpprobe-auth.cfg and the save's account file. Existing accounts were not replaced.",
@@ -229,6 +256,8 @@ public final class ProbeMod {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        dev.gtnh.portprobe.api.web.WebOrders.close();
+        dev.gtnh.portprobe.api.web.WebResources.close();
         if (webAuth != null) {
             webAuth.close();
             webAuth = null;

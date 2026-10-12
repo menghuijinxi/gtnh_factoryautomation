@@ -332,3 +332,4 @@ factoryautomation.webaccount.error.invalid_salt=服务器请求不匹配，请�
 factoryautomation.webaccount.error.account_limit=服务器网页账号数量已达上限。
 factoryautomation.webaccount.error.request_failed=账号操作失败，请检查服务端日志。
 factoryautomation.webaccount.error.calculation_failed=密码计算失败，请重试。
+tile.factoryautomation.ae_web_interface.name=ME 网页接口

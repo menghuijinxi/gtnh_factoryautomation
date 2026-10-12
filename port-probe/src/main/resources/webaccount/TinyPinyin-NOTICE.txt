@@ -1,0 +1,3 @@
+Character data derived from promeG/TinyPinyin, Apache-2.0.
+https://github.com/promeG/TinyPinyin/tree/b65acaaff3553da583c71ee15dac8f7ded443219
+Converted to UTF-8 TSV; additional ambiguous readings added.
