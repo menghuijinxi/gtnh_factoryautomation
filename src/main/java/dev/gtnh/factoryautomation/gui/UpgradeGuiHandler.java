@@ -13,6 +13,8 @@ public final class UpgradeGuiHandler implements IGuiHandler {
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
         if (!(player instanceof EntityPlayerMP)) return null;
+        if (id == dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.CONFIRM_GUI)
+            return dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.createConfirmation((EntityPlayerMP) player);
         if (id == 7 && world.getTileEntity(x, y, z) instanceof dev.gtnh.factoryautomation.ae.web.TileWebInterface tile
             && dev.gtnh.factoryautomation.ae.web.WebContent.configure(tile, player))
             return new dev.gtnh.factoryautomation.ae.web.ContainerWebInterface(tile);
@@ -39,6 +41,8 @@ public final class UpgradeGuiHandler implements IGuiHandler {
 
     @Override
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
+        if (id == dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.CONFIRM_GUI)
+            return FactoryAutomation.proxy.createBlueprintCraftingScreen(player);
         if (id == 7) return FactoryAutomation.proxy.createWebInterfaceScreen(world.getTileEntity(x, y, z));
         if (id == 5 || id == 6) return FactoryAutomation.proxy.createBlueprintScreen(id == 5, new BlockPos(x, y, z));
         if (id == 4) return FactoryAutomation.proxy.createToolBagScreen(player, x);

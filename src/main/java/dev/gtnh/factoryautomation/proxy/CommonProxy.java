@@ -17,6 +17,10 @@ public class CommonProxy {
         return null;
     }
 
+    public Object createBlueprintCraftingScreen(net.minecraft.entity.player.EntityPlayer player) {
+        return null;
+    }
+
     public void receiveToolBag(dev.gtnh.factoryautomation.network.ToolBagSnapshot snapshot) {}
 
     public String toolBagKey() {

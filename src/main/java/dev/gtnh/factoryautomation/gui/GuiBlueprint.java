@@ -111,7 +111,7 @@ public final class GuiBlueprint extends GuiContainer {
             place.enabled = summary.getBoolean("saved");
         } else {
             confirm.enabled = summary.getBoolean("ready");
-            craft.enabled = summary.getInteger("missing") > 0 && !summary.getBoolean("craftBusy");
+            craft.enabled = summary.getInteger("missing") > 0;
         }
     }
 
@@ -181,16 +181,6 @@ public final class GuiBlueprint extends GuiContainer {
         if (localY >= 229 && localY < 249) {
             List<String> details = new ArrayList<>(
                 fontRendererObj.listFormattedStringToWidth(tr("craft_hint"), xSize - 40));
-            NBTTagList jobs = summary.getTagList("craftRows", 10);
-            for (int i = 0; i < jobs.tagCount(); i++) {
-                NBTTagCompound row = jobs.getCompoundTagAt(i);
-                if (!row.getString("reason")
-                    .isEmpty())
-                    details.add(
-                        BlueprintState.readItem(row.getCompoundTag("item"))
-                            .getDisplayName() + ": "
-                            + tr("craft_" + row.getString("reason")));
-            }
             drawHoveringText(details, localX, localY, fontRendererObj);
         }
         if (!status.isEmpty() && localX >= 12 && localX < xSize - 12 && localY >= 87 && localY < 222) {

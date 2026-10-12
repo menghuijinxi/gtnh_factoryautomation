@@ -17,13 +17,28 @@ import appeng.api.storage.data.IAEStack;
 import appeng.crafting.v2.CraftingJobV2;
 
 /** Add the synthetic root only to this calculator's snapshot; no pattern is advertised to other AE users. */
-public final class BlueprintCraftingJob extends CraftingJobV2<IAEItemStack> {
+public final class BlueprintCraftingJob {
 
-    public BlueprintCraftingJob(World world, IGrid grid, BaseActionSource source, BlueprintBatchPattern pattern) {
-        super(world, calculationGrid(grid, pattern), source, pattern.getOutputs()[0].copy(), null);
+    private BlueprintCraftingJob() {}
+
+    public static CraftingJobV2<IAEItemStack> create(World world, IGrid grid, BaseActionSource source,
+        BlueprintBatchPattern pattern) {
+        // AE's crafting-tree serializer registers exact classes, so return the native job class.
+        CraftingJobV2<IAEItemStack> job = new CraftingJobV2<>(
+            world,
+            calculationGrid(grid, pattern),
+            source,
+            pattern.getOutputs()[0].copy(),
+            null);
         // The statistics already subtract available items. Reserve those existing final materials for the build;
         // the synthetic root must craft exactly the requested shortage instead of reusing that same stock again.
-        for (IAEItemStack input : pattern.getInputs()) context.itemModel.ignore(input);
+        for (IAEItemStack input : pattern.getInputs()) {
+            job.getContext().itemModel.ignore(input);
+            // The confirmation page subtracts this snapshot from simulated requirements to display missing items.
+            // Those final materials were already allocated to the blueprint and are not available for this job.
+            job.getContext().availableCache.ignore(input);
+        }
+        return job;
     }
 
     private static IGrid calculationGrid(IGrid grid, BlueprintBatchPattern pattern) {

@@ -2,7 +2,6 @@ package dev.gtnh.factoryautomation.blueprint;
 
 import static org.junit.Assert.*;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -11,13 +10,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 import appeng.api.networking.crafting.ICraftingJob;
-import appeng.api.networking.crafting.ICraftingLink;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 
 public class BlueprintCraftingTest {
@@ -28,16 +25,16 @@ public class BlueprintCraftingTest {
     }
 
     @Test
-    public void differentShortagesUseExactlyOneCombinedCalculationAndSubmission() {
+    public void reviewCalculatesAllExactShortagesAsOneJobWithoutSubmitting() {
         BlueprintBill bill = new BlueprintBill();
-        ItemStack first = ToolBagTestItems.ordinary(1), second = ToolBagTestItems.ordinary(1);
-        bill.add(first, 72);
-        bill.add(second, 2);
+        bill.add(ToolBagTestItems.ordinary(1), 72);
+        bill.add(ToolBagTestItems.ordinary(1), 2);
         bill.entries.get(0).available = 50;
         bill.entries.get(1).available = 1;
         Port port = new Port(bill);
-        BlueprintCrafting.Batch batch = new BlueprintCrafting.Batch("id", "machine", bill, port);
-        batch.tick();
+        BlueprintCrafting.Review review = new BlueprintCrafting.Review("machine", bill, port);
+        Future<ICraftingJob> future = review.prepare();
+        assertSame(port.future, future);
         assertEquals(1, port.calculations.size());
         assertEquals(
             22,
@@ -47,114 +44,101 @@ public class BlueprintCraftingTest {
             1,
             port.calculations.get(0)
                 .get(1).stackSize);
-        assertEquals(0, port.submissions);
-        port.future.complete(job(false));
-        batch.tick();
-        assertEquals(1, port.submissions);
-        assertEquals("running", summary(batch).getString("craftStatus"));
-        for (int i = 0; i < 10; i++) batch.tick();
-        assertEquals(1, port.submissions);
-        port.done = true;
-        batch.tick();
-        assertFalse(batch.active());
-        assertEquals("complete", summary(batch).getString("craftStatus"));
+        assertFalse(future.isDone());
+        review.validateConfirmation();
+        assertEquals(1, port.calculations.size());
     }
 
     @Test
-    public void newlyArrivedItemsInvalidateWaitingPlanAndOnlyRemainingItemsAreRecalculated() {
-        BlueprintBill bill = new BlueprintBill();
-        bill.add(ToolBagTestItems.ordinary(1), 72);
-        bill.entries.get(0).available = 50;
-        Port port = new Port(bill);
-        port.cpuAvailable = false;
-        BlueprintCrafting.Batch batch = new BlueprintCrafting.Batch("id", "machine", bill, port);
-        batch.tick();
-        port.future.complete(job(false));
-        batch.tick();
-        assertEquals("waiting_cpu", summary(batch).getString("craftStatus"));
-        port.available.put(bill.entries.get(0).item.getItem(), 65);
-        port.cpuAvailable = true;
-        batch.tick();
-        assertEquals(0, port.submissions);
-        batch.tick();
-        assertEquals(2, port.calculations.size());
-        assertEquals(
-            7,
-            port.calculations.get(1)
-                .get(0).stackSize);
-        port.future.complete(job(false));
-        batch.tick();
-        assertEquals(1, port.submissions);
-    }
-
-    @Test
-    public void missingPatternsAndMissingIngredientsDoNotStartPartialJobs() {
+    public void missingPatternsStillReachTheNativeCalculationAndItsMissingItemsView() {
         BlueprintBill bill = new BlueprintBill();
         bill.add(ToolBagTestItems.ordinary(1), 10);
         bill.add(ToolBagTestItems.ordinary(1), 5);
         Port port = new Port(bill);
-        port.uncraftable = bill.entries.get(1).item;
-        BlueprintCrafting.Batch batch = new BlueprintCrafting.Batch("id", "machine", bill, port);
-        batch.tick();
-        assertFalse(batch.active());
-        assertTrue(port.calculations.isEmpty());
+        // The port intentionally offers no craftability filter or submission operation.
+        BlueprintCrafting.Review review = new BlueprintCrafting.Review("machine", bill, port);
+        assertNotNull(review.prepare());
         assertEquals(
-            "no_pattern",
-            summary(batch).getTagList("craftRows", 10)
-                .getCompoundTagAt(1)
-                .getString("reason"));
-        port.uncraftable = null;
-        batch = new BlueprintCrafting.Batch("id", "machine", bill, port);
-        batch.tick();
-        port.future.complete(job(true));
-        batch.tick();
-        assertFalse(batch.active());
-        assertEquals(0, port.submissions);
-        assertEquals(
-            "ingredients",
-            summary(batch).getTagList("craftRows", 10)
-                .getCompoundTagAt(0)
-                .getString("reason"));
+            2,
+            port.calculations.get(0)
+                .size());
     }
 
     @Test
-    public void permissionIsRecheckedBeforeSubmittingButCommittedJobSurvivesClosingTheTool() {
+    public void cancelingTheReviewFutureHasNoBackgroundTaskToRetryOrSubmit() {
         BlueprintBill bill = new BlueprintBill();
         bill.add(ToolBagTestItems.ordinary(1), 10);
         Port port = new Port(bill);
-        BlueprintCrafting.Batch batch = new BlueprintCrafting.Batch("id", "machine", bill, port);
-        batch.tick();
-        port.future.complete(job(false));
+        Future<ICraftingJob> future = new BlueprintCrafting.Review("machine", bill, port).prepare();
+        assertTrue(future.cancel(true));
+        assertTrue(future.isCancelled());
+        assertEquals(1, port.calculations.size());
+    }
+
+    @Test
+    public void arrivingMaterialsRejectAStaleConfirmationInsteadOfSilentlyRecalculatingOrStarting() {
+        BlueprintBill bill = new BlueprintBill();
+        bill.add(ToolBagTestItems.ordinary(1), 72);
+        bill.entries.get(0).available = 50;
+        Port port = new Port(bill);
+        BlueprintCrafting.Review review = new BlueprintCrafting.Review("machine", bill, port);
+        review.prepare();
+        port.available.put(bill.entries.get(0).item.getItem(), 65);
+        assertError("changed", review::validateConfirmation);
+        assertEquals(1, port.calculations.size());
+        assertEquals(
+            22,
+            port.calculations.get(0)
+                .get(0).stackSize);
+    }
+
+    @Test
+    public void losingPreviouslySufficientMaterialsAlsoRejectsTheConfirmation() {
+        BlueprintBill bill = new BlueprintBill();
+        bill.add(ToolBagTestItems.ordinary(1), 10);
+        bill.add(ToolBagTestItems.ordinary(1), 5);
+        bill.entries.get(1).available = 5;
+        Port port = new Port(bill);
+        BlueprintCrafting.Review review = new BlueprintCrafting.Review("machine", bill, port);
+        review.prepare();
+        assertEquals(
+            1,
+            port.calculations.get(0)
+                .size());
+        port.available.put(bill.entries.get(1).item.getItem(), 0);
+        assertError("changed", review::validateConfirmation);
+    }
+
+    @Test
+    public void permissionsAreRecheckedWhenTheUserConfirms() {
+        BlueprintBill bill = new BlueprintBill();
+        bill.add(ToolBagTestItems.ordinary(1), 10);
+        Port port = new Port(bill);
+        BlueprintCrafting.Review review = new BlueprintCrafting.Review("machine", bill, port);
+        review.prepare();
         port.allowed = false;
-        batch.tick();
-        assertEquals(0, port.submissions);
-        assertEquals("permission", summary(batch).getString("craftStatus"));
+        assertError("permission", review::validateConfirmation);
         port.allowed = true;
-        batch.tick();
-        assertEquals(1, port.submissions);
-        port.allowed = false;
-        port.done = true;
-        batch.tick();
-        assertFalse(batch.active());
+        review.validateConfirmation();
     }
 
-    private static NBTTagCompound summary(BlueprintCrafting.Batch batch) {
-        NBTTagCompound result = new NBTTagCompound();
-        batch.write(result);
-        return result;
+    @Test
+    public void materialsArrivingBeforeOpeningAvoidAnEmptyCraftingJob() {
+        BlueprintBill bill = new BlueprintBill();
+        bill.add(ToolBagTestItems.ordinary(1), 10);
+        Port port = new Port(bill);
+        port.available.put(bill.entries.get(0).item.getItem(), 10);
+        assertNull(new BlueprintCrafting.Review("machine", bill, port).prepare());
+        assertTrue(port.calculations.isEmpty());
     }
 
-    private static ICraftingJob job(boolean simulation) {
-        return (ICraftingJob) Proxy.newProxyInstance(
-            BlueprintCraftingTest.class.getClassLoader(),
-            new Class<?>[] { ICraftingJob.class },
-            (proxy, method, args) -> {
-                if (method.getName()
-                    .equals("isSimulation")) return simulation;
-                if (method.getName()
-                    .equals("getErrorMessage")) return "";
-                return null;
-            });
+    private static void assertError(String key, Runnable action) {
+        try {
+            action.run();
+            fail("Expected " + key);
+        } catch (IllegalArgumentException failure) {
+            assertEquals("factoryautomation.blueprint.craft_" + key, failure.getMessage());
+        }
     }
 
     private static final class Port implements BlueprintCrafting.Port {
@@ -162,9 +146,7 @@ public class BlueprintCraftingTest {
         final List<List<ItemStack>> calculations = new ArrayList<>();
         final Map<net.minecraft.item.Item, Integer> available = new HashMap<>();
         CompletableFuture<ICraftingJob> future;
-        ItemStack uncraftable;
-        boolean cpuAvailable = true, allowed = true, done;
-        int submissions;
+        boolean allowed = true;
 
         Port(BlueprintBill bill) {
             for (BlueprintBill.Entry entry : bill.entries) available.put(entry.item.getItem(), entry.available);
@@ -181,25 +163,9 @@ public class BlueprintCraftingTest {
         }
 
         @Override
-        public boolean craftable(BlueprintCrafting.Request request) {
-            return !BlueprintState.matches(request.item, uncraftable);
-        }
-
-        @Override
         public Future<ICraftingJob> begin(String name, List<ItemStack> materials) {
             calculations.add(new ArrayList<>(materials));
             return future = new CompletableFuture<>();
-        }
-
-        @Override
-        public ICraftingLink submit(ICraftingJob job) {
-            if (!cpuAvailable) return null;
-            submissions++;
-            return (ICraftingLink) Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] { ICraftingLink.class },
-                (proxy, method, args) -> method.getName()
-                    .equals("isDone") ? done : false);
         }
     }
 }

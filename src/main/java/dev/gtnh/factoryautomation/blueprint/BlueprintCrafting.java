@@ -1,5 +1,7 @@
 package dev.gtnh.factoryautomation.blueprint;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -7,66 +9,86 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Future;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.structurelib.structure.IItemSource;
 
 import appeng.api.AEApi;
-import appeng.api.config.CraftingAllow;
+import appeng.api.config.Actionable;
+import appeng.api.config.PowerMultiplier;
 import appeng.api.config.SecurityPermissions;
 import appeng.api.features.IWirelessTermHandler;
+import appeng.api.implementations.guiobjects.IGuiItemObject;
 import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.crafting.ICraftingJob;
-import appeng.api.networking.crafting.ICraftingLink;
 import appeng.api.networking.energy.IEnergyGrid;
+import appeng.api.networking.energy.IEnergySource;
 import appeng.api.networking.pathing.IPathingGrid;
+import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.PlayerSource;
+import appeng.api.storage.IMEMonitor;
+import appeng.api.storage.ITerminalHost;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IAEStackType;
+import appeng.api.util.IConfigManager;
+import appeng.container.ContainerOpenContext;
+import appeng.container.PrimaryGui;
+import appeng.container.implementations.ContainerCraftConfirm;
+import appeng.container.interfaces.IInventorySlotAware;
 import appeng.helpers.WirelessTerminalGuiObject;
-import appeng.util.item.AEItemStack;
+import appeng.util.ConfigManager;
 import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
+import dev.gtnh.factoryautomation.item.HeldToolSession;
 import dev.gtnh.factoryautomation.toolbag.ToolBagContents;
 import dev.gtnh.factoryautomation.toolbag.ToolBagRuntime;
 import dev.gtnh.factoryautomation.upgrade.MaterialSimulation;
 
-/** A single synthetic AE job prepares every exact shortage and returns the materials through the native CPU. */
+/** Prepare one synthetic job, then let AE's native confirmation page review and submit it. */
 public final class BlueprintCrafting {
 
-    private static final Map<UUID, Batch> BATCHES = new HashMap<>();
-    private static int ticks;
+    public static final int CONFIRM_GUI = 8;
+    // Forge constructs the server container synchronously while openGui runs. Never retain a background queue.
+    private static final Map<UUID, Opening> OPENING = new HashMap<>();
 
     private BlueprintCrafting() {}
 
     public static void start(EntityPlayerMP player, BlueprintPlan plan) {
-        Batch existing = BATCHES.get(player.getUniqueID());
-        if (existing != null && existing.active()) return;
         if (player.capabilities.isCreativeMode || plan.bill.sufficient()) return;
         NativePort port = NativePort.find(player);
         port.verifyNoActiveBatch();
-        BATCHES.put(player.getUniqueID(), new Batch(plan.data.id, plan.data.name, plan.bill, port));
+        Review review = new Review(plan.data.name, plan.bill, port);
+        Future<ICraftingJob> future = review.prepare();
+        if (future == null) return;
+        Opening opening = new Opening(plan, review, port, future);
+        OPENING.put(player.getUniqueID(), opening);
+        try {
+            player.openGui(
+                FactoryAutomation.instance,
+                CONFIRM_GUI,
+                player.worldObj,
+                plan.origin.x,
+                plan.origin.y,
+                plan.origin.z);
+        } finally {
+            OPENING.remove(player.getUniqueID());
+            if (!(player.openContainer instanceof Confirmation c) || c.opening != opening) future.cancel(true);
+        }
     }
 
-    public static void snapshot(EntityPlayerMP player, String blueprint, NBTTagCompound summary) {
-        Batch batch = BATCHES.get(player.getUniqueID());
-        if (batch != null && batch.blueprint.equals(blueprint)) batch.write(summary);
-        summary.setBoolean("craftBusy", batch != null && batch.active());
-    }
-
-    public static void tick() {
-        if (++ticks % 10 != 0) return;
-        for (Batch batch : BATCHES.values()) if (batch.active()) batch.tick();
-    }
-
-    public static void clear() {
-        for (Batch batch : BATCHES.values()) batch.cancelCalculation();
-        BATCHES.clear();
-        ticks = 0;
+    public static Object createConfirmation(EntityPlayerMP player) {
+        Opening opening = OPENING.get(player.getUniqueID());
+        if (opening == null || !BlueprintTool.isTool(player.getHeldItem())) return null;
+        return new Confirmation(player, opening);
     }
 
     interface Port {
@@ -75,11 +97,7 @@ public final class BlueprintCrafting {
 
         int shortage(Request request);
 
-        boolean craftable(Request request);
-
         Future<ICraftingJob> begin(String name, List<ItemStack> materials);
-
-        ICraftingLink submit(ICraftingJob job);
     }
 
     static final class Request {
@@ -87,149 +105,222 @@ public final class BlueprintCrafting {
         final ItemStack item;
         final int required;
         int amount;
-        String state = "queued";
-        String reason = "";
 
         Request(BlueprintBill.Entry entry) {
             item = entry.item.copy();
             required = entry.required;
-            amount = Math.max(0, entry.required - entry.available);
         }
     }
 
-    static final class Batch {
+    static final class Review {
 
-        final String blueprint;
         final List<Request> requests = new ArrayList<>();
         private final Port port;
         private final String name;
-        private Future<ICraftingJob> future;
-        private ICraftingJob job;
-        private ICraftingLink link;
-        private String state = "queued";
-        private String paused = "";
 
-        Batch(String blueprint, String name, BlueprintBill bill, Port port) {
-            this.blueprint = blueprint;
+        Review(String name, BlueprintBill bill, Port port) {
             this.name = name;
             this.port = port;
-            for (BlueprintBill.Entry entry : bill.entries)
-                if (entry.required > entry.available) requests.add(new Request(entry));
+            for (BlueprintBill.Entry entry : bill.entries) requests.add(new Request(entry));
         }
 
-        boolean active() {
-            return state.equals("queued") || state.equals("calculating")
-                || state.equals("waiting_cpu")
-                || state.equals("running");
-        }
-
-        void cancelCalculation() {
-            if (future != null) future.cancel(true);
-        }
-
-        void tick() {
-            if (link != null) {
-                if (link.isDone() || link.isCanceled()) {
-                    finish(link.isDone() ? "complete" : "failed", link.isDone() ? "" : "cancelled");
-                    link = null;
-                }
-                return;
+        Future<ICraftingJob> prepare() {
+            port.validate();
+            List<ItemStack> materials = new ArrayList<>();
+            for (Request request : requests) {
+                request.amount = port.shortage(request);
+                if (request.amount == 0) continue;
+                ItemStack item = request.item.copy();
+                item.stackSize = request.amount;
+                materials.add(item);
             }
+            // Missing recipes and ingredients belong in AE's simulation result, including its missing-items view.
+            return materials.isEmpty() ? null : port.begin(name, materials);
+        }
+
+        void validateConfirmation() {
+            port.validate();
+            for (Request request : requests) if (port.shortage(request) != request.amount) throw error("changed");
+        }
+    }
+
+    private static final class Opening {
+
+        final BlueprintPlan plan;
+        final Review review;
+        final NativePort port;
+        final Future<ICraftingJob> future;
+
+        Opening(BlueprintPlan plan, Review review, NativePort port, Future<ICraftingJob> future) {
+            this.plan = plan;
+            this.review = review;
+            this.port = port;
+            this.future = future;
+        }
+    }
+
+    private static final class Confirmation extends ContainerCraftConfirm {
+
+        private final Opening opening;
+        private final EntityPlayerMP player;
+        private final Host host;
+
+        Confirmation(EntityPlayerMP player, Opening opening) {
+            super(player.inventory, new Host(player, opening.port));
+            this.player = player;
+            this.opening = opening;
+            host = (Host) getTarget();
+            ContainerOpenContext context = new ContainerOpenContext(host);
+            context.setWorld(player.worldObj);
+            context.setSide(ForgeDirection.UNKNOWN);
+            setOpenContext(context);
+            setPrimaryGui(
+                new PrimaryGui(null, new ItemStack(FactoryAutomation.blueprintTool), null, ForgeDirection.UNKNOWN) {
+
+                    @Override
+                    public void open(EntityPlayer target) {
+                        if (!host.validTool()) {
+                            target.closeScreen();
+                            return;
+                        }
+                        BlueprintPlan plan = opening.plan;
+                        target.openGui(
+                            FactoryAutomation.instance,
+                            6,
+                            target.worldObj,
+                            plan.origin.x,
+                            plan.origin.y,
+                            plan.origin.z);
+                        if (target.openContainer instanceof ContainerBlueprint blueprint)
+                            blueprint.lockProjectionRotation(plan.rotation);
+                    }
+                });
+            setJob(opening.future);
+            setItemToCraft(opening.port.output);
+            setAutoStart(false);
+            setAutoStartAndFollow(false);
+        }
+
+        @Override
+        public boolean canInteractWith(EntityPlayer player) {
+            return host.validTool() && super.canInteractWith(player);
+        }
+
+        @Override
+        public IGrid getGrid() {
+            return super.getGrid() == null ? null : opening.port.confirmationGrid;
+        }
+
+        @Override
+        public void startJob(boolean followCraft) {
+            if (player.openContainer != this || !canInteractWith(player)) return;
+            try {
+                opening.port.verifyNoActiveBatch();
+                opening.review.validateConfirmation();
+                // Only AE's explicit Start button reaches this call. AE chooses and validates the selected CPU.
+                super.startJob(followCraft);
+            } catch (RuntimeException failure) {
+                String key = "factoryautomation.blueprint.craft_" + reason(failure);
+                player.addChatMessage(new ChatComponentTranslation(key));
+                setErrorMessage(StatCollector.translateToLocal(key));
+                if (reason(failure).equals("changed")) switchToOriginalGUI();
+            }
+        }
+
+        @Override
+        public void optimizePatterns() {
+            // This private preparation pattern is not installed in an interface and cannot be edited there.
+        }
+    }
+
+    /** GUI anchor is the blueprint; the carried terminal supplies its network and power without moving either item. */
+    public static final class Host
+        implements ITerminalHost, IGuiItemObject, IInventorySlotAware, IActionHost, IEnergySource {
+
+        private final EntityPlayer player;
+        private final NativePort port;
+        private final ItemStack tool;
+        private final HeldToolSession session;
+        private final int slot;
+        private final int dimension;
+        private final IConfigManager config = new ConfigManager((manager, setting, value) -> {});
+
+        public Host(EntityPlayer player) {
+            this(player, null);
+        }
+
+        private Host(EntityPlayer player, NativePort port) {
+            this.player = player;
+            this.port = port;
+            tool = player.getHeldItem()
+                .copy();
+            slot = player.inventory.currentItem;
+            dimension = player.dimension;
+            session = new HeldToolSession(player.getHeldItem(), slot);
+        }
+
+        boolean validTool() {
+            return !player.isDead && player.dimension == dimension
+                && BlueprintTool.isTool(player.getHeldItem())
+                && session.matches(player.getHeldItem(), player.inventory.currentItem);
+        }
+
+        @Override
+        public ItemStack getItemStack() {
+            return tool;
+        }
+
+        @Override
+        public int getInventorySlot() {
+            return slot;
+        }
+
+        @Override
+        public IConfigManager getConfigManager() {
+            return config;
+        }
+
+        @Override
+        public IGridNode getGridNode(ForgeDirection direction) {
+            return getActionableNode();
+        }
+
+        @Override
+        public appeng.api.util.AECableType getCableConnectionType(ForgeDirection direction) {
+            return appeng.api.util.AECableType.NONE;
+        }
+
+        @Override
+        public void securityBreak() {}
+
+        @Override
+        public IGridNode getActionableNode() {
+            if (port == null || !validTool()) return null;
             try {
                 port.validate();
-                paused = "";
+                return port.currentHost()
+                    .getActionableNode();
             } catch (RuntimeException unavailable) {
-                paused = reason(unavailable);
-                return;
+                return null;
             }
+        }
+
+        @Override
+        public IMEMonitor<?> getMEMonitor(IAEStackType<?> type) {
+            return port == null ? null
+                : port.currentHost()
+                    .getMEMonitor(type);
+        }
+
+        @Override
+        public double extractAEPower(double amount, Actionable mode, PowerMultiplier multiplier) {
+            if (port == null) return 0;
             try {
-                if (future == null) {
-                    List<ItemStack> materials = new ArrayList<>();
-                    boolean craftable = true;
-                    for (Request request : requests) {
-                        request.amount = port.shortage(request);
-                        if (request.amount == 0) continue;
-                        if (!port.craftable(request)) {
-                            request.reason = "no_pattern";
-                            craftable = false;
-                        }
-                        ItemStack item = request.item.copy();
-                        item.stackSize = request.amount;
-                        materials.add(item);
-                    }
-                    if (!craftable) {
-                        finish("failed", "");
-                        return;
-                    }
-                    if (materials.isEmpty()) {
-                        finish("complete", "");
-                        return;
-                    }
-                    future = port.begin(name, materials);
-                    if (future == null) throw error("calculation");
-                    finish("calculating", "");
-                }
-                if (!future.isDone()) return;
-                if (job == null) job = future.get();
-                if (job == null || !job.getErrorMessage()
-                    .isEmpty()) throw error("calculation");
-                if (job.isSimulation()) {
-                    finish("failed", "ingredients");
-                    return;
-                }
-                // Items may have arrived while calculation or CPU selection was pending. Recalculate that batch.
-                for (Request request : requests) if (port.shortage(request) != request.amount) {
-                    cancelCalculation();
-                    future = null;
-                    job = null;
-                    finish("queued", "");
-                    return;
-                }
-                link = port.submit(job);
-                if (link == null) {
-                    finish("waiting_cpu", "");
-                    return;
-                }
-                finish("running", "");
-            } catch (Exception failure) {
-                FactoryAutomation.LOG.warn("Blueprint material crafting failed", failure);
-                finish("failed", reason(failure));
+                return port.currentHost()
+                    .extractAEPower(amount, mode, multiplier);
+            } catch (RuntimeException unavailable) {
+                return 0;
             }
-        }
-
-        private void finish(String state, String reason) {
-            this.state = state;
-            for (Request request : requests) {
-                request.state = request.amount == 0 ? "complete" : state;
-                if (!reason.isEmpty()) request.reason = reason;
-            }
-            if (!active() || state.equals("running")) {
-                future = null;
-                job = null;
-            }
-        }
-
-        void write(NBTTagCompound tag) {
-            int complete = 0, running = 0, failed = 0, queued = 0;
-            NBTTagList rows = new NBTTagList();
-            for (Request request : requests) {
-                if (request.state.equals("complete")) complete++;
-                else if (request.state.equals("failed")) failed++;
-                else if (request.state.equals("running")) running++;
-                else queued++;
-                NBTTagCompound row = new NBTTagCompound();
-                row.setTag("item", BlueprintState.writeItem(request.item));
-                row.setInteger("count", request.amount);
-                row.setString("state", request.state);
-                row.setString("reason", request.reason);
-                rows.appendTag(row);
-            }
-            tag.setTag("craftRows", rows);
-            tag.setInteger("craftComplete", complete);
-            tag.setInteger("craftRunning", running);
-            tag.setInteger("craftFailed", failed);
-            tag.setInteger("craftQueued", queued);
-            tag.setString("craftStatus", !paused.isEmpty() ? paused : state);
         }
     }
 
@@ -239,6 +330,8 @@ public final class BlueprintCrafting {
         private final ItemStack terminal;
         private final String encryptionKey;
         private final IGrid grid;
+        private final IGrid confirmationGrid;
+        private IAEItemStack output;
 
         private NativePort(EntityPlayerMP player, ItemStack terminal, IGrid grid) {
             this.player = player;
@@ -249,6 +342,22 @@ public final class BlueprintCrafting {
                 .getWirelessTerminalHandler(terminal)
                 .getEncryptionKey(terminal);
             this.grid = grid;
+            // The native confirmation page exposes pattern optimization only for installed patterns.
+            // Keep all native caches/CPU selection, but hide that action for this private preparation job.
+            confirmationGrid = grid == null ? null
+                : (IGrid) Proxy.newProxyInstance(
+                    IGrid.class.getClassLoader(),
+                    new Class<?>[] { IGrid.class },
+                    (proxy, method, args) -> {
+                        if (method.getName()
+                            .equals("getMachines") && args[0] == appeng.tile.misc.TilePatternOptimizationMatrix.class)
+                            return grid.getMachines(Host.class);
+                        try {
+                            return method.invoke(grid, args);
+                        } catch (InvocationTargetException failure) {
+                            throw failure.getCause();
+                        }
+                    });
         }
 
         static NativePort find(EntityPlayerMP player) {
@@ -326,13 +435,6 @@ public final class BlueprintCrafting {
             return Math.max(0, request.required - available);
         }
 
-        @Override
-        public boolean craftable(Request request) {
-            ICraftingGrid crafting = grid.getCache(ICraftingGrid.class);
-            return !crafting.getCraftingFor(AEItemStack.create(request.item), null, 0, player.worldObj)
-                .isEmpty() || crafting.canEmitFor(AEItemStack.create(request.item));
-        }
-
         void verifyNoActiveBatch() {
             ICraftingGrid crafting = grid.getCache(ICraftingGrid.class);
             for (ICraftingCPU cpu : crafting.getCpus())
@@ -348,28 +450,12 @@ public final class BlueprintCrafting {
                 materials,
                 player.getUniqueID()
                     .toString());
-            return (Future) new BlueprintCraftingJob(
-                player.worldObj,
-                grid,
-                new PlayerSource(player, currentHost()),
-                pattern).schedule();
+            output = pattern.getOutputs()[0].copy();
+            return (Future) BlueprintCraftingJob
+                .create(player.worldObj, grid, new PlayerSource(player, currentHost()), pattern)
+                .schedule();
         }
 
-        @Override
-        public ICraftingLink submit(ICraftingJob job) {
-            ICraftingGrid crafting = grid.getCache(ICraftingGrid.class);
-            ICraftingCPU selected = null;
-            for (ICraftingCPU cpu : crafting.getCpus())
-                if (!cpu.isBusy() && cpu.getCraftingAllowMode() != CraftingAllow.ONLY_NONPLAYER
-                    && cpu.getAvailableStorage() >= job.getByteTotal()
-                    && job.supportsCPUCluster(cpu)
-                    && (selected == null || cpu.getAvailableStorage() < selected.getAvailableStorage())) selected = cpu;
-            if (selected == null) return null;
-            ICraftingLink link = crafting
-                .submitJob(job, null, selected, false, new PlayerSource(player, currentHost()), false);
-            if (link == null) throw error("submit");
-            return link;
-        }
     }
 
     private static IllegalArgumentException error(String key) {

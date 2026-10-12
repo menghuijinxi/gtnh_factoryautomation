@@ -52,7 +52,6 @@ public final class BlueprintNetwork {
     }
 
     public static void clear() {
-        dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.clear();
         PENDING.clear();
         LAST_QUERY.clear();
     }
@@ -60,7 +59,6 @@ public final class BlueprintNetwork {
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
-        dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.tick();
         for (Map.Entry<NetHandlerPlayServer, ConcurrentLinkedQueue<Request>> pending : PENDING.entrySet()) {
             NetHandlerPlayServer handler = pending.getKey();
             EntityPlayerMP player = handler.playerEntity;

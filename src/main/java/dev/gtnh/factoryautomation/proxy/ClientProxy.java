@@ -173,6 +173,15 @@ public final class ClientProxy extends CommonProxy {
     }
 
     @Override
+    public Object createBlueprintCraftingScreen(net.minecraft.entity.player.EntityPlayer player) {
+        return dev.gtnh.factoryautomation.blueprint.BlueprintTool.isTool(player.getHeldItem())
+            ? new appeng.client.gui.implementations.GuiCraftConfirm(
+                player.inventory,
+                new dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.Host(player))
+            : null;
+    }
+
+    @Override
     public Object createSettingsScreen() {
         return new GuiSettings(new ContainerSettings());
     }

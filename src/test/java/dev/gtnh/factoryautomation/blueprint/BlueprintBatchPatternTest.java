@@ -33,6 +33,7 @@ import com.google.common.collect.ImmutableSet;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.core.AEConfig;
 import appeng.core.features.AEFeature;
@@ -51,11 +52,16 @@ public class BlueprintBatchPatternTest {
     private static cpw.mods.fml.relauncher.Side previousSide;
     private static MachineBlueprintItem previousTool;
     private static Object previousSidedHandler;
+    private static String previousThreadName;
     private static final Map<Field, Object> seeded = new LinkedHashMap<>();
 
     @BeforeClass
     public static void setup() throws Exception {
         ToolBagTestItems.initializeVanillaHelper();
+        previousThreadName = Thread.currentThread()
+            .getName();
+        Thread.currentThread()
+            .setName("Server thread");
         previousSide = (cpw.mods.fml.relauncher.Side) field(cpw.mods.fml.relauncher.FMLRelaunchLog.class, "side")
             .get(null);
         field(cpw.mods.fml.relauncher.FMLRelaunchLog.class, "side").set(null, cpw.mods.fml.relauncher.Side.SERVER);
@@ -80,6 +86,7 @@ public class BlueprintBatchPatternTest {
             field(AEConfig.class, "featureFlags").set(config, java.util.EnumSet.noneOf(AEFeature.class));
             config.grinderOres = new String[0];
             config.maxCraftingSteps = 100000;
+            config.maxCraftingTreeVisualizationSize = 1024 * 1024;
             AEConfig.instance = config;
         }
         cpw.mods.fml.common.FMLCommonHandler common = cpw.mods.fml.common.FMLCommonHandler.instance();
@@ -114,10 +121,15 @@ public class BlueprintBatchPatternTest {
             }
         previousTool = FactoryAutomation.blueprintTool;
         FactoryAutomation.blueprintTool = ToolBagTestItems.register(new MachineBlueprintItem());
+        appeng.api.AEApi.instance()
+            .storage();
+        appeng.api.storage.data.AEStackTypeRegistry.initNetworkIds();
     }
 
     @AfterClass
     public static void cleanup() throws Exception {
+        Thread.currentThread()
+            .setName(previousThreadName);
         setPaper(previousPaper);
         field(Loader.class, "instance").set(null, previousLoader);
         AEConfig.instance = previousConfig;
@@ -253,7 +265,7 @@ public class BlueprintBatchPatternTest {
             getLoader(),
             new Class<?>[] { IGrid.class },
             (proxy, method, args) -> args[0] == ICraftingGrid.class ? crafting : storage);
-        BlueprintCraftingJob job = new BlueprintCraftingJob(
+        appeng.crafting.v2.CraftingJobV2<IAEItemStack> job = BlueprintCraftingJob.create(
             allocate(net.minecraft.world.WorldServer.class),
             grid,
             new appeng.api.networking.security.BaseActionSource() {},
@@ -264,6 +276,13 @@ public class BlueprintBatchPatternTest {
             job.getErrorMessage()
                 .isEmpty());
         assertTrue(job.isDone());
+        assertEquals(appeng.crafting.v2.CraftingJobV2.class, job.getClass());
+        appeng.crafting.v2.CraftingTreeSerializer serializer = new appeng.crafting.v2.CraftingTreeSerializer(
+            job.getContext().world);
+        serializer.writeSerializableAndQueueChildren(job);
+        assertTrue(
+            serializer.finalizeSerializer()
+                .readableBytes() > 0);
         assertFalse(job.isSimulation());
         appeng.api.storage.data.IItemList<IAEStack<?>> plan = appeng.api.AEApi.instance()
             .storage()
@@ -284,6 +303,102 @@ public class BlueprintBatchPatternTest {
             50,
             stock.findPrecise(appeng.util.item.AEItemStack.create(first))
                 .getStackSize());
+
+        // The native confirmation page computes missing quantities against getStorageAtBeginning().
+        stock.findPrecise(appeng.util.item.AEItemStack.create(raw))
+            .setStackSize(8);
+        appeng.crafting.v2.CraftingJobV2<IAEItemStack> missingRaw = BlueprintCraftingJob.create(
+            allocate(net.minecraft.world.WorldServer.class),
+            grid,
+            new appeng.api.networking.security.BaseActionSource() {},
+            new BlueprintBatchPattern("缺原料", Arrays.asList(first, second)));
+        finishCalculation(missingRaw);
+        assertTrue(missingRaw.isSimulation());
+        appeng.api.storage.data.IItemList<IAEStack<?>> missingPlan = appeng.api.AEApi.instance()
+            .storage()
+            .createAEStackList();
+        missingRaw.populatePlan(missingPlan);
+        IAEStack<?> requestedRaw = missingPlan.findPrecise(appeng.util.item.AEItemStack.create(raw));
+        IAEStack<?> availableRaw = missingRaw.getStorageAtBeginning()
+            .extractItems(requestedRaw.copy(), appeng.api.config.Actionable.SIMULATE);
+        assertEquals(6, requestedRaw.getStackSize() - availableRaw.getStackSize());
+
+        ICraftingGrid noRecipes = (ICraftingGrid) Proxy.newProxyInstance(
+            getLoader(),
+            new Class<?>[] { ICraftingGrid.class },
+            (proxy, method, args) -> method.getName()
+                .equals("canEmitFor") ? false : com.google.common.collect.ImmutableMap.of());
+        IGrid missingRecipeGrid = (IGrid) Proxy.newProxyInstance(
+            getLoader(),
+            new Class<?>[] { IGrid.class },
+            (proxy, method, args) -> args[0] == ICraftingGrid.class ? noRecipes : storage);
+        appeng.crafting.v2.CraftingJobV2<IAEItemStack> missingRecipe = BlueprintCraftingJob.create(
+            allocate(net.minecraft.world.WorldServer.class),
+            missingRecipeGrid,
+            new appeng.api.networking.security.BaseActionSource() {},
+            new BlueprintBatchPattern("缺样板", Collections.singletonList(first)));
+        finishCalculation(missingRecipe);
+        assertTrue(missingRecipe.isSimulation());
+        missingPlan = appeng.api.AEApi.instance()
+            .storage()
+            .createAEStackList();
+        missingRecipe.populatePlan(missingPlan);
+        assertEquals(
+            22,
+            missingPlan.findPrecise(appeng.util.item.AEItemStack.create(first))
+                .getStackSize());
+        assertNull(
+            missingRecipe.getStorageAtBeginning()
+                .extractItems(appeng.util.item.AEItemStack.create(first), appeng.api.config.Actionable.SIMULATE));
+        assertEquals(
+            50,
+            stock.findPrecise(appeng.util.item.AEItemStack.create(first))
+                .getStackSize());
+    }
+
+    private static void finishCalculation(appeng.crafting.v2.CraftingJobV2<?> job) {
+        for (int i = 0; i < 100 && !job.isDone(); i++) job.simulateFor(10);
+        assertTrue(job.getErrorMessage(), job.isDone());
+        assertEquals("", job.getErrorMessage());
+    }
+
+    @Test
+    public void nativeConfirmationSynchronizesWithTheNativeClientContainerAndCancelsOnClose() throws Exception {
+        net.minecraft.entity.player.EntityPlayerMP player = ToolBagTestItems.player();
+        player.inventory.setInventorySlotContents(0, new ItemStack(FactoryAutomation.blueprintTool));
+        java.util.concurrent.CompletableFuture<appeng.api.networking.crafting.ICraftingJob> future = new java.util.concurrent.CompletableFuture<>();
+        Class<?> portClass = Class.forName(BlueprintCrafting.class.getName() + "$NativePort");
+        Object port = allocate(portClass);
+        field(portClass, "output").set(port, appeng.util.item.AEItemStack.create(new ItemStack(Items.paper)));
+        Class<?> openingClass = Class.forName(BlueprintCrafting.class.getName() + "$Opening");
+        Object opening = allocate(openingClass);
+        field(openingClass, "port").set(opening, port);
+        field(openingClass, "future").set(opening, future);
+        Class<?> serverClass = Class.forName(BlueprintCrafting.class.getName() + "$Confirmation");
+        java.lang.reflect.Constructor<?> constructor = serverClass
+            .getDeclaredConstructor(net.minecraft.entity.player.EntityPlayerMP.class, openingClass);
+        constructor.setAccessible(true);
+        appeng.container.implementations.ContainerCraftConfirm server = (appeng.container.implementations.ContainerCraftConfirm) constructor
+            .newInstance(player, opening);
+        appeng.container.implementations.ContainerCraftConfirm client = new appeng.container.implementations.ContainerCraftConfirm(
+            player.inventory,
+            new BlueprintCrafting.Host(player));
+        assertFalse(server.isAutoStart());
+        assertFalse(server.isAutoStartAndFollow());
+        server.bytesUsed = 2048;
+        server.simulation = true;
+        server.errorMessage = "原料不足";
+        io.netty.buffer.ByteBuf data = io.netty.buffer.Unpooled.buffer();
+        new appeng.container.guisync.DataSynchronization(server).writeAll(data);
+        new appeng.container.guisync.DataSynchronization(client)
+            .readUpdate(data, new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>());
+        assertEquals(2048, client.bytesUsed);
+        assertTrue(client.simulation);
+        assertEquals("原料不足", client.errorMessage);
+        assertNotNull(server.getOpenContext());
+        assertNotNull(server.getPrimaryGui());
+        server.onContainerClosed(player);
+        assertTrue(future.isCancelled());
     }
 
     private static ClassLoader getLoader() {

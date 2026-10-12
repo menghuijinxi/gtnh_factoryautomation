@@ -47,6 +47,11 @@ public final class ContainerBlueprint extends Container {
         return settings ? null : origin;
     }
 
+    public void lockProjectionRotation(int rotation) {
+        projectionRotation = Math.floorMod(rotation, 4);
+        refresh();
+    }
+
     @Override
     public boolean canInteractWith(EntityPlayer player) {
         return BlueprintTool.isTool(player.getHeldItem())
@@ -92,7 +97,6 @@ public final class ContainerBlueprint extends Container {
                 summary = BlueprintSummary.error(windowId, exception);
             }
         }
-        if (!settings) BlueprintCrafting.snapshot(owner, summary.getString("blueprint"), summary);
         if (!craftFailure.isEmpty()) summary.setString("craftStatus", craftFailure);
         BlueprintNetwork.send(owner, summary);
     }
@@ -132,7 +136,7 @@ public final class ContainerBlueprint extends Container {
             if (approved != null) {
                 try {
                     BlueprintCrafting.start(owner, approved);
-                    refresh();
+                    if (owner.openContainer == this) refresh();
                 } catch (RuntimeException failure) {
                     String message = failure.getMessage();
                     craftFailure = message != null && message.startsWith("factoryautomation.blueprint.craft_")
