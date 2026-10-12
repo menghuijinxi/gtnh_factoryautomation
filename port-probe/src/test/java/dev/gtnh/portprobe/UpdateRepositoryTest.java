@@ -1,5 +1,6 @@
 package dev.gtnh.portprobe;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -44,7 +45,7 @@ public class UpdateRepositoryTest {
     @Test
     public void cppAndJavaReadIdenticalIdsFromInstalledGtnhJarsWithoutModifyingInstance() throws Exception {
         Path game = Paths.get("D:/Game/PrismLauncher/instances/GT_New_Horizons_2.9.0-RC-1_Java_17-26/.minecraft");
-        Path executable = Paths.get("build/libs/gtnh-mod-sync-0.1.1.exe")
+        Path executable = Paths.get("build/libs/gtnh-mod-sync-0.1.6.exe")
             .toAbsolutePath();
         Assume.assumeTrue(Files.isDirectory(game.resolve("mods")) && Files.isRegularFile(executable));
         Path output = Files.createTempFile("gtnh-jar-inventory", ".json");
@@ -82,7 +83,7 @@ public class UpdateRepositoryTest {
 
     @Test
     public void prismWrapperPreservesPipesExitCodeAndGameLifetimeLock() throws Exception {
-        Path executable = Paths.get("build/libs/gtnh-mod-sync-0.1.1.exe")
+        Path executable = Paths.get("build/libs/gtnh-mod-sync-0.1.6.exe")
             .toAbsolutePath();
         Path fixture = Paths.get("build/updater/Release/sync_tests.exe")
             .toAbsolutePath();
@@ -130,6 +131,26 @@ public class UpdateRepositoryTest {
             output.putNextEntry(new JarEntry("mcmod.info"));
             output.write(
                 ("[{\"modid\":\"" + id + "\",\"version\":\"" + version + "\"}]").getBytes(StandardCharsets.UTF_8));
+            output.closeEntry();
+        }
+        return path;
+    }
+
+    private static Path unimixinsJar(Path directory, String name, boolean gasStation, boolean allCore)
+        throws Exception {
+        Files.createDirectories(directory);
+        Path path = directory.resolve(name);
+        java.util.jar.Manifest manifest = new java.util.jar.Manifest();
+        manifest.getMainAttributes()
+            .putValue("Manifest-Version", "1.0");
+        if (allCore) manifest.getMainAttributes()
+            .putValue("FMLCorePlugin", "io.github.legacymoddingmc.unimixins.all.AllCore");
+        String metadata = "[{\"modid\":\"unimixins\"},{\"modid\":\"unimixins-mixin\",\"parent\":\"unimixins\"}"
+            + (gasStation ? ",{\"modid\":\"gasstation\",\"parent\":\"unimixins\"}" : "")
+            + "]";
+        try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(path), manifest)) {
+            output.putNextEntry(new JarEntry("mcmod.info"));
+            output.write(metadata.getBytes(StandardCharsets.UTF_8));
             output.closeEntry();
         }
         return path;
@@ -223,7 +244,7 @@ public class UpdateRepositoryTest {
 
     @Test
     public void cppUpdaterDownloadsFromRealSharedTcpEndpointAndPreservesExtraMods() throws Exception {
-        Path executable = Paths.get("build/libs/gtnh-mod-sync-0.1.1.exe")
+        Path executable = Paths.get("build/libs/gtnh-mod-sync-0.1.6.exe")
             .toAbsolutePath();
         Assume.assumeTrue("Build C++ updater before cross-language integration test", Files.isRegularFile(executable));
         Path root = Files.createTempDirectory("gtnh-cross-language");
@@ -333,10 +354,185 @@ public class UpdateRepositoryTest {
         }
     }
 
-    private static int invoke(Path executable, Path client, String server, String fingerprint, String mode)
-        throws Exception {
+    @Test
+    public void cppUpdaterCachesAntivirusBlocksWithoutRedownloadingAndRetriesChangedContent() throws Exception {
+        Path executable = Paths.get("build/libs/gtnh-mod-sync-0.1.6.exe")
+            .toAbsolutePath();
+        Assume.assumeTrue(Files.isRegularFile(executable));
+        Path root = Files.createTempDirectory("gtnh-antivirus-cache");
+        Path server = root.resolve("server");
+        Path blocked = jar(server.resolve("mods"), "blocked-1.jar", "blocked", "1");
+        Path other = jar(server.resolve("mods"), "other-1.jar", "other", "1");
+        UpdateRepository repository = UpdateRepository
+            .create(server, sources(blocked, other), Collections.emptySet(), Collections.emptyList());
+        UpdateRepository.active = repository;
+        Path client = root.resolve("client");
+        Path old = jar(client.resolve("mods"), "blocked-0.jar", "blocked", "0");
+        String oldHash = UpdateRepository.hashFile(old);
+        String blockedHash = UpdateRepository.hashFile(blocked);
+        Path object = repository.object(blockedHash);
+        byte[] objectBytes = Files.readAllBytes(object);
+        // Cached content is deliberately unavailable: any object request would fail with HTTP 404.
+        Files.delete(object);
+        Path work = client.resolve(".gtnh-mod-sync");
+        Files.createDirectories(work);
+        Path cacheFile = work.resolve("antivirus-cache.json");
+        Path oldStage = work.resolve("stage/0");
+        Files.createDirectories(oldStage.getParent());
+        byte[] oldStageBytes = "leftover-blocked-content".getBytes(StandardCharsets.UTF_8);
+        Files.write(oldStage, oldStageBytes);
+        NioEventLoopGroup group = new NioEventLoopGroup(1);
+        Channel listener = null;
+        try {
+            listener = new ServerBootstrap().group(group)
+                .channel(NioServerSocketChannel.class)
+                .childHandler(ProbeHooks.wrap(new ChannelInitializer<Channel>() {
+
+                    @Override
+                    protected void initChannel(Channel channel) {
+                        channel.close();
+                    }
+                }))
+                .bind("127.0.0.1", 0)
+                .sync()
+                .channel();
+            String address = "http://127.0.0.1:" + ((java.net.InetSocketAddress) listener.localAddress()).getPort();
+            String cache = "{\"schema\":1,\"entries\":[{\"server\":\"" + address
+                + "\",\"name\":\"blocked-1.jar\",\"sha256\":\""
+                + blockedHash
+                + "\",\"windowsError\":225,\"source\":\"windows\"}]}";
+            Files.write(cacheFile, cache.getBytes(StandardCharsets.UTF_8));
+            assertEquals(0, invoke(executable, client, address, "", "--prelaunch"));
+            assertEquals(oldHash, UpdateRepository.hashFile(old));
+            assertFalse(Files.exists(client.resolve("mods/blocked-1.jar")));
+            assertEquals(
+                UpdateRepository.hashFile(other),
+                UpdateRepository.hashFile(client.resolve("mods/other-1.jar")));
+            assertArrayEquals(oldStageBytes, Files.readAllBytes(oldStage));
+            assertEquals(0, invoke(executable, client, address, "", "--prelaunch"));
+            JsonObject state = new JsonParser()
+                .parse(new String(Files.readAllBytes(work.resolve("state.json")), StandardCharsets.UTF_8))
+                .getAsJsonObject();
+            assertFalse(
+                state.get("complete")
+                    .getAsBoolean());
+            assertEquals(
+                "blocked-1.jar",
+                state.getAsJsonArray("skippedMods")
+                    .get(0)
+                    .getAsString());
+            // Upgrading from 0.1.5 must reuse a skip only when the signed payload still matches.
+            state.remove("antivirusCacheVersion");
+            Files.write(
+                work.resolve("state.json"),
+                state.toString()
+                    .getBytes(StandardCharsets.UTF_8));
+            Files.delete(cacheFile);
+            assertEquals(0, invoke(executable, client, address, "", "--prelaunch"));
+            assertTrue(Files.isRegularFile(cacheFile));
+            assertEquals(1, invoke(executable, client, address, "", "--prelaunch", "--retry-blocked"));
+            assertEquals(oldHash, UpdateRepository.hashFile(old));
+            Files.write(object, objectBytes);
+            Files.write(cacheFile, cache.getBytes(StandardCharsets.UTF_8));
+            // Manually restored content may be renamed; its mod ID and digest clear the block.
+            Files.delete(old);
+            Path restored = client.resolve("mods/manually-restored.jar");
+            Files.copy(blocked, restored);
+            assertEquals(0, invoke(executable, client, address, "", "--prelaunch"));
+            assertEquals(
+                0,
+                new JsonParser().parse(new String(Files.readAllBytes(cacheFile), StandardCharsets.UTF_8))
+                    .getAsJsonObject()
+                    .getAsJsonArray("entries")
+                    .size());
+            Files.write(cacheFile, cache.getBytes(StandardCharsets.UTF_8));
+            Files.delete(blocked);
+            Path next = jar(server.resolve("mods"), "blocked-2.jar", "blocked", "2");
+            UpdateRepository.active = UpdateRepository
+                .create(server, sources(next, other), Collections.emptySet(), Collections.emptyList());
+            assertEquals(0, invoke(executable, client, address, "", "--prelaunch"));
+            assertFalse(Files.exists(restored));
+            assertEquals(
+                UpdateRepository.hashFile(next),
+                UpdateRepository.hashFile(client.resolve("mods/blocked-2.jar")));
+        } finally {
+            UpdateRepository.active = null;
+            if (listener != null) listener.close()
+                .sync();
+            group.shutdownGracefully(0, 5, java.util.concurrent.TimeUnit.SECONDS)
+                .sync();
+        }
+    }
+
+    @Test
+    public void cppUpdaterReplacesRetiredUniMixinsBundleMembersButRequiresAllCore() throws Exception {
+        Path executable = Paths.get("build/libs/gtnh-mod-sync-0.1.6.exe")
+            .toAbsolutePath();
+        Assume.assumeTrue(Files.isRegularFile(executable));
+        Path root = Files.createTempDirectory("gtnh-unimixins-sync");
+        Path server = root.resolve("server");
+        Path modern = unimixinsJar(server.resolve("mods"), "bundle-new.jar", false, true);
+        UpdateRepository.active = UpdateRepository
+            .create(server, sources(modern), Collections.emptySet(), Collections.emptyList());
+        Path client = root.resolve("client");
+        Path original = unimixinsJar(client.resolve("mods"), "bundle-old.jar", true, true);
+        String oldHash = UpdateRepository.hashFile(original);
+        Path extra = jar(client.resolve("mods"), "personal.jar", "personalmod", "1");
+        String extraHash = UpdateRepository.hashFile(extra);
+        NioEventLoopGroup group = new NioEventLoopGroup(1);
+        Channel listener = null;
+        try {
+            listener = new ServerBootstrap().group(group)
+                .channel(NioServerSocketChannel.class)
+                .childHandler(ProbeHooks.wrap(new ChannelInitializer<Channel>() {
+
+                    @Override
+                    protected void initChannel(Channel channel) {
+                        channel.close();
+                    }
+                }))
+                .bind("127.0.0.1", 0)
+                .sync()
+                .channel();
+            String address = "http://127.0.0.1:" + ((java.net.InetSocketAddress) listener.localAddress()).getPort();
+            assertEquals(0, invoke(executable, client, address, "", "--check"));
+            assertEquals(oldHash, UpdateRepository.hashFile(original));
+            assertEquals(0, invoke(executable, client, address, "", "--sync"));
+            assertFalse(Files.exists(original));
+            assertEquals(
+                UpdateRepository.hashFile(modern),
+                UpdateRepository.hashFile(client.resolve("mods/bundle-new.jar")));
+            assertEquals(extraHash, UpdateRepository.hashFile(extra));
+            Files.delete(modern);
+            Path legacy = unimixinsJar(server.resolve("mods"), "bundle-old.jar", true, true);
+            String legacyHash = UpdateRepository.hashFile(legacy);
+            UpdateRepository.active = UpdateRepository
+                .create(server, sources(legacy), Collections.emptySet(), Collections.emptyList());
+            assertEquals(0, invoke(executable, client, address, "", "--sync"));
+            assertFalse(Files.exists(client.resolve("mods/bundle-new.jar")));
+            assertEquals(legacyHash, UpdateRepository.hashFile(original));
+            Files.delete(legacy);
+            Path wrongPlugin = unimixinsJar(server.resolve("mods"), "not-allcore.jar", false, false);
+            UpdateRepository.active = UpdateRepository
+                .create(server, sources(wrongPlugin), Collections.emptySet(), Collections.emptyList());
+            assertEquals(1, invoke(executable, client, address, "", "--sync"));
+            assertEquals(legacyHash, UpdateRepository.hashFile(original));
+            assertFalse(Files.exists(client.resolve("mods/not-allcore.jar")));
+            assertEquals(extraHash, UpdateRepository.hashFile(extra));
+        } finally {
+            UpdateRepository.active = null;
+            if (listener != null) listener.close()
+                .sync();
+            group.shutdownGracefully(0, 5, java.util.concurrent.TimeUnit.SECONDS)
+                .sync();
+        }
+    }
+
+    private static int invoke(Path executable, Path client, String server, String fingerprint, String mode,
+        String... extraArguments) throws Exception {
         java.util.List<String> arguments = new java.util.ArrayList<>(
             Arrays.asList(executable.toString(), mode, "--game-dir", client.toString(), "--server", server));
+        arguments.addAll(Arrays.asList(extraArguments));
         if (!fingerprint.isEmpty()) {
             arguments.add("--fingerprint");
             arguments.add(fingerprint);

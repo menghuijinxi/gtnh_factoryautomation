@@ -186,6 +186,7 @@ int WINAPI wWinMain(HINSTANCE module, HINSTANCE, PWSTR, int show) {
             else if (arg == L"--check") initial.check = true;
             else if (arg == L"--sync") initial.check = false;
             else if (arg == L"--prelaunch") { initial.check = false; prelaunch = true; }
+            else if (arg == L"--retry-blocked") initial.retryBlocked = true;
             else if (arg == L"--show-key") showKey = true;
             else if (arg == L"--inventory") showInventory = true;
             else if (arg == L"--prism") { initial.prism = value(); launchAfter = true; }
@@ -194,12 +195,13 @@ int WINAPI wWinMain(HINSTANCE module, HINSTANCE, PWSTR, int show) {
             else if (arg == L"--wrap") wrap = true;
             else if (arg == L"--" && wrap) { commandStart = i + 1; break; }
             else if (arg == L"--help") {
-                consoleLog("GTNH Mod Sync 0.1.1 (Windows x64, static C++ runtime)\n"
+                consoleLog("GTNH Mod Sync 0.1.6 (Windows x64, static C++ runtime)\n"
                     "--sync|--check --server http://host:port --instance PATH\n"
                     "--fingerprint SHA256 (optional strict publisher identity check)\n"
                     "--config PATH (defaults to updater.json beside EXE)\n"
                     "--prism PATH --instance-id ID (launch after successful sync)\n"
                     "--prelaunch (sync only; Prism continues launch, even if config contains prism)\n"
+                    "--retry-blocked (clear this server's antivirus cache and retry blocked mods)\n"
                     "--show-key (displays untrusted network key; verify with server operator)\n"
                     "--inventory --instance PATH (read-only JSON JAR identities and hashes)\n"
                     "--wrap --instance PATH -- JAVA [ARGS...] (Prism game lifetime lock)\n"
@@ -233,7 +235,7 @@ int WINAPI wWinMain(HINSTANCE module, HINSTANCE, PWSTR, int show) {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         WNDCLASSW cls{}; cls.lpfnWndProc = procedure; cls.hInstance = module; cls.lpszClassName = L"GTNHModSync";
         cls.hCursor = LoadCursorW(nullptr, IDC_ARROW); cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1); RegisterClassW(&cls);
-        window = CreateWindowExW(0, cls.lpszClassName, L"GTNH 共用 mod 同步 0.1.1", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        window = CreateWindowExW(0, cls.lpszClassName, L"GTNH 共用 mod 同步 0.1.6", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
             CW_USEDEFAULT, CW_USEDEFAULT, 703, 495, nullptr, nullptr, module, nullptr);
         if (!window) throw std::runtime_error("Cannot create updater window");
         ShowWindow(window, show); MSG message{};
