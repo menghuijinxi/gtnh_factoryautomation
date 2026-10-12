@@ -20,7 +20,12 @@ import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
-public final class MachineBlueprintItem extends Item {
+public final class MachineBlueprintItem extends Item implements appeng.api.implementations.ICraftingPatternItem {
+
+    @Override
+    public appeng.api.networking.crafting.ICraftingPatternDetails getPatternForItem(ItemStack stack, World world) {
+        return dev.gtnh.factoryautomation.blueprint.BlueprintBatchPattern.read(stack);
+    }
 
     public MachineBlueprintItem() {
         setUnlocalizedName("factoryautomation.blueprint");

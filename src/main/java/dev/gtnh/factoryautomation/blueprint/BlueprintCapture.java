@@ -85,6 +85,8 @@ public final class BlueprintCapture {
                 .ordinal();
             for (BlueprintData.Cell cell : cells) if (cell.relative
                 .equals(new BlockPos(reference.x - origin.x, reference.y - origin.y, reference.z - origin.z))) {
+                    if (base.getMetaTileEntity() instanceof MTEMultiBlockBase)
+                        cell.settings.setBoolean("mainController", true);
                     if (cell.settings.getCompoundTag("config")
                         .hasKey("mMainFacing"))
                         frontFacing = cell.settings.getCompoundTag("config")

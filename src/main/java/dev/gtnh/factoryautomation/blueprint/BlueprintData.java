@@ -29,6 +29,7 @@ public final class BlueprintData {
     public final boolean machineCapture;
     public final int frontFacing;
     public final BlockPos horizontalCenterTwice;
+    public final Cell controller;
     private final BlockPos[] minimum = new BlockPos[4];
     private final BlockPos[] maximum = new BlockPos[4];
     private final Map<BlockPos, Cell> positions = new LinkedHashMap<>();
@@ -77,6 +78,7 @@ public final class BlueprintData {
             throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
         this.frontFacing = frontFacing;
         this.cells = Collections.unmodifiableList(new ArrayList<>(cells));
+        controller = findController(cells, machineCapture);
         horizontalCenterTwice = new BlockPos(minX + maxX, 0, minZ + maxZ);
         // Quarter-turns only exchange/negate axes, so two opposite corners determine the exact bounds.
         // Cache all four once; following the player must not rescan a large blueprint every frame.
@@ -106,6 +108,18 @@ public final class BlueprintData {
 
     public Cell cellAt(BlockPos relative) {
         return positions.get(relative);
+    }
+
+    private static Cell findController(List<Cell> cells, boolean machineCapture) {
+        for (Cell cell : cells) if (cell.settings.getBoolean("mainController")) return cell;
+        // Older whole-machine blueprints use the clicked controller as their origin. Older regions identify
+        // StructureLib controllers by their saved alignment, without looking up GT prototypes during startup.
+        for (Cell cell : cells) if ("gt".equals(cell.settings.getString("adapter"))
+            && (machineCapture && cell.relative.equals(new BlockPos(0, 0, 0))
+                || !machineCapture && cell.settings.getCompoundTag("config")
+                    .hasKey("eRotation")))
+            return cell;
+        return null;
     }
 
     public byte[] encode() {

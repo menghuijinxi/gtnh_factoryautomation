@@ -23,6 +23,8 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
         List<String> mixins = new ArrayList<>();
         if (loadedMods.contains("gregtech")) mixins.add("MixinBlueprintStructureCapture");
         if (loadedMods.contains("appliedenergistics2")) {
+            mixins.add("MixinBlueprintCraftingMedium");
+            mixins.add("MixinBlueprintFakeCrafting");
             mixins.add("MixinPartExportBus");
             mixins.add("MixinPartImportBus");
             mixins.add("MixinPartStorageBus");

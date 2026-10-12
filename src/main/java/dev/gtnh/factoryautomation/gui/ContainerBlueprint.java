@@ -8,6 +8,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.blueprint.BlueprintCrafting;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlacement;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlan;
@@ -28,6 +29,7 @@ public final class ContainerBlueprint extends Container {
     private BlueprintPlan approved;
     private int ticks;
     private Integer projectionRotation;
+    private String craftFailure = "";
 
     public ContainerBlueprint(boolean settings, EntityPlayerMP owner, BlockPos origin) {
         this.settings = settings;
@@ -35,6 +37,10 @@ public final class ContainerBlueprint extends Container {
         this.origin = origin;
         dimension = owner == null ? 0 : owner.dimension;
         tool = owner == null ? null : new HeldToolSession(owner.getHeldItem(), owner.inventory.currentItem);
+        if (owner != null && !settings) {
+            BlueprintData data = BlueprintTool.read(owner.getHeldItem());
+            if (data != null) projectionRotation = BlueprintTool.projectionRotation(owner, owner.getHeldItem(), data);
+        }
     }
 
     public BlockPos projectionAnchor() {
@@ -67,6 +73,7 @@ public final class ContainerBlueprint extends Container {
             summary.setInteger("window", windowId);
             summary.setBoolean("settings", true);
             summary.setBoolean("region", BlueprintTool.regionMode(owner.getHeldItem()));
+            summary.setBoolean("focus", BlueprintTool.focusEnabled(owner.getHeldItem()));
             summary.setBoolean(
                 "saved",
                 BlueprintTool.tag(owner.getHeldItem())
@@ -85,6 +92,8 @@ public final class ContainerBlueprint extends Container {
                 summary = BlueprintSummary.error(windowId, exception);
             }
         }
+        if (!settings) BlueprintCrafting.snapshot(owner, summary.getString("blueprint"), summary);
+        if (!craftFailure.isEmpty()) summary.setString("craftStatus", craftFailure);
         BlueprintNetwork.send(owner, summary);
     }
 
@@ -103,7 +112,11 @@ public final class ContainerBlueprint extends Container {
                 tag.removeTag("start");
                 BlueprintTool.write(held, tag);
             } else if (action == 1) BlueprintTool.adjust(held, 6);
-            else if (action == 4 && BlueprintTool.tag(held)
+            else if (action == 5) {
+                NBTTagCompound tag = BlueprintTool.tag(held);
+                tag.setBoolean("disableFocus", !tag.getBoolean("disableFocus"));
+                BlueprintTool.write(held, tag);
+            } else if (action == 4 && BlueprintTool.tag(held)
                 .hasKey("data")) {
                     BlockPos p = BlueprintTool.anchor(owner, held);
                     owner.openGui(FactoryAutomation.instance, 6, owner.worldObj, p.x, p.y, p.z);
@@ -113,6 +126,22 @@ public final class ContainerBlueprint extends Container {
             owner.inventory.markDirty();
             owner.inventoryContainer.detectAndSendChanges();
             refresh();
+        } else if (action == 6 && approved != null) {
+            craftFailure = "";
+            refresh();
+            if (approved != null) {
+                try {
+                    BlueprintCrafting.start(owner, approved);
+                    refresh();
+                } catch (RuntimeException failure) {
+                    String message = failure.getMessage();
+                    craftFailure = message != null && message.startsWith("factoryautomation.blueprint.craft_")
+                        ? message.substring("factoryautomation.blueprint.craft_".length())
+                        : "calculation";
+                    summary.setString("craftStatus", craftFailure);
+                    BlueprintNetwork.send(owner, summary);
+                }
+            }
         } else if (action == 2 && approved != null && summary.getBoolean("ready")) {
             try {
                 BlueprintPlacement.execute(owner, approved);

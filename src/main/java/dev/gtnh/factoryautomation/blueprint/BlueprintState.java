@@ -52,6 +52,8 @@ import gregtech.api.interfaces.IConfigurationCircuitSupport;
 import gregtech.api.interfaces.IDataCopyable;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.common.blocks.BlockLaser;
+import gregtech.common.tileentities.render.RenderingTileEntityLaser;
 
 /** Explicit configuration adapters. Full tile saves are used only by the transaction's local undo journal. */
 public final class BlueprintState {
@@ -145,7 +147,12 @@ public final class BlueprintState {
             Item item = Item.getItemFromBlock(block);
             if (!(item instanceof ItemBlock)) throw BlueprintFailure.unsupported("item");
             material = new ItemStack(item, 1, block.getDamageValue(world, position.x, position.y, position.z));
-            if (tile instanceof TileNetworkAccessPoint point) {
+            if (block instanceof BlockLaser && tile instanceof RenderingTileEntityLaser laser) {
+                settings.setString("adapter", "laserPlate");
+                // This is the player's rendering preference. Beam visibility, color and alignment belong to the
+                // machine.
+                settings.setBoolean("realism", laser.realism);
+            } else if (tile instanceof TileNetworkAccessPoint point) {
                 settings.setString("adapter", "accessPoint");
                 settings.setInteger(
                     "color",
@@ -369,7 +376,11 @@ public final class BlueprintState {
             BlueprintParts.restoreLayout(bus, settings, player);
             return;
         }
-        if (tile instanceof TileNetworkAccessPoint point) {
+        if ("laserPlate".equals(settings.getString("adapter"))) {
+            if (!(tile instanceof RenderingTileEntityLaser laser) || !(tile.getBlockType() instanceof BlockLaser))
+                throw new IllegalArgumentException("factoryautomation.blueprint.placement");
+            laser.realism = settings.getBoolean("realism");
+        } else if (tile instanceof TileNetworkAccessPoint point) {
             point.restoreBlueprint(
                 NetworkDirectory.parseId(settings.getString("network")),
                 settings.getInteger("color"),
@@ -434,6 +445,10 @@ public final class BlueprintState {
 
     public static boolean restored(BlueprintData.Cell expected, BlueprintData.Cell actual) {
         if (!same(expected, actual)) return false;
+        if ("laserPlate".equals(expected.settings.getString("adapter"))
+            && (!"laserPlate".equals(actual.settings.getString("adapter"))
+                || expected.settings.getBoolean("realism") != actual.settings.getBoolean("realism")))
+            return false;
         if (!BlueprintInputMirror.restored(expected.settings, actual.settings)) return false;
         if (BlueprintParts.isMultipart(expected.settings)) return BlueprintParts.parts(expected.settings)
             .equals(BlueprintParts.parts(actual.settings))

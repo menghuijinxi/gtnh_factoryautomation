@@ -26,13 +26,15 @@ public final class GuiBlueprint extends GuiContainer {
     private GuiButton confirm;
     private GuiButton mode;
     private GuiButton place;
+    private GuiButton focus;
+    private GuiButton craft;
     private Integer lockedRotation;
 
     public GuiBlueprint(ContainerBlueprint container) {
         super(container);
         this.container = container;
         xSize = container.settings ? 300 : 380;
-        ySize = container.settings ? 220 : 258;
+        ySize = container.settings ? 250 : 286;
     }
 
     @Override
@@ -42,8 +44,10 @@ public final class GuiBlueprint extends GuiContainer {
         if (container.settings) {
             mode = new GuiButton(0, guiLeft + 15, guiTop + 38, xSize - 30, 20, "");
             buttonList.add(mode);
-            buttonList.add(new GuiButton(1, guiLeft + 15, guiTop + 66, xSize - 30, 20, tr("reset")));
-            place = new GuiButton(4, guiLeft + 15, guiTop + 151, xSize - 30, 20, tr("place"));
+            focus = new GuiButton(5, guiLeft + 15, guiTop + 66, xSize - 30, 20, "");
+            buttonList.add(focus);
+            buttonList.add(new GuiButton(1, guiLeft + 15, guiTop + 94, xSize - 30, 20, tr("reset")));
+            place = new GuiButton(4, guiLeft + 15, guiTop + 181, xSize - 30, 20, tr("place"));
             buttonList.add(place);
         } else {
             for (int i = 0; i < 4; i++)
@@ -52,6 +56,8 @@ public final class GuiBlueprint extends GuiContainer {
             buttonList.add(new GuiButton(21, guiLeft + xSize - 44, guiTop + 202, 32, 20, ">"));
             confirm = new GuiButton(2, guiLeft + 12, guiTop + ySize - 28, 170, 20, tr("confirm"));
             buttonList.add(confirm);
+            craft = new GuiButton(6, guiLeft + 12, guiTop + 229, 170, 20, tr("craft"));
+            buttonList.add(craft);
         }
         buttonList.add(
             new GuiButton(
@@ -101,8 +107,12 @@ public final class GuiBlueprint extends GuiContainer {
         NBTTagCompound summary = container.summary;
         if (container.settings) {
             mode.displayString = tr(summary.getBoolean("region") ? "mode_region" : "mode_machine");
+            focus.displayString = tr(summary.getBoolean("focus") ? "focus_on" : "focus_off");
             place.enabled = summary.getBoolean("saved");
-        } else confirm.enabled = summary.getBoolean("ready");
+        } else {
+            confirm.enabled = summary.getBoolean("ready");
+            craft.enabled = summary.getInteger("missing") > 0 && !summary.getBoolean("craftBusy");
+        }
     }
 
     @Override
@@ -110,8 +120,8 @@ public final class GuiBlueprint extends GuiContainer {
         fontRendererObj.drawString(tr(container.settings ? "settings" : "title"), 14, 14, 0xE6F4FF);
         NBTTagCompound summary = container.summary;
         if (container.settings) {
-            fontRendererObj.drawSplitString(tr("capture_hint"), 15, 98, xSize - 30, 0xBCD7E6);
-            fontRendererObj.drawString(tr("keys"), 15, 129, 0x65D8BE);
+            fontRendererObj.drawSplitString(tr("capture_hint"), 15, 125, xSize - 30, 0xBCD7E6);
+            fontRendererObj.drawString(tr("keys"), 15, 158, 0x65D8BE);
             return;
         }
         fontRendererObj.drawString(
@@ -164,7 +174,25 @@ public final class GuiBlueprint extends GuiContainer {
             207,
             summary.getBoolean("ready") ? 0x65D8BE : 0xFFCB8A);
         fontRendererObj.drawString((page + 1) + "/" + pages, xSize - 82, 207, 0xBCD7E6);
+        String craftStatus = summary.getString("craftStatus");
+        if (!craftStatus.isEmpty()) fontRendererObj
+            .drawString(fontRendererObj.trimStringToWidth(tr("craft_" + craftStatus), xSize - 206), 194, 235, 0xFFCB8A);
         int localX = mouseX - guiLeft, localY = mouseY - guiTop;
+        if (localY >= 229 && localY < 249) {
+            List<String> details = new ArrayList<>(
+                fontRendererObj.listFormattedStringToWidth(tr("craft_hint"), xSize - 40));
+            NBTTagList jobs = summary.getTagList("craftRows", 10);
+            for (int i = 0; i < jobs.tagCount(); i++) {
+                NBTTagCompound row = jobs.getCompoundTagAt(i);
+                if (!row.getString("reason")
+                    .isEmpty())
+                    details.add(
+                        BlueprintState.readItem(row.getCompoundTag("item"))
+                            .getDisplayName() + ": "
+                            + tr("craft_" + row.getString("reason")));
+            }
+            drawHoveringText(details, localX, localY, fontRendererObj);
+        }
         if (!status.isEmpty() && localX >= 12 && localX < xSize - 12 && localY >= 87 && localY < 222) {
             List<String> details = new ArrayList<>();
             details.add(BlueprintSummary.failureTitle(summary));

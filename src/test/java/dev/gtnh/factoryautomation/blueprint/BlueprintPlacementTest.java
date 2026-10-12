@@ -59,6 +59,8 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.util.MultiblockTooltipBuilder;
+import gregtech.common.blocks.BlockLaser;
+import gregtech.common.tileentities.render.RenderingTileEntityLaser;
 
 /** Exercise the actual placement transaction against a bounded in-memory world, including native inventories. */
 public class BlueprintPlacementTest {
@@ -70,6 +72,8 @@ public class BlueprintPlacementTest {
     private static TestBlock casing;
     private static TestBlock other;
     private static TestBlock chest;
+    private static BlockLaser laserPlate;
+    private static boolean registeredLaserTile;
     private static int nextId = 3900;
 
     @BeforeClass
@@ -82,6 +86,23 @@ public class BlueprintPlacementTest {
         casing = register("blueprint_test:casing", new TestBlock(Material.wood, false), nextId++);
         other = register("blueprint_test:other", new TestBlock(Material.wood, false), nextId++);
         chest = register("blueprint_test:chest", new TestBlock(Material.wood, true), nextId++);
+        // Skip the native block constructor's GameRegistry calls, but use its real tile factory and block methods.
+        laserPlate = allocate(BlockLaser.class);
+        field(Block.class, "blockMaterial").set(laserPlate, Material.iron);
+        field(Block.class, "isTileProvider").setBoolean(laserPlate, true);
+        field(Block.class, "delegate").set(
+            laserPlate,
+            Block.blockRegistry.getClass()
+                .getMethod("getDelegate", Object.class, Class.class)
+                .invoke(Block.blockRegistry, laserPlate, Block.class));
+        register("blueprint_test:laser_plate", laserPlate, nextId++);
+        if (!((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null))
+            .containsKey(RenderingTileEntityLaser.class)) {
+            Method mapping = TileEntity.class.getDeclaredMethod("addMapping", Class.class, String.class);
+            mapping.setAccessible(true);
+            mapping.invoke(null, RenderingTileEntityLaser.class, "blueprint_test:laser_tile");
+            registeredLaserTile = true;
+        }
         // Forge's native BreakEvent initializes vanilla tool sets. Seed their block references without a game
         // bootstrap.
         for (Field vanilla : Blocks.class.getDeclaredFields()) {
@@ -120,6 +141,10 @@ public class BlueprintPlacementTest {
         setDiamond(previousDiamond);
         for (Map.Entry<String, Object> entry : seededBlocks.entrySet())
             setStatic(Blocks.class, entry.getKey(), entry.getValue());
+        if (registeredLaserTile) {
+            ((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null)).remove(RenderingTileEntityLaser.class);
+            ((Map<?, ?>) field(TileEntity.class, "nameToClassMap").get(null)).remove("blueprint_test:laser_tile");
+        }
     }
 
     @Test
@@ -140,6 +165,112 @@ public class BlueprintPlacementTest {
                 .filter(BlueprintData.Cell::air)
                 .count());
         assertEquals(new BlockPos(-2, 0, 0), data.cells.get(0).relative);
+    }
+
+    @Test
+    public void laserPlateCapturePreservesPreferenceWithoutCopyingTheRunningBeamOrChangingTheSource() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos position = new BlockPos(20, 70, -15);
+        fixture.world.setBlock(position.x, position.y, position.z, laserPlate, 0, 2);
+        RenderingTileEntityLaser tile = (RenderingTileEntityLaser) fixture.world
+            .getTileEntity(position.x, position.y, position.z);
+        tile.realism = true;
+        tile.shouldRender = true;
+        tile.red = 0.8F;
+        tile.rotAxisY = 1;
+        tile.rotationAngle = 90;
+        BlueprintData saved = BlueprintData.decode(
+            BlueprintCapture.region(fixture.player, position, position)
+                .encode());
+        BlueprintData.Cell plate = saved.cells.get(0);
+        assertSame(Item.getItemFromBlock(laserPlate), plate.material.getItem());
+        assertEquals(1, plate.material.stackSize);
+        assertEquals("laserPlate", plate.settings.getString("adapter"));
+        assertTrue(plate.settings.getBoolean("realism"));
+        for (String runtime : new String[] { "shouldRender", "rgb_red", "rgb_green", "rgb_blue", "rotAxisX", "rotAxisY",
+            "rotAxisZ", "rotationAngle", "id", "x", "y", "z" }) assertFalse(runtime, plate.settings.hasKey(runtime));
+        assertTrue(
+            BlueprintState.contents(plate.settings)
+                .isEmpty());
+        assertTrue(tile.shouldRender);
+        assertEquals(0.8F, tile.red, 0);
+        assertEquals(90, tile.rotationAngle, 0);
+        assertSame(tile, fixture.world.getTileEntity(position.x, position.y, position.z));
+    }
+
+    @Test
+    public void laserPlateSurvivalPlacementRetainsExistingPlateAndReturnsItWhenRemoved() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos source = new BlockPos(20, 64, 0), target = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(source.x, source.y, source.z, laserPlate, 0, 2);
+        RenderingTileEntityLaser original = (RenderingTileEntityLaser) fixture.world
+            .getTileEntity(source.x, source.y, source.z);
+        original.realism = true;
+        original.shouldRender = true;
+        original.red = 0.8F;
+        original.rotationAngle = 90;
+        BlueprintData data = BlueprintCapture.region(fixture.player, source, source);
+        Item plateItem = Item.getItemFromBlock(laserPlate);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(plateItem, 2));
+        BlueprintPlacement.execute(fixture.player, new BlueprintPlan(fixture.player, data, target, 1));
+        RenderingTileEntityLaser placed = (RenderingTileEntityLaser) fixture.world
+            .getTileEntity(target.x, target.y, target.z);
+        assertTrue(placed.realism);
+        assertFalse(placed.shouldRender);
+        assertEquals(0, placed.red, 0);
+        assertEquals(0, placed.rotationAngle, 0);
+        assertEquals(1, count(fixture.player, plateItem));
+        assertTrue(original.shouldRender);
+
+        placed.shouldRender = true;
+        BlueprintPlan retained = new BlueprintPlan(fixture.player, data, target, 1);
+        assertEquals(1, retained.kept);
+        assertTrue(retained.bill.entries.isEmpty());
+        BlueprintPlacement.execute(fixture.player, retained);
+        assertSame(placed, fixture.world.getTileEntity(target.x, target.y, target.z));
+        assertTrue(placed.shouldRender);
+        assertEquals(1, count(fixture.player, plateItem));
+
+        BlueprintData empty = data(
+            new BlueprintData.Cell(new BlockPos(0, 0, 0), "minecraft:air", 0, null, new NBTTagCompound()));
+        BlueprintPlan removal = new BlueprintPlan(fixture.player, empty, target, 0);
+        assertEquals(1, removal.removed);
+        assertEquals(1, removal.returns.entries.size());
+        BlueprintPlacement.execute(fixture.player, removal);
+        assertSame(Blocks.air, fixture.world.getBlock(target.x, target.y, target.z));
+        assertEquals(2, count(fixture.player, plateItem));
+    }
+
+    @Test
+    public void failedPlacementRestoresExistingLaserPlateRuntimeAndReturnsPayments() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos target = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(0, 64, 0, laserPlate, 0, 2);
+        RenderingTileEntityLaser original = (RenderingTileEntityLaser) fixture.world.getTileEntity(0, 64, 0);
+        original.shouldRender = true;
+        original.realism = false;
+        original.green = 0.7F;
+        original.rotationAngle = 180;
+        BlueprintData.Cell plate = BlueprintState.capture(fixture.world, target, target, fixture.player);
+        NBTTagCompound preference = (NBTTagCompound) plate.settings.copy();
+        preference.setBoolean("realism", true);
+        BlueprintData desired = data(
+            new BlueprintData.Cell(plate.relative, plate.block, plate.meta, plate.material, preference),
+            cell(casing, 1));
+        Item casingItem = Item.getItemFromBlock(casing);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(casingItem));
+        fixture.world.fail = new BlockPos(1, 64, 0);
+        fixture.world.failBlock = casing;
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> BlueprintPlacement.execute(fixture.player, new BlueprintPlan(fixture.player, desired, target, 0)));
+        RenderingTileEntityLaser restored = (RenderingTileEntityLaser) fixture.world.getTileEntity(0, 64, 0);
+        assertTrue(restored.shouldRender);
+        assertFalse(restored.realism);
+        assertEquals(0.7F, restored.green, 0);
+        assertEquals(180, restored.rotationAngle, 0);
+        assertEquals(1, count(fixture.player, casingItem));
+        assertFalse(fixture.world.captureBlockSnapshots);
     }
 
     @Test
@@ -346,6 +477,70 @@ public class BlueprintPlacementTest {
     }
 
     @Test
+    public void matchingControllerAnchorsEveryRotationAtItsSavedCellIncludingRegionBlueprints() throws Exception {
+        Fixture fixture = new Fixture();
+        String threadName = Thread.currentThread()
+            .getName();
+        RunningController machine;
+        try {
+            Thread.currentThread()
+                .setName("Server thread");
+            machine = new RunningController();
+        } finally {
+            Thread.currentThread()
+                .setName(threadName);
+        }
+        RunningTile tile = allocate(RunningTile.class);
+        tile.setMetaTileID((short) 42);
+        field(BaseMetaTileEntity.class, "mMetaTileEntity").set(tile, machine);
+        machine.setBaseMetaTileEntity(tile);
+        BlockPos hit = new BlockPos(7, 64, -3), relative = new BlockPos(2, 1, -1);
+        fixture.world.setBlock(hit.x, hit.y, hit.z, casing, 0, 2);
+        fixture.world.setTileEntity(hit.x, hit.y, hit.z, tile);
+        fixture.world.ground = new MovingObjectPosition(hit.x, hit.y, hit.z, 2, Vec3.createVectorHelper(7.5, 64.5, -3));
+        NBTTagCompound settings = new NBTTagCompound();
+        settings.setString("adapter", "gt");
+        settings.setInteger("machine", 42);
+        settings.setBoolean("mainController", true);
+        BlueprintData data = new BlueprintData(
+            "region",
+            Arrays.asList(
+                new BlueprintData.Cell(
+                    relative,
+                    "blueprint_test:casing",
+                    0,
+                    new ItemStack(Item.getItemFromBlock(casing)),
+                    settings),
+                cell(casing, -8)),
+            false,
+            5);
+        ItemStack tool = ToolBagTestItems.ordinary(1);
+        for (int turns = 0; turns < 4; turns++) {
+            NBTTagCompound tag = new NBTTagCompound();
+            tag.setInteger("rotation", turns);
+            tag.setInteger("left", 20);
+            tag.setInteger("up", 10);
+            BlueprintTool.write(tool, tag);
+            int rotation = BlueprintTool.projectionRotation(fixture.player, tool, data);
+            assertEquals(Math.floorMod(3 + turns, 4), rotation);
+            BlockPos origin = BlueprintTool.anchor(fixture.player, tool, data, rotation);
+            assertEquals(hit, data.place(relative, origin, rotation));
+            // Moving the player does not move the controller while the same target remains in focus.
+            fixture.player.posX += 3;
+            fixture.player.rotationYaw += 30;
+            assertEquals(origin, BlueprintTool.anchor(fixture.player, tool, data, rotation));
+        }
+        NBTTagCompound disabled = BlueprintTool.tag(tool);
+        disabled.setBoolean("disableFocus", true);
+        BlueprintTool.write(tool, disabled);
+        assertNotEquals(hit, data.place(relative, BlueprintTool.anchor(fixture.player, tool, data, 0), 0));
+        disabled.setBoolean("disableFocus", false);
+        BlueprintTool.write(tool, disabled);
+        tile.setMetaTileID((short) 43);
+        assertNotEquals(hit, data.place(relative, BlueprintTool.anchor(fixture.player, tool, data, 0), 0));
+    }
+
+    @Test
     public void rectangularBlueprintActuallyPlacesAroundItsCenterInsteadOfItsCaptureCorner() throws Exception {
         Fixture fixture = new Fixture();
         fixture.player.capabilities.isCreativeMode = true;
@@ -532,7 +727,7 @@ public class BlueprintPlacementTest {
             new NBTTagCompound());
     }
 
-    private static TestBlock register(String name, TestBlock block, int id) throws Exception {
+    private static <T extends Block> T register(String name, T block, int id) throws Exception {
         for (Object[] entry : new Object[][] { { Block.blockRegistry, block },
             { Item.itemRegistry, new ItemBlock(block) } }) {
             Method method = entry[0].getClass()

@@ -1,0 +1,449 @@
+package dev.gtnh.factoryautomation.blueprint;
+
+import static org.junit.Assert.*;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+import com.google.common.collect.ImmutableSet;
+
+import appeng.api.networking.IGrid;
+import appeng.api.networking.crafting.ICraftingCPU;
+import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.storage.data.IAEStack;
+import appeng.core.AEConfig;
+import appeng.core.features.AEFeature;
+import appeng.me.cluster.implementations.CraftingCPUCluster;
+import appeng.util.inv.MEInventoryCrafting;
+import cpw.mods.fml.common.Loader;
+import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.item.MachineBlueprintItem;
+import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
+
+public class BlueprintBatchPatternTest {
+
+    private static Item previousPaper;
+    private static Loader previousLoader;
+    private static AEConfig previousConfig;
+    private static cpw.mods.fml.relauncher.Side previousSide;
+    private static MachineBlueprintItem previousTool;
+    private static Object previousSidedHandler;
+    private static final Map<Field, Object> seeded = new LinkedHashMap<>();
+
+    @BeforeClass
+    public static void setup() throws Exception {
+        ToolBagTestItems.initializeVanillaHelper();
+        previousSide = (cpw.mods.fml.relauncher.Side) field(cpw.mods.fml.relauncher.FMLRelaunchLog.class, "side")
+            .get(null);
+        field(cpw.mods.fml.relauncher.FMLRelaunchLog.class, "side").set(null, cpw.mods.fml.relauncher.Side.SERVER);
+        Field loaderField = field(Loader.class, "instance");
+        previousLoader = (Loader) loaderField.get(null);
+        if (previousLoader == null) {
+            Loader loader = allocate(Loader.class);
+            field(Loader.class, "namedMods").set(loader, Collections.emptyMap());
+            cpw.mods.fml.common.LoadController controller = allocate(cpw.mods.fml.common.LoadController.class);
+            cpw.mods.fml.common.ModMetadata metadata = new cpw.mods.fml.common.ModMetadata();
+            metadata.modId = "blueprint_test";
+            metadata.name = "Blueprint test";
+            cpw.mods.fml.common.DummyModContainer container = new cpw.mods.fml.common.DummyModContainer(metadata);
+            field(cpw.mods.fml.common.LoadController.class, "activeContainer").set(controller, container);
+            field(cpw.mods.fml.common.LoadController.class, "activeModList").set(controller, Collections.emptyList());
+            field(Loader.class, "modController").set(loader, controller);
+            loaderField.set(null, loader);
+        }
+        previousConfig = AEConfig.instance;
+        if (previousConfig == null) {
+            AEConfig config = allocate(AEConfig.class);
+            field(AEConfig.class, "featureFlags").set(config, java.util.EnumSet.noneOf(AEFeature.class));
+            config.grinderOres = new String[0];
+            config.maxCraftingSteps = 100000;
+            AEConfig.instance = config;
+        }
+        cpw.mods.fml.common.FMLCommonHandler common = cpw.mods.fml.common.FMLCommonHandler.instance();
+        Field sidedHandler = field(cpw.mods.fml.common.FMLCommonHandler.class, "sidedDelegate");
+        previousSidedHandler = sidedHandler.get(common);
+        sidedHandler.set(
+            common,
+            Proxy.newProxyInstance(
+                getLoader(),
+                new Class<?>[] { cpw.mods.fml.common.IFMLSidedHandler.class },
+                (proxy, method, args) -> method.getName()
+                    .equals("getSide") ? cpw.mods.fml.relauncher.Side.SERVER : null));
+        previousPaper = Items.paper;
+        if (Items.paper == null) setPaper(ToolBagTestItems.register(new Item()));
+        Item dummy = ToolBagTestItems.register(new Item());
+        Block block = new Block(Material.wood) {};
+        java.lang.reflect.Method add = Block.blockRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        add.setAccessible(true);
+        add.invoke(Block.blockRegistry, 3899, "blueprint_test:ae_bootstrap", block);
+        java.lang.reflect.Method addItem = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        addItem.setAccessible(true);
+        addItem.invoke(Item.itemRegistry, 3899, "blueprint_test:ae_bootstrap", new ItemBlock(block));
+        for (Class<?> vanilla : new Class<?>[] { Items.class, Blocks.class })
+            for (Field target : vanilla.getDeclaredFields()) {
+                if ((Item.class.isAssignableFrom(target.getType()) || Block.class.isAssignableFrom(target.getType()))
+                    && target.get(null) == null) {
+                    seeded.put(target, null);
+                    setStatic(target, Item.class.isAssignableFrom(target.getType()) ? dummy : block);
+                }
+            }
+        previousTool = FactoryAutomation.blueprintTool;
+        FactoryAutomation.blueprintTool = ToolBagTestItems.register(new MachineBlueprintItem());
+    }
+
+    @AfterClass
+    public static void cleanup() throws Exception {
+        setPaper(previousPaper);
+        field(Loader.class, "instance").set(null, previousLoader);
+        AEConfig.instance = previousConfig;
+        field(cpw.mods.fml.relauncher.FMLRelaunchLog.class, "side").set(null, previousSide);
+        FactoryAutomation.blueprintTool = previousTool;
+        field(cpw.mods.fml.common.FMLCommonHandler.class, "sidedDelegate")
+            .set(cpw.mods.fml.common.FMLCommonHandler.instance(), previousSidedHandler);
+        for (Map.Entry<Field, Object> entry : seeded.entrySet()) setStatic(entry.getKey(), entry.getValue());
+    }
+
+    @Test
+    public void patternSurvivesNativeCpuItemSerializationIncludingLargeCountsAndExactNbt() {
+        ItemStack first = ToolBagTestItems.ordinary(5000), second = ToolBagTestItems.ordinary(1);
+        second.setTagCompound(new NBTTagCompound());
+        second.getTagCompound()
+            .setString("configuration", "中文样板");
+        BlueprintBatchPattern pattern = new BlueprintBatchPattern("机器", Arrays.asList(first, second));
+        ItemStack saved = ItemStack.loadItemStackFromNBT(
+            pattern.getPattern()
+                .writeToNBT(new NBTTagCompound()));
+        BlueprintBatchPattern restored = (BlueprintBatchPattern) FactoryAutomation.blueprintTool
+            .getPatternForItem(saved, null);
+        assertEquals(pattern, restored);
+        assertEquals(5000, restored.getInputs()[0].getStackSize());
+        assertTrue(BlueprintState.matches(second, restored.getInputs()[1].getItemStack()));
+        assertEquals(1, restored.getOutputs().length);
+        assertTrue(BlueprintBatchPattern.isReceipt(restored.getOutputs()[0]));
+        assertTrue(
+            restored.getOutputs()[0].getItemStack()
+                .getDisplayName()
+                .contains("机器"));
+        assertNull(
+            FactoryAutomation.blueprintTool.getPatternForItem(new ItemStack(FactoryAutomation.blueprintTool), null));
+    }
+
+    @Test
+    public void preparationMediumReturnsAllPhysicalInputsToTheOwningCpuAndProducesNoPaper() throws Exception {
+        BlueprintBatchPattern pattern = new BlueprintBatchPattern(
+            "机器",
+            Arrays.asList(ToolBagTestItems.ordinary(22), ToolBagTestItems.ordinary(3)));
+        Cpu cpu = allocate(Cpu.class);
+        cpu.output = pattern.getOutputs()[0];
+        cpu.returned = new ArrayList<>();
+        ICraftingGrid crafting = (ICraftingGrid) Proxy.newProxyInstance(
+            getClass().getClassLoader(),
+            new Class<?>[] { ICraftingGrid.class },
+            (proxy, method, args) -> method.getName()
+                .equals("getCpus") ? ImmutableSet.<ICraftingCPU>of(cpu) : null);
+        IGrid grid = (IGrid) Proxy.newProxyInstance(
+            getClass().getClassLoader(),
+            new Class<?>[] { IGrid.class },
+            (proxy, method, args) -> crafting);
+        MEInventoryCrafting materials = new MEInventoryCrafting(new appeng.container.ContainerNull(), 2, 1);
+        materials.setInventorySlotContents(0, pattern.getInputs()[0].copy());
+        materials.setInventorySlotContents(1, pattern.getInputs()[1].copy());
+        assertTrue(
+            pattern.mediums(grid)
+                .get(0)
+                .pushPattern(pattern, materials));
+        assertEquals(2, cpu.returned.size());
+        assertEquals(
+            22,
+            cpu.returned.get(0)
+                .getStackSize());
+        assertEquals(
+            3,
+            cpu.returned.get(1)
+                .getStackSize());
+        for (IAEStack<?> item : cpu.returned) assertFalse(BlueprintBatchPattern.isReceipt(item));
+        cpu.output = new BlueprintBatchPattern("另一任务", Collections.singletonList(ToolBagTestItems.ordinary(1)))
+            .getOutputs()[0];
+        assertFalse(
+            pattern.mediums(grid)
+                .get(0)
+                .pushPattern(pattern, materials));
+        assertEquals(2, cpu.returned.size());
+    }
+
+    @Test
+    public void nativeCalculatorCombinesEveryShortageAndReservesExistingFinalMaterials() throws Exception {
+        ItemStack raw = ToolBagTestItems.ordinary(16);
+        ItemStack first = ToolBagTestItems.ordinary(22), second = ToolBagTestItems.ordinary(3);
+        appeng.util.item.ItemList stock = new appeng.util.item.ItemList();
+        stock.add(appeng.util.item.AEItemStack.create(raw));
+        ItemStack existing = first.copy();
+        existing.stackSize = 50;
+        stock.add(appeng.util.item.AEItemStack.create(existing));
+        appeng.api.storage.IMEMonitor<?> monitor = (appeng.api.storage.IMEMonitor<?>) Proxy.newProxyInstance(
+            getLoader(),
+            new Class<?>[] { appeng.api.storage.IMEMonitor.class },
+            (proxy, method, args) -> {
+                if (method.getName()
+                    .equals("getAvailableItems")) {
+                    appeng.api.storage.data.IItemList list = (appeng.api.storage.data.IItemList) args[0];
+                    for (appeng.api.storage.data.IAEItemStack item : stock) list.addStorage(item);
+                    return list;
+                }
+                if (method.getName()
+                    .equals("getStorageList")) return stock;
+                throw new AssertionError(method.toString());
+            });
+        appeng.api.storage.IMEMonitor<?> emptyMonitor = (appeng.api.storage.IMEMonitor<?>) Proxy.newProxyInstance(
+            getLoader(),
+            new Class<?>[] { appeng.api.storage.IMEMonitor.class },
+            (proxy, method, args) -> method.getName()
+                .equals("getStorageList") ? new appeng.util.item.FluidList() : null);
+        appeng.api.networking.storage.IStorageGrid storage = (appeng.api.networking.storage.IStorageGrid) Proxy
+            .newProxyInstance(
+                getLoader(),
+                new Class<?>[] { appeng.api.networking.storage.IStorageGrid.class },
+                (proxy, method, args) -> method.getName()
+                    .equals("getItemInventory")
+                    || args != null && args.length == 1
+                        && args[0] == appeng.util.item.AEItemStack.create(raw)
+                            .getStackType() ? monitor : emptyMonitor);
+        appeng.api.networking.crafting.ICraftingPatternDetails recipeA = recipe(raw, first, 2);
+        appeng.api.networking.crafting.ICraftingPatternDetails recipeB = recipe(raw, second, 1);
+        com.google.common.collect.ImmutableMap<IAEStack<?>, com.google.common.collect.ImmutableList<appeng.api.networking.crafting.ICraftingPatternDetails>> patterns = com.google.common.collect.ImmutableMap
+            .of(
+                recipeA.getOutputs()[0],
+                com.google.common.collect.ImmutableList.of(recipeA),
+                recipeB.getOutputs()[0],
+                com.google.common.collect.ImmutableList.of(recipeB));
+        ICraftingGrid crafting = (ICraftingGrid) Proxy
+            .newProxyInstance(getLoader(), new Class<?>[] { ICraftingGrid.class }, (proxy, method, args) -> {
+                if (method.getName()
+                    .equals("getCraftingMultiPatterns")) return patterns;
+                if (method.getName()
+                    .equals("canEmitFor")) return false;
+                throw new AssertionError(method.toString());
+            });
+        IGrid grid = (IGrid) Proxy.newProxyInstance(
+            getLoader(),
+            new Class<?>[] { IGrid.class },
+            (proxy, method, args) -> args[0] == ICraftingGrid.class ? crafting : storage);
+        BlueprintCraftingJob job = new BlueprintCraftingJob(
+            allocate(net.minecraft.world.WorldServer.class),
+            grid,
+            new appeng.api.networking.security.BaseActionSource() {},
+            new BlueprintBatchPattern("机器", Arrays.asList(first, second)));
+        for (int i = 0; i < 100 && !job.isDone(); i++) job.simulateFor(10);
+        assertTrue(
+            job.getErrorMessage(),
+            job.getErrorMessage()
+                .isEmpty());
+        assertTrue(job.isDone());
+        assertFalse(job.isSimulation());
+        appeng.api.storage.data.IItemList<IAEStack<?>> plan = appeng.api.AEApi.instance()
+            .storage()
+            .createAEStackList();
+        job.populatePlan(plan);
+        IAEStack<?> plannedRaw = plan.findPrecise(appeng.util.item.AEItemStack.create(raw));
+        assertNotNull(plannedRaw);
+        assertEquals(14, plannedRaw.getStackSize()); // 11 batches of A + 3 batches of B share the same raw stock.
+        assertEquals(
+            22,
+            plan.findPrecise(appeng.util.item.AEItemStack.create(first))
+                .getCountRequestable());
+        assertEquals(
+            3,
+            plan.findPrecise(appeng.util.item.AEItemStack.create(second))
+                .getCountRequestable());
+        assertEquals(
+            50,
+            stock.findPrecise(appeng.util.item.AEItemStack.create(first))
+                .getStackSize());
+    }
+
+    private static ClassLoader getLoader() {
+        return BlueprintBatchPatternTest.class.getClassLoader();
+    }
+
+    private static appeng.api.networking.crafting.ICraftingPatternDetails recipe(ItemStack raw, ItemStack output,
+        int produced) {
+        appeng.api.storage.data.IAEItemStack[] inputs = { appeng.util.item.AEItemStack.create(raw)
+            .setStackSize(1) };
+        appeng.api.storage.data.IAEItemStack[] outputs = { appeng.util.item.AEItemStack.create(output)
+            .setStackSize(produced) };
+        ItemStack encoded = ToolBagTestItems.ordinary(1);
+        return (appeng.api.networking.crafting.ICraftingPatternDetails) Proxy.newProxyInstance(
+            getLoader(),
+            new Class<?>[] { appeng.api.networking.crafting.ICraftingPatternDetails.class },
+            (proxy, method, args) -> {
+                switch (method.getName()) {
+                    case "getInputs":
+                    case "getCondensedInputs":
+                    case "getAEInputs":
+                    case "getCondensedAEInputs":
+                        return inputs;
+                    case "getOutputs":
+                    case "getCondensedOutputs":
+                    case "getAEOutputs":
+                    case "getCondensedAEOutputs":
+                        return outputs;
+                    case "hashCode":
+                        return System.identityHashCode(proxy);
+                    case "equals":
+                        return proxy == args[0];
+                    case "toString":
+                        return "test recipe";
+                    case "getPattern":
+                        return encoded;
+                    case "getPriority":
+                        return 0;
+                    case "getOutput":
+                        return null;
+                    default:
+                        return false;
+                }
+            });
+    }
+
+    @Test
+    public void nativeCpuRestoresTheOwnerAndPreparedMaterialsAfterSaving() {
+        java.util.UUID owner = java.util.UUID.randomUUID();
+        BlueprintBatchPattern pattern = new BlueprintBatchPattern(
+            "机器",
+            Collections.singletonList(ToolBagTestItems.ordinary(5000)),
+            owner.toString());
+        SavedCpu cpu = new SavedCpu();
+        cpu.initialize(pattern.getOutputs()[0]);
+        cpu.addStorage(pattern.getInputs()[0].copy());
+        NBTTagCompound state = new NBTTagCompound();
+        cpu.writeToNBT(state);
+        SavedCpu restored = new SavedCpu();
+        restored.readFromNBT(state);
+        assertTrue(BlueprintBatchPattern.ownedBy(restored.getFinalMultiOutput(), owner));
+        assertEquals(
+            5000,
+            restored.getInventory()
+                .findPrecise(pattern.getInputs()[0])
+                .getStackSize());
+        assertNull(
+            restored.getInventory()
+                .findPrecise(pattern.getOutputs()[0]));
+    }
+
+    private static final class SavedCpu extends CraftingCPUCluster {
+
+        SavedCpu() {
+            super(null, null);
+        }
+
+        void initialize(appeng.api.storage.data.IAEItemStack output) {
+            finalOutput.init(output);
+        }
+
+        @Override
+        public net.minecraft.world.World getWorld() {
+            return null;
+        }
+    }
+
+    @Test
+    public void fakeCraftingHookMatchesBothChecksInThePinnedAeCpu() throws Exception {
+        int[] checks = { 0 };
+        new ClassReader("appeng.me.cluster.implementations.CraftingCPUCluster").accept(new ClassVisitor(Opcodes.ASM5) {
+
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String desc, String signature,
+                String[] exceptions) {
+                if (!name.equals("executeCrafting")) return null;
+                return new MethodVisitor(Opcodes.ASM5) {
+
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner, String name, String desc,
+                        boolean isInterface) {
+                        if (owner.equals("appeng/me/cluster/implementations/CraftingCPUCluster$finalOutput")
+                            && name.equals("isFakeCrafting")
+                            && desc.equals("()Z")) checks[0]++;
+                    }
+                };
+            }
+        }, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
+        assertEquals(2, checks[0]);
+    }
+
+    private static final class Cpu extends CraftingCPUCluster {
+
+        IAEStack<?> output;
+        List<IAEStack<?>> returned;
+
+        Cpu() {
+            super(null, null);
+        }
+
+        @Override
+        public IAEStack<?> getFinalMultiOutput() {
+            return output;
+        }
+
+        @Override
+        public void addStorage(IAEStack<?> input) {
+            returned.add(input);
+        }
+    }
+
+    private static <T> T allocate(Class<T> type) throws Exception {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        Field instance = unsafe.getDeclaredField("theUnsafe");
+        instance.setAccessible(true);
+        return type.cast(
+            unsafe.getMethod("allocateInstance", Class.class)
+                .invoke(instance.get(null), type));
+    }
+
+    private static Field field(Class<?> type, String name) throws Exception {
+        Field result = type.getDeclaredField(name);
+        result.setAccessible(true);
+        return result;
+    }
+
+    private static void setPaper(Item item) throws Exception {
+        setStatic(Items.class.getDeclaredField("paper"), item);
+    }
+
+    private static void setStatic(Field paper, Object item) throws Exception {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        Field instance = unsafe.getDeclaredField("theUnsafe");
+        instance.setAccessible(true);
+        Object allocator = instance.get(null);
+        Object base = unsafe.getMethod("staticFieldBase", Field.class)
+            .invoke(allocator, paper);
+        long offset = (Long) unsafe.getMethod("staticFieldOffset", Field.class)
+            .invoke(allocator, paper);
+        unsafe.getMethod("putObject", Object.class, long.class, Object.class)
+            .invoke(allocator, base, offset, item);
+    }
+}

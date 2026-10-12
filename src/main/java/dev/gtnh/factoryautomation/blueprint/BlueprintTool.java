@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -12,6 +13,9 @@ import net.minecraft.util.Vec3;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
+import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 
 public final class BlueprintTool {
 
@@ -38,6 +42,10 @@ public final class BlueprintTool {
 
     public static boolean regionMode(ItemStack stack) {
         return tag(stack).getBoolean("region");
+    }
+
+    public static boolean focusEnabled(ItemStack stack) {
+        return !tag(stack).getBoolean("disableFocus");
     }
 
     public static BlueprintData read(ItemStack stack) {
@@ -107,6 +115,11 @@ public final class BlueprintTool {
     }
 
     public static BlockPos anchor(EntityPlayer player, ItemStack stack, BlueprintData data, int turns) {
+        MovingObjectPosition hit = focusedController(player, stack, data);
+        if (hit != null) {
+            BlockPos relative = data.rotatedPosition(data.controller.relative, turns);
+            return new BlockPos(hit.blockX - relative.x, hit.blockY - relative.y, hit.blockZ - relative.z);
+        }
         NBTTagCompound tag = tag(stack);
         return BlueprintGeometry.inFront(
             player.posX,
@@ -121,6 +134,12 @@ public final class BlueprintTool {
     }
 
     private static int groundHeight(EntityPlayer player) {
+        MovingObjectPosition hit = trace(player);
+        return hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK ? hit.blockY + 1
+            : (int) Math.floor(player.boundingBox.minY);
+    }
+
+    private static MovingObjectPosition trace(EntityPlayer player) {
         // Forge 1.7.10 stores a 0.12 default eye offset on the client and 1.62 on the server. Normalize
         // from the feet, retaining changes to eye height, so both sides trace the same block.
         Vec3 eyes = Vec3.createVectorHelper(
@@ -128,7 +147,7 @@ public final class BlueprintTool {
             player.boundingBox.minY + 1.62F + (player.getEyeHeight() - player.getDefaultEyeHeight()),
             player.posZ);
         Vec3 look = player.getLook(1);
-        MovingObjectPosition hit = player.worldObj.func_147447_a(
+        return player.worldObj.func_147447_a(
             eyes,
             eyes.addVector(
                 look.xCoord * GROUND_TRACE_DISTANCE,
@@ -137,8 +156,19 @@ public final class BlueprintTool {
             false,
             true,
             false);
-        return hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK ? hit.blockY + 1
-            : (int) Math.floor(player.boundingBox.minY);
+    }
+
+    private static MovingObjectPosition focusedController(EntityPlayer player, ItemStack stack, BlueprintData data) {
+        if (!focusEnabled(stack) || data.controller == null) return null;
+        MovingObjectPosition hit = trace(player);
+        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
+            || !(player.worldObj.getTileEntity(hit.blockX, hit.blockY, hit.blockZ) instanceof BaseMetaTileEntity base)
+            || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase)
+            || base.getMetaTileID() != data.controller.settings.getInteger("machine")
+            || !data.controller.block.equals(
+                Block.blockRegistry.getNameForObject(player.worldObj.getBlock(hit.blockX, hit.blockY, hit.blockZ))))
+            return null;
+        return hit;
     }
 
     public static int rotation(ItemStack stack) {
@@ -146,6 +176,19 @@ public final class BlueprintTool {
     }
 
     public static int projectionRotation(EntityPlayer player, ItemStack stack, BlueprintData data) {
+        MovingObjectPosition hit = focusedController(player, stack, data);
+        if (hit != null) {
+            BaseMetaTileEntity base = (BaseMetaTileEntity) player.worldObj
+                .getTileEntity(hit.blockX, hit.blockY, hit.blockZ);
+            int facing = base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine
+                ? machine.getExtendedFacing()
+                    .getDirection()
+                    .ordinal()
+                : base.getFrontFacing()
+                    .ordinal();
+            for (int turns = 0; turns < 4; turns++) if (BlueprintGeometry.facing(data.frontFacing, turns) == facing)
+                return Math.floorMod(turns + rotation(stack), 4);
+        }
         return BlueprintGeometry.rotationTowardPlayer(data.frontFacing, player.rotationYaw, rotation(stack));
     }
 
