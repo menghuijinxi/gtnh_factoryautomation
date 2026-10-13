@@ -6,6 +6,7 @@ import com.google.common.base.Optional;
 
 import appeng.api.IAppEngApi;
 import appeng.core.api.ApiStorage;
+import appeng.core.features.registries.CellRegistry;
 import appeng.core.features.registries.SpecialComparisonRegistry;
 
 /**
@@ -17,6 +18,7 @@ public final class Api {
 
     private static final ApiStorage STORAGE = new ApiStorage();
     private static final SpecialComparisonRegistry COMPARISONS = new SpecialComparisonRegistry();
+    private static final CellRegistry CELLS = new CellRegistry();
     public static final IAppEngApi INSTANCE = view(IAppEngApi.class);
 
     private Api() {}
@@ -29,6 +31,8 @@ public final class Api {
                         return STORAGE;
                     case "specialComparison":
                         return COMPARISONS;
+                    case "cell":
+                        return CELLS;
                     case "maybeStack":
                         return Optional.absent();
                     case "definitions":

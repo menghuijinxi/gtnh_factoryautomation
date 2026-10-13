@@ -175,6 +175,133 @@ public class BlueprintBatchPatternTest {
     }
 
     @Test
+    public void wirelessMeOutputBusRestoresFourKCellAfterNativeSlotCallbackInitializesItsNbt() throws Exception {
+        dev.gtnh.factoryautomation.ae.wireless.WirelessOutputBus bus = wirelessOutputBus();
+        ItemStack cell = new ItemStack(fourKCell());
+        NBTTagCompound settings = cellSettings(cell);
+
+        BlueprintState.restoreContentsFor(bus, settings);
+
+        ItemStack installed = bus.getStackInSlot(0);
+        assertEquals(1, installed.stackSize);
+        assertTrue(BlueprintState.matches(cell, installed));
+        assertFalse(ItemStack.areItemStackTagsEqual(cell, installed));
+        assertNull(cell.getTagCompound());
+        assertTrue(restoredInventory(settings, BlueprintState.inventoriesFor(bus)));
+    }
+
+    @Test
+    public void olderBlueprintWithInitializedEmptyCellPassesFinalInventoryVerification() throws Exception {
+        dev.gtnh.factoryautomation.ae.wireless.WirelessOutputBus bus = wirelessOutputBus();
+        ItemStack cell = new ItemStack(fourKCell());
+        new appeng.me.storage.ItemCellInventory(cell, null);
+        cell.getTagCompound()
+            .setShort("it", (short) 0);
+        cell.getTagCompound()
+            .setLong("ic", 0);
+        NBTTagCompound settings = cellSettings(cell);
+        NBTTagCompound slot = settings.getTagList("inventories", 10)
+            .getCompoundTagAt(0)
+            .getTagList("slots", 10)
+            .getCompoundTagAt(0);
+        // Before canonicalization was introduced, stored blueprints retained AE's empty bookkeeping tags.
+        slot.setTag("item", cell.writeToNBT(new NBTTagCompound()));
+        NBTTagCompound original = (NBTTagCompound) settings.copy();
+
+        BlueprintState.restoreContentsFor(bus, settings);
+
+        assertTrue(restoredInventory(settings, BlueprintState.inventoriesFor(bus)));
+        assertEquals(original, settings);
+    }
+
+    @Test
+    public void nativeMeOutputCellRestorePreservesPartitionsContentsAndNameAndRejectsLostPhysicalState()
+        throws Exception {
+        dev.gtnh.factoryautomation.ae.wireless.WirelessOutputBus bus = wirelessOutputBus();
+        appeng.items.storage.ItemBasicStorageCell cellItem = fourKCell();
+        ItemStack cell = new ItemStack(cellItem).setStackDisplayName("农场产物");
+        cellItem.getConfigAEInventory(cell)
+            .putAEStackInSlot(0, appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(1)));
+        cellItem.getConfigAEInventory(cell)
+            .markDirty();
+        new appeng.me.storage.ItemCellInventory(cell, null).injectItems(
+            appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(3)),
+            appeng.api.config.Actionable.MODULATE,
+            null);
+        NBTTagCompound settings = cellSettings(cell);
+        BlueprintState.restoreContentsFor(bus, settings);
+        assertTrue(BlueprintState.matches(cell, bus.getStackInSlot(0)));
+        assertTrue(restoredInventory(settings, BlueprintState.inventoriesFor(bus)));
+
+        for (ItemStack rejected : new ItemStack[] { new ItemStack(cellItem), cell.copy()
+            .setStackDisplayName("不同名称"), new ItemStack(cellItem, 2) }) {
+            net.minecraft.inventory.InventoryBasic inventory = new net.minecraft.inventory.InventoryBasic(
+                "main",
+                true,
+                1) {
+
+                @Override
+                public void setInventorySlotContents(int index, ItemStack stack) {
+                    super.setInventorySlotContents(index, rejected.copy());
+                }
+            };
+            assertThrows(IllegalArgumentException.class, () -> BlueprintState.restoreContentsFor(inventory, settings));
+        }
+        NBTTagCompound differentCount = cellSettings(new ItemStack(cellItem, 2));
+        assertFalse(
+            restoredInventory(cellSettings(new ItemStack(cellItem)), differentCount.getTagList("inventories", 10)));
+    }
+
+    private static dev.gtnh.factoryautomation.ae.wireless.WirelessOutputBus wirelessOutputBus() throws Exception {
+        java.lang.reflect.Constructor<dev.gtnh.factoryautomation.ae.wireless.WirelessOutputBus> constructor = dev.gtnh.factoryautomation.ae.wireless.WirelessOutputBus.class
+            .getDeclaredConstructor(
+                String.class,
+                int.class,
+                String[].class,
+                gregtech.api.interfaces.ITexture[][][].class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(
+            "blueprint_test_wireless_output",
+            4,
+            new String[0],
+            new gregtech.api.interfaces.ITexture[0][][]);
+    }
+
+    private static boolean restoredInventory(NBTTagCompound expected, net.minecraft.nbt.NBTTagList inventories) {
+        NBTTagCompound actual = (NBTTagCompound) expected.copy();
+        actual.setTag("inventories", inventories);
+        return BlueprintState.restored(
+            new BlueprintData.Cell(
+                new dev.gtnh.factoryautomation.upgrade.BlockPos(0, 0, 0),
+                "test:bus",
+                0,
+                null,
+                expected),
+            new BlueprintData.Cell(
+                new dev.gtnh.factoryautomation.upgrade.BlockPos(0, 0, 0),
+                "test:bus",
+                0,
+                null,
+                actual));
+    }
+
+    private static NBTTagCompound cellSettings(ItemStack cell) {
+        NBTTagCompound settings = new NBTTagCompound();
+        net.minecraft.nbt.NBTTagList groups = new net.minecraft.nbt.NBTTagList();
+        NBTTagCompound group = new NBTTagCompound();
+        group.setString("name", "main");
+        net.minecraft.nbt.NBTTagList slots = new net.minecraft.nbt.NBTTagList();
+        NBTTagCompound slot = new NBTTagCompound();
+        slot.setInteger("slot", 0);
+        slot.setTag("item", BlueprintState.writeItem(cell));
+        slots.appendTag(slot);
+        group.setTag("slots", slots);
+        groups.appendTag(group);
+        settings.setTag("inventories", groups);
+        return settings;
+    }
+
+    @Test
     public void cellContentsPartitionsUpgradesAndNamesRemainExactRequirements() throws Exception {
         appeng.items.storage.ItemBasicStorageCell cell = fourKCell();
         ItemStack fresh = new ItemStack(cell);

@@ -88,9 +88,12 @@ public final class WebPresentation implements AutoCloseable {
                 .get("description"));
         item.addProperty("icon", "/api/v1/icons/" + entry.image);
         item.addProperty("presentationRevision", entry.image + "-" + entry.data.textHash);
-        item.addProperty(
-            "search",
-            entry.data.name + " " + WebJson.text(item, "registry", "") + " " + WebJson.text(item, "meta", ""));
+        // These are server catalog fields, not request strings: item metadata is a JSON number.
+        String registry = item.has("registry") ? item.get("registry")
+            .getAsString() : "";
+        String metadata = item.has("meta") ? item.get("meta")
+            .getAsString() : "";
+        item.addProperty("search", entry.data.name + " " + registry + " " + metadata);
         Map<String, Long> images = imageAccess.computeIfAbsent(player, ignored -> new LinkedHashMap<>());
         if (images.size() >= 8192 && !images.containsKey(entry.image)) images.remove(
             images.keySet()

@@ -7,6 +7,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
@@ -119,6 +121,101 @@ public class WebPresentationTest {
         request.addProperty("textHash", data.textHash);
         request.addProperty("size", png.length);
         return request;
+    }
+
+    @Test
+    public void ordinaryItemUploadSupportsNumericMetadataAndReadOnlyCatalogRequests() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        Item type = new Item() {
+
+            @Override
+            public String getItemStackDisplayName(ItemStack stack) {
+                return "Server default " + stack.getItemDamage();
+            }
+        }.setHasSubtypes(true);
+        java.lang.reflect.Method register = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        String registry = "webpresentation:item_" + UUID.randomUUID();
+        register.invoke(Item.itemRegistry, 31990, registry, type);
+        ItemStack stack = new ItemStack(type, 1, 32767);
+        JsonObject item = WebCatalog.describe(stack, 12234);
+        assertTrue(
+            item.getAsJsonPrimitive("meta")
+                .isNumber());
+        lookup(player, item);
+        JsonObject task = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertEquals(
+            32767,
+            task.get("meta")
+                .getAsInt());
+        byte[] png = PresentationCacheTest.png(0xff22aabb);
+        game(player, connection, begin(task, png, "客户端铜导线"), new byte[0]);
+        JsonObject chunk = command("chunk");
+        chunk.add("token", task.get("token"));
+        chunk.addProperty("offset", 0);
+        assertTrue(
+            game(player, connection, chunk, png).get("done")
+                .getAsBoolean());
+        JsonObject cached = lookup(player, item);
+        assertEquals(
+            "客户端铜导线",
+            cached.get("name")
+                .getAsString());
+        assertEquals(
+            32767,
+            cached.get("meta")
+                .getAsInt());
+        assertTrue(
+            cached.getAsJsonPrimitive("meta")
+                .isNumber());
+        assertEquals(
+            "/api/v1/icons/" + PresentationData.hash(png),
+            cached.get("icon")
+                .getAsString());
+        assertTrue(WebCatalog.matches(cached, "tdx"));
+        assertTrue(WebCatalog.matches(cached, "32767"));
+        WebPresentation.enter(player);
+        try {
+            JsonObject described = WebCatalog.describe(stack, 12234);
+            assertEquals(
+                "客户端铜导线",
+                described.get("name")
+                    .getAsString());
+            assertEquals(
+                "12234",
+                described.get("count")
+                    .getAsString());
+            assertEquals(
+                32767,
+                described.get("meta")
+                    .getAsInt());
+        } finally {
+            WebPresentation.leave();
+        }
+        WebUser user = new WebUser(player, "test");
+        JsonObject parameters = new JsonObject();
+        parameters.addProperty("q", "tongdaoxian");
+        CompletableFuture<JsonObject> response = WebPlatform
+            .request(user, "/api/v1/catalog/items", parameters, false, () -> true);
+        WebPlatform.pump();
+        assertEquals(
+            1,
+            response.get(5, TimeUnit.SECONDS)
+                .getAsJsonArray("items")
+                .size());
+        assertFalse(game(player, connection, command("poll"), new byte[0]).has("task"));
+        JsonObject numericInput = new JsonObject();
+        numericInput.addProperty("token", 123);
+        try {
+            WebJson.text(numericInput, "token", "");
+            fail("Untrusted request strings must still reject numbers");
+        } catch (WebFailure failure) {
+            assertEquals("invalid_request", failure.getMessage());
+        }
     }
 
     @Test

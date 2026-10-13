@@ -323,6 +323,8 @@ public final class BlueprintState {
     }
 
     public static NBTTagCompound writeItem(ItemStack item) {
+        // Air selections and removals have no material item, but still need a stable row/group key.
+        if (item == null) return new NBTTagCompound();
         NBTTagCompound tag = BlueprintItems.canonical(item)
             .writeToNBT(new NBTTagCompound());
         tag.setInteger("blueprintCount", item.stackSize);
@@ -468,8 +470,12 @@ public final class BlueprintState {
         for (int i = groups.tagCount() - 1; i >= 0; i--) {
             NBTTagList slots = groups.getCompoundTagAt(i)
                 .getTagList("slots", 10);
-            for (int j = slots.tagCount() - 1; j >= 0; j--)
-                if (item(slots.getCompoundTagAt(j)) == null) slots.removeTag(j);
+            for (int j = slots.tagCount() - 1; j >= 0; j--) {
+                NBTTagCompound slot = slots.getCompoundTagAt(j);
+                ItemStack stack = item(slot);
+                if (stack == null) slots.removeTag(j);
+                else slot.setTag("item", writeItem(stack));
+            }
             if (slots.tagCount() == 0) groups.removeTag(i);
         }
         // NBTTagList retains its element type after the last group is removed. An absent inventory in an NEI
@@ -530,7 +536,10 @@ public final class BlueprintState {
                 ItemStack item = item(slot);
                 inventory.setInventorySlotContents(index, ItemStack.copyItemStack(item));
                 ItemStack actual = inventory.getStackInSlot(index);
-                if (!ItemStack.areItemStacksEqual(item, actual))
+                // Native ME slot callbacks inspect storage cells and add empty bookkeeping NBT. Use the same
+                // physical-item identity as payment/capture, while requiring the exact supplied count.
+                if (item == null ? actual != null
+                    : actual == null || item.stackSize != actual.stackSize || !matches(item, actual))
                     throw new IllegalArgumentException("factoryautomation.blueprint.placement");
             }
             inventory.markDirty();

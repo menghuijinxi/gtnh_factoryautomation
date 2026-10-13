@@ -564,6 +564,36 @@ public class BlueprintPlacementTest {
     }
 
     @Test
+    public void blueprintWithInternalAirCanOpenConfirmationAndPlaceIntoEmptySpace() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.player.capabilities.isCreativeMode = true;
+        Object ids = field(net.minecraft.util.RegistryNamespaced.class, "underlyingIntegerMap").get(Item.itemRegistry);
+        java.util.List<Object> items = (java.util.List<Object>) field(
+            net.minecraft.util.ObjectIntIdentityMap.class,
+            "field_148748_b").get(ids);
+        int airId = Block.getIdFromBlock(Blocks.air);
+        Object previousAirItem = items.get(airId);
+        try {
+            // The real air block has no ItemBlock. Older fixtures registered a dummy item for air, hiding this bug.
+            items.set(airId, null);
+            assertNull(Item.getItemFromBlock(Blocks.air));
+            BlueprintData blueprint = data(
+                cell(casing, 0),
+                new BlueprintData.Cell(new BlockPos(1, 0, 0), "minecraft:air", 0, null, new NBTTagCompound()));
+            BlueprintPlan plan = new BlueprintPlan(fixture.player, blueprint, new BlockPos(0, 64, 0), 0);
+            plan.query(fixture.player);
+            assertTrue(
+                BlueprintSummary.create(plan, 1, "")
+                    .getBoolean("ready"));
+            BlueprintPlacement.execute(fixture.player, plan);
+            assertSame(casing, fixture.world.getBlock(0, 64, 0));
+            assertSame(Blocks.air, fixture.world.getBlock(1, 64, 0));
+        } finally {
+            items.set(airId, previousAirItem);
+        }
+    }
+
+    @Test
     public void partialPlacementInitializesNativeGtHatchAndRestoresItsInventory() throws Exception {
         nativeGtPlacement(false);
     }
