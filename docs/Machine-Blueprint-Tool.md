@@ -288,3 +288,15 @@ Java 25 执行 `scripts/build.ps1 -Tasks @('spotlessApply', 'test', 'build', '--
 Java 25 执行 `scripts/build.ps1 -ModVersion '0.9.10-dev' -Tasks @('spotlessApply', 'test', 'build', '--offline')` 通过，567 项测试零失败、零错误、零跳过，Spotless 和 Checkstyle 通过。新增原生 GT 放置回归使用真实 `ItemMachines.placeBlockAt`、`BaseMetaTileEntity` 和输入总线库存／保存加载路径；世界、网络发送与区块偏好初始化使用测试替身。NEI 布局空库存用例在修复前触发放置验收异常，修复后成功保留缺料时的输入总线；复制库存用例验证已支付物品被装入新方块。确认页用例验证失败后连续 100 tick 刷新仍保留具体诊断、材料退款一次、修复失败条件后再次执行成功。未启动完整 GTNH 游戏。
 
 构建产物为 `build/libs/factoryautomation-0.9.10-dev.jar`，发行字节码为 52，SHA-256：`437C5552BDCAC6DFE75400D7278C9C2ECCB7F15F5D244390B081ED46C1A7CDEC`。ChunkAPI 仅用于测试运行，不进入发行 JAR。本次未替换游戏实例。
+
+2026-10-13 NEI 蓝图导入修复（0.9.12-dev）：原导入白名单把非 GT 机器方块的 metadata 限制在 0～15，错误拒绝 GT 框架的扩展材料编号。本机加载 GT 5.09.54.183 和 BlockRenderer6343 1.4.23 的实际注册表，在原生 `TrackedDummyWorld` 中调用机器的生存建造接口，复现离心中枢二级的框架 metadata 129、放热壁炉的框架 metadata 163 被旧版拒绝。每类方块单独校验，未发现其他拒绝类型。
+
+现在按对应 ItemBlock、掉落损伤值与放置 metadata 映射校验，不使用原版四位 metadata 上限。NEI 完整布局读取提取为 `BlueprintPreview.capture`，按钮和原生验证调用同一实现，包含边界内的空气。失败聊天及日志保留具体方块、变体、坐标、导出／导入阶段与拒绝原因；导入坐标相对主方块。未知物品映射、错误 GT 机器 ID 和不匹配的变体仍拒绝，依旧不导入任意库存、拥有者或运行 NBT。
+
+Java 25 执行 `spotlessApply test build --offline` 通过，580 项测试零失败、零错误、零跳过，Spotless 和 Checkstyle 通过。回归覆盖原生 `BlockFrameBox`／`ItemFrames` 的扩展变体、压缩重载、内部空气、错误物品映射与变体拒绝、错误定位，以及显示名异常时的诊断回退。发行字节码仍为 52。
+
+原生整合验证在测试实例主菜单运行临时验证模组，各模组原生 `getSubItems` 枚举供 NEI `CreativeItemSource` 选材。修复版离心中枢二级包含 1,517 个非空气方块、4,913 个完整范围位置，蓝图压缩约 11 KiB；放热壁炉包含 6,022 个非空气方块、22,747 个完整范围位置，蓝图压缩约 45 KiB。两台机器的实际布局导出、服务端导入校验、蓝图仪保存／重载通过；分别调用 14 和 12 个预览贴图变体的解析，没有向外传播的异常。整合包原生 `PacketBuffer` 物品写入／读取往返通过，数据包分别为 5,982 和 16,142 字节，重读蓝图的完整位置数一致且缓冲区没有残留。原始及修复后记录及压缩蓝图保存于 `build/validation/blueprint-nei`。
+
+验证没有操作 NEI 页面上的 B 按钮、没有测试真实场景渲染或实际搭建事务。本机仅复现导入拒绝，尚未复现用户另一设备上的放热壁炉整机崩溃，不能断定该崩溃由 metadata 校验引起。临时验证模组中的 EtFuturum 更新检查启动绕过不进入发行 JAR；测试期间新建的专用空世界及配置调整均在结束后移至备份／恢复。
+
+构建产物为 `build/libs/factoryautomation-0.9.12-dev.jar`，SHA-256：`362C1418BE0A30C67CD53FA4126607AA5A34E716303A4EC83C9A94AFA5A25BD1`。测试结束后移除验证模组并恢复测试前的本模组 JAR 和两份配置；发行 JAR 留在项目构建目录。

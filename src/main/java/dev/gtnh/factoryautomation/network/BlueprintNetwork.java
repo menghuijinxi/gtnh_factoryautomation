@@ -113,7 +113,8 @@ public final class BlueprintNetwork {
                     } catch (RuntimeException failure) {
                         for (net.minecraft.util.IChatComponent line : BlueprintSummary.chatMessages(failure))
                             player.addChatMessage(line);
-                        FactoryAutomation.LOG.warn("NEI blueprint import rejected", failure);
+                        FactoryAutomation.LOG
+                            .warn("NEI blueprint import rejected: {}", BlueprintSummary.error(-1, failure), failure);
                     }
                 } else if (request.action >= 0 && request.action <= 8 && BlueprintTool.canProject(held)) {
                     BlueprintTool.adjust(held, request.action);

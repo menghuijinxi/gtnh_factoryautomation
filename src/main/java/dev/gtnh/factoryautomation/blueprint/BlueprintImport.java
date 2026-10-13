@@ -28,7 +28,11 @@ public final class BlueprintImport {
             key.removeTag("position");
             BlueprintData.Cell template = palette.get(key);
             if (template == null) {
-                template = validateCell(source);
+                try {
+                    template = validateCell(source);
+                } catch (RuntimeException failure) {
+                    throw BlueprintFailure.importing(failure, source);
+                }
                 palette.put(key, template);
             }
             NBTTagCompound settings = (NBTTagCompound) template.settings.copy();
@@ -45,12 +49,12 @@ public final class BlueprintImport {
 
     private static BlueprintData.Cell validateCell(BlueprintData.Cell source) {
         Block block = (Block) Block.blockRegistry.getObject(source.block);
-        if (block == null) throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+        if (block == null) throw BlueprintFailure.unsupported("nei_block", source.block);
         NBTTagCompound settings = new NBTTagCompound();
         ItemStack material = source.material == null ? null
             : new ItemStack(source.material.getItem(), 1, source.material.getItemDamage());
         if (source.air()) {
-            if (block != Blocks.air) throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+            if (block != Blocks.air) throw BlueprintFailure.unsupported("nei_material");
             material = null;
         } else if (block == GregTechAPI.sBlockMachines) {
             int id = source.settings.getInteger("machine");
@@ -58,17 +62,16 @@ public final class BlueprintImport {
                 || GregTechAPI.METATILEENTITIES[id] == null
                 || material == null
                 || material.getItem() != net.minecraft.item.Item.getItemFromBlock(block)
-                || material.getItemDamage() != id)
-                throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+                || material.getItemDamage() != id) throw BlueprintFailure.unsupported("nei_machine", id);
             IMetaTileEntity prototype = GregTechAPI.METATILEENTITIES[id];
             if (source.meta != prototype.getTileEntityBaseType())
-                throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+                throw BlueprintFailure.unsupported("nei_metadata", source.meta, prototype.getTileEntityBaseType());
             settings.setString("adapter", "gt");
             settings.setInteger("machine", id);
             NBTTagCompound config = new NBTTagCompound();
             int facing = source.settings.getCompoundTag("config")
                 .getByte("mFacing");
-            if (facing < 0 || facing > 5) throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+            if (facing < 0 || facing > 5) throw BlueprintFailure.unsupported("nei_facing", facing);
             config.setByte("mFacing", (byte) facing);
             if (prototype instanceof MTEMultiBlockBase) {
                 config.setByte("mMainFacing", (byte) facing);
@@ -80,15 +83,16 @@ public final class BlueprintImport {
             }
             settings.setTag("config", config);
         } else {
-            if (!(material != null && material.getItem() instanceof ItemBlock item && item.field_150939_a == block)
-                || source.meta > 15) throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+            if (!(material != null && material.getItem() instanceof ItemBlock item && item.field_150939_a == block))
+                throw BlueprintFailure.unsupported("nei_material");
+            // GT frames use extended metadata. Validate the actual item/block mapping, not vanilla's four bits.
             if (material.getItemDamage() != block.damageDropped(source.meta) && material.getItem()
                 .getMetadata(material.getItemDamage()) != source.meta)
-                throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+                throw BlueprintFailure.unsupported("nei_metadata", source.meta, material.getItemDamage());
             if (source.settings.getString("adapter")
                 .equals("laserPlate")) {
                 if (!(block instanceof gregtech.common.blocks.BlockLaser))
-                    throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
+                    throw BlueprintFailure.unsupported("nei_material");
                 settings.setString("adapter", "laserPlate");
                 settings.setBoolean("realism", true);
             }

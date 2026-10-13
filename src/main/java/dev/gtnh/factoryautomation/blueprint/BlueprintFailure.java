@@ -56,6 +56,36 @@ public final class BlueprintFailure extends IllegalArgumentException {
         return new BlueprintFailure(reason, arguments);
     }
 
+    static BlueprintFailure importing(RuntimeException failure, BlueprintData.Cell source) {
+        BlueprintFailure result = failure instanceof BlueprintFailure rejected ? rejected
+            : new BlueprintFailure(failure, "nei_import");
+        result.details.setString("stage", "factoryautomation.blueprint.stage.nei_import");
+        result.details.setString("position", source.relative.toString());
+        result.details.setString("block", source.block);
+        result.details.setInteger("meta", source.meta);
+        result.details.setString("fallback", source.block + ":" + source.meta);
+        try {
+            result.subject(source.material, null);
+        } catch (RuntimeException ignored) {
+            // A broken display name must not hide the rejected variant and its original validation failure.
+            result.details.removeTag("item");
+        }
+        return result;
+    }
+
+    static BlueprintFailure preview(RuntimeException failure, World world, BlockPos position) {
+        BlueprintFailure result = failure instanceof BlueprintFailure rejected ? rejected
+            : new BlueprintFailure(failure, "nei_export");
+        result.details.setString("stage", "factoryautomation.blueprint.stage.nei_export");
+        result.details.setString("position", position.toString());
+        try {
+            result.at(world, position);
+        } catch (RuntimeException ignored) {
+            result.details.removeTag("item");
+        }
+        return result;
+    }
+
     public BlueprintFailure subject(ItemStack stack, Object host) {
         if (stack != null) {
             ItemStack item = stack.copy();

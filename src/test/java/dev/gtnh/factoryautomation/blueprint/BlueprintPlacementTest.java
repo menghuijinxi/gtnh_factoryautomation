@@ -45,6 +45,7 @@ import org.junit.ClassRule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
@@ -66,7 +67,9 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.util.MultiblockTooltipBuilder;
+import gregtech.common.blocks.BlockFrameBox;
 import gregtech.common.blocks.BlockLaser;
+import gregtech.common.blocks.ItemFrames;
 import gregtech.common.tileentities.render.RenderingTileEntityLaser;
 
 /** Exercise the actual placement transaction against a bounded in-memory world, including native inventories. */
@@ -1395,6 +1398,78 @@ public class BlueprintPlacementTest {
             GregTechAPI.METATILEENTITIES[id] = previous;
             GregTechAPI.sBlockMachines = previousBlock;
         }
+    }
+
+    @Test
+    public void neiImportPreservesNativeExtendedFrameMetadataAndInteriorAir() throws Exception {
+        BlockFrameBox frame = allocate(BlockFrameBox.class);
+        field(Block.class, "blockMaterial").set(frame, Material.iron);
+        field(Block.class, "delegate").set(
+            frame,
+            Block.blockRegistry.getClass()
+                .getMethod("getDelegate", Object.class, Class.class)
+                .invoke(Block.blockRegistry, frame, Block.class));
+        int blockId = nextId++;
+        register("blueprint_test:frames", frame, blockId);
+        Method add = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        add.setAccessible(true);
+        add.invoke(Item.itemRegistry, blockId, "blueprint_test:frames", new ItemFrames(frame));
+        Fixture fixture = new Fixture();
+        fixture.world.setBlock(0, 64, 0, casing, 0, 2);
+        fixture.world.setBlock(2, 64, 0, frame, 347, 2);
+        BlueprintData preview = BlueprintPreview.capture(
+            fixture.world,
+            Arrays.asList(CoordinatePacker.pack(0, 64, 0), CoordinatePacker.pack(2, 64, 0)),
+            "NEI framed machine");
+        assertEquals(3, preview.cells.size());
+        assertTrue(
+            preview.cellAt(new BlockPos(1, 0, 0))
+                .air());
+        BlueprintData.Cell captured = preview.cellAt(new BlockPos(2, 0, 0));
+        assertEquals(347, captured.meta);
+        assertEquals(347, captured.material.getItemDamage());
+        BlueprintData decoded = BlueprintData.decode(preview.encode());
+        // Validate the real frame mapping without requiring a full GT controller registry bootstrap.
+        Method validate = BlueprintImport.class.getDeclaredMethod("validateCell", BlueprintData.Cell.class);
+        validate.setAccessible(true);
+        BlueprintData.Cell imported = (BlueprintData.Cell) validate.invoke(null, decoded.cellAt(new BlockPos(2, 0, 0)));
+        assertEquals(347, imported.meta);
+        assertEquals(captured.material.getItem(), imported.material.getItem());
+        assertEquals(347, imported.material.getItemDamage());
+        BlueprintData.Cell mismatched = new BlueprintData.Cell(
+            captured.relative,
+            captured.block,
+            captured.meta,
+            new ItemStack(captured.material.getItem(), 1, 348),
+            captured.settings);
+        BlueprintFailure rejected = assertThrows(
+            BlueprintFailure.class,
+            () -> BlueprintImport.validate(new BlueprintData("Forged frame", Collections.singletonList(mismatched))));
+        assertEquals(
+            "factoryautomation.blueprint.reason.nei_metadata",
+            rejected.details()
+                .getString("reason"));
+        assertFalse(
+            BlueprintSummary.chatMessages(rejected)
+                .isEmpty());
+    }
+
+    @Test
+    public void neiImportRejectsMismatchedMaterialsWithBlockPositionAndReason() {
+        BlueprintData.Cell forged = new BlueprintData.Cell(
+            new BlockPos(2, -1, 4),
+            "blueprint_test:other",
+            42,
+            new ItemStack(Item.getItemFromBlock(casing)),
+            new NBTTagCompound());
+        BlueprintFailure failure = assertThrows(BlueprintFailure.class, () -> BlueprintImport.validate(data(forged)));
+        NBTTagCompound details = failure.details();
+        assertEquals("blueprint_test:other", details.getString("block"));
+        assertEquals(42, details.getInteger("meta"));
+        assertEquals(forged.relative.toString(), details.getString("position"));
+        assertEquals("factoryautomation.blueprint.reason.nei_material", details.getString("reason"));
+        assertEquals("factoryautomation.blueprint.stage.nei_import", details.getString("stage"));
     }
 
     @Test
