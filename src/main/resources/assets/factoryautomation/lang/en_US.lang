@@ -203,6 +203,7 @@ factoryautomation.wireless.join_unavailable=Only your own numbers can be shared;
 tile.factoryautomation.wireless_storage_bus.name=Wireless ME Storage Bus
 tile.factoryautomation.wireless_fluid_storage_bus.name=Wireless ME Fluid Storage Bus
 tile.factoryautomation.wireless_fluid_export_bus.name=Wireless ME Fluid Export Bus
+tile.factoryautomation.wireless_fluid_import_bus.name=Wireless ME Fluid Import Bus
 tile.factoryautomation.wireless_io_port.name=Wireless ME IO Port
 tile.factoryautomation.wireless_import_bus.name=Wireless ME Import Bus (AE)
 tile.factoryautomation.wireless_export_bus.name=Wireless ME Export Bus (AE)

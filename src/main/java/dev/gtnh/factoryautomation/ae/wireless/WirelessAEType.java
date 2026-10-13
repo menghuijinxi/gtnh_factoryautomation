@@ -24,7 +24,8 @@ public enum WirelessAEType {
     IO_PORT("wireless_io_port", "", WirelessNativeTiles.IOPort.class),
     ENERGY_RECEIVER("wireless_energy_receiver", "", TileWirelessEnergyReceiver.class),
     INTERFACE_PART("wireless_interface_part", "ItemPart.Interface", TileWirelessBus.class),
-    DUAL_INTERFACE_PART("wireless_dual_interface_part", "ae2fc:part_fluid_interface", TileWirelessBus.class);
+    DUAL_INTERFACE_PART("wireless_dual_interface_part", "ae2fc:part_fluid_interface", TileWirelessBus.class),
+    FLUID_IMPORT_BUS("wireless_fluid_import_bus", "ae2fc:fluid_import_face", TileWirelessBus.class);
 
     public final String registryName;
     public final String busTexture;
@@ -46,6 +47,8 @@ public enum WirelessAEType {
             return Loader.isModLoaded("ae2fc") && GameRegistry.findItem("ae2fc", "part_fluid_interface") != null;
         if (this == FLUID_EXPORT_BUS)
             return Loader.isModLoaded("ae2fc") && GameRegistry.findItem("ae2fc", "part_fluid_export") != null;
+        if (this == FLUID_IMPORT_BUS)
+            return Loader.isModLoaded("ae2fc") && GameRegistry.findItem("ae2fc", "part_fluid_import") != null;
         return this != DUAL_INTERFACE && this != FLUID_STORAGE_BUS || Loader.isModLoaded("ae2fc");
     }
 
@@ -67,6 +70,7 @@ public enum WirelessAEType {
         if (this == DUAL_INTERFACE_PART) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_interface"));
         if (this == FLUID_STORAGE_BUS) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_storage_bus"));
         if (this == FLUID_EXPORT_BUS) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_export"));
+        if (this == FLUID_IMPORT_BUS) return new ItemStack(GameRegistry.findItem("ae2fc", "part_fluid_import"));
         IItemDefinition definition = switch (this) {
             case STORAGE_BUS -> AEApi.instance()
                 .definitions()
