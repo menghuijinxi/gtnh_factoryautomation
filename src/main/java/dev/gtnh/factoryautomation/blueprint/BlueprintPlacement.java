@@ -26,10 +26,11 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 
-/** Bounded server-thread transaction: nothing is dismantled until all payments have been obtained. */
+/** Commit the subset supported by current materials, with rollback and payments limited to that subset. */
 public final class BlueprintPlacement {
 
     private static final ThreadLocal<Boolean> ACTIVE = new ThreadLocal<>();
+    private static final ThreadLocal<BlueprintBuild> BUILD = new ThreadLocal<>();
 
     private BlueprintPlacement() {}
 
@@ -37,20 +38,27 @@ public final class BlueprintPlacement {
         return Boolean.TRUE.equals(ACTIVE.get());
     }
 
-    public static void execute(EntityPlayerMP player, BlueprintPlan approved) {
+    static boolean partial() {
+        return BUILD.get() != null && !BUILD.get().complete;
+    }
+
+    public static Result execute(EntityPlayerMP player, BlueprintPlan approved) {
         if (active() || player.worldObj.captureBlockSnapshots)
             throw new IllegalArgumentException("factoryautomation.blueprint.busy");
         BlueprintPlan plan = new BlueprintPlan(player, approved.data, approved.origin, approved.rotation);
         if (!approved.equivalent(plan)) throw new IllegalArgumentException("factoryautomation.blueprint.changed");
         plan.query(player);
-        if (!plan.bill.sufficient()) throw new IllegalArgumentException("factoryautomation.blueprint.missing");
+        BlueprintBuild build = new BlueprintBuild(plan);
+        if (build.changes.isEmpty()) return new Result(false, 0);
         World world = player.worldObj;
         Map<BlockPos, Backup> backups = new LinkedHashMap<>();
         List<ItemStack> payments = new ArrayList<>();
+        List<ItemStack> unused = new ArrayList<>();
         List<BlockPos> touched = new ArrayList<>();
         ACTIVE.set(true);
+        BUILD.set(build);
         try {
-            for (BlueprintPlan.Change change : plan.changes) {
+            for (BlueprintPlan.Change change : build.changes) {
                 BlockPos p = change.position;
                 if (!change.same && !change.old.air()
                     && MinecraftForge.EVENT_BUS.post(
@@ -70,7 +78,7 @@ public final class BlueprintPlacement {
                 throw new IllegalArgumentException("factoryautomation.blueprint.changed");
             if (!player.capabilities.isCreativeMode) {
                 IItemSource source = IItemSource.fromPlayer(player);
-                for (BlueprintBill.Entry entry : plan.bill.entries) {
+                for (BlueprintBill.Entry entry : build.bill.entries) {
                     Map<ItemStack, Integer> supplied = source
                         .take(stack -> BlueprintState.matches(entry.item, stack), false, entry.required);
                     for (Map.Entry<ItemStack, Integer> stock : supplied.entrySet()) {
@@ -88,7 +96,7 @@ public final class BlueprintPlacement {
                 throw new IllegalArgumentException("factoryautomation.blueprint.changed");
             world.captureBlockSnapshots = true;
             // Establish the entire structure before configuring inventories and notifying its neighbors.
-            for (BlueprintPlan.Change change : plan.changes) {
+            for (BlueprintPlan.Change change : build.changes) {
                 BlockPos p = change.position;
                 touched.add(p);
                 BlueprintState.clearContents(world.getTileEntity(p.x, p.y, p.z));
@@ -112,7 +120,7 @@ public final class BlueprintPlacement {
                 world.setBlockMetadataWithNotify(p.x, p.y, p.z, change.target.meta, 2);
             }
             List<BlockSnapshot> snapshots = new ArrayList<>();
-            for (BlueprintPlan.Change change : plan.changes) {
+            for (BlueprintPlan.Change change : build.changes) {
                 BlockPos p = change.position;
                 if (!change.target.air()) {
                     TileEntity tile = world.getTileEntity(p.x, p.y, p.z);
@@ -128,19 +136,19 @@ public final class BlueprintPlacement {
                     throw BlueprintState.error("permission", p);
             }
             if (snapshots.size() > 1 && MinecraftForge.EVENT_BUS.post(
-                new BlockEvent.MultiPlaceEvent(snapshots, backups.get(plan.changes.get(0).position).block, player)))
+                new BlockEvent.MultiPlaceEvent(snapshots, backups.get(build.changes.get(0).position).block, player)))
                 throw new IllegalArgumentException("factoryautomation.blueprint.permission");
             // All masters must finish configuration before mirrors cache their new MetaTileEntity instances.
-            for (BlueprintPlan.Change change : plan.changes) {
+            for (BlueprintPlan.Change change : build.changes) {
                 BlockPos p = change.position;
                 BlueprintInputMirror.finish(world.getTileEntity(p.x, p.y, p.z), change.target.settings);
             }
-            for (BlueprintPlan.Change change : plan.changes) {
+            for (BlueprintPlan.Change change : build.changes) {
                 BlueprintData.Cell actual = BlueprintState.capture(world, change.position, change.position, player);
                 if (!BlueprintState.restored(change.target, actual))
                     throw BlueprintState.error("placement", change.position);
             }
-            if (plan.data.machineCapture) {
+            if (plan.data.machineCapture && build.complete) {
                 BlockPos p = plan.data.place(new BlockPos(0, 0, 0), plan.origin, plan.rotation);
                 TileEntity controller = world.getTileEntity(p.x, p.y, p.z);
                 if (!(controller instanceof BaseMetaTileEntity base)
@@ -148,6 +156,9 @@ public final class BlueprintPlacement {
                     throw BlueprintState.error("placement", p);
                 if (!machine.checkStructure(true, base)) throw BlueprintState.error("unformed", p);
             }
+            // Missing expansion cards can leave some paid inventory slots inaccessible. Return those items.
+            build.recount();
+            if (!player.capabilities.isCreativeMode) unused.addAll(unusedPayments(payments, build.bill));
             payments.clear();
         } catch (RuntimeException failure) {
             boolean restored = true;
@@ -194,13 +205,49 @@ public final class BlueprintPlacement {
                 }
             } finally {
                 ACTIVE.remove();
+                BUILD.remove();
             }
         }
         // Refund old resources only after the world transaction commits. A refund must never trigger world rollback.
-        for (BlueprintBill.Entry entry : plan.returns.entries) {
+        for (BlueprintBill.Entry entry : build.returns.entries) {
             ItemStack item = entry.item.copy();
             item.stackSize = entry.required;
             give(player, item);
+        }
+        for (ItemStack item : unused) give(player, item);
+        return new Result(build.complete, build.changes.size());
+    }
+
+    private static List<ItemStack> unusedPayments(List<ItemStack> payments, BlueprintBill bill) {
+        BlueprintBill remaining = new BlueprintBill();
+        for (BlueprintBill.Entry entry : bill.entries) remaining.add(entry.item, entry.required);
+        List<ItemStack> unused = new ArrayList<>();
+        for (ItemStack payment : payments) {
+            int used = 0;
+            for (BlueprintBill.Entry entry : remaining.entries) if (BlueprintState.matches(entry.item, payment)) {
+                used = Math.min(payment.stackSize, entry.required);
+                entry.required -= used;
+                break;
+            }
+            if (used < payment.stackSize) {
+                ItemStack refund = payment.copy();
+                refund.stackSize -= used;
+                unused.add(refund);
+            }
+        }
+        for (BlueprintBill.Entry entry : remaining.entries)
+            if (entry.required > 0) throw new IllegalArgumentException("factoryautomation.blueprint.missing");
+        return unused;
+    }
+
+    public static final class Result {
+
+        public final boolean complete;
+        public final int placed;
+
+        private Result(boolean complete, int placed) {
+            this.complete = complete;
+            this.placed = placed;
         }
     }
 

@@ -323,7 +323,8 @@ public final class BlueprintState {
     }
 
     public static NBTTagCompound writeItem(ItemStack item) {
-        NBTTagCompound tag = item.writeToNBT(new NBTTagCompound());
+        NBTTagCompound tag = BlueprintItems.canonical(item)
+            .writeToNBT(new NBTTagCompound());
         tag.setInteger("blueprintCount", item.stackSize);
         return tag;
     }
@@ -359,7 +360,8 @@ public final class BlueprintState {
     public static boolean matches(ItemStack first, ItemStack second) {
         return first != null && second != null
             && first.isItemEqual(second)
-            && ItemStack.areItemStackTagsEqual(first, second);
+            && (ItemStack.areItemStackTagsEqual(first, second)
+                || ItemStack.areItemStackTagsEqual(BlueprintItems.canonical(first), BlueprintItems.canonical(second)));
     }
 
     public static boolean same(BlueprintData.Cell expected, BlueprintData.Cell actual) {
@@ -450,12 +452,32 @@ public final class BlueprintState {
                 || expected.settings.getBoolean("realism") != actual.settings.getBoolean("realism")))
             return false;
         if (!BlueprintInputMirror.restored(expected.settings, actual.settings)) return false;
-        if (BlueprintParts.isMultipart(expected.settings)) return BlueprintParts.parts(expected.settings)
-            .equals(BlueprintParts.parts(actual.settings))
-            && BlueprintParts.facades(expected.settings)
-                .equals(BlueprintParts.facades(actual.settings));
-        return expected.settings.getTagList("inventories", 10)
-            .equals(actual.settings.getTagList("inventories", 10));
+        if (BlueprintParts.isMultipart(expected.settings))
+            return BlueprintParts.parts(physicalInventories(expected.settings))
+                .equals(BlueprintParts.parts(physicalInventories(actual.settings)))
+                && BlueprintParts.facades(expected.settings)
+                    .equals(BlueprintParts.facades(actual.settings));
+        return physicalInventories(expected.settings).getTagList("inventories", 10)
+            .equals(physicalInventories(actual.settings).getTagList("inventories", 10));
+    }
+
+    // Empty slot counts depend on installed capacity cards; verify every physical item, ignoring only empty slots.
+    private static NBTTagCompound physicalInventories(NBTTagCompound settings) {
+        NBTTagCompound result = (NBTTagCompound) settings.copy();
+        NBTTagList groups = result.getTagList("inventories", 10);
+        for (int i = groups.tagCount() - 1; i >= 0; i--) {
+            NBTTagList slots = groups.getCompoundTagAt(i)
+                .getTagList("slots", 10);
+            for (int j = slots.tagCount() - 1; j >= 0; j--)
+                if (item(slots.getCompoundTagAt(j)) == null) slots.removeTag(j);
+            if (slots.tagCount() == 0) groups.removeTag(i);
+        }
+        NBTTagList parts = result.getTagList("parts", 10);
+        for (int i = 0; i < parts.tagCount(); i++) {
+            NBTTagCompound part = parts.getCompoundTagAt(i);
+            part.setTag("settings", physicalInventories(part.getCompoundTag("settings")));
+        }
+        return result;
     }
 
     public static void clearContents(TileEntity tile) {
@@ -496,6 +518,10 @@ public final class BlueprintState {
             for (int j = 0; j < slots.tagCount(); j++) {
                 NBTTagCompound slot = slots.getCompoundTagAt(j);
                 int index = slot.getInteger("slot");
+                if (index >= inventory.getSizeInventory() && BlueprintPlacement.partial()) {
+                    slots.removeTag(j--);
+                    continue;
+                }
                 if (index < 0 || index >= inventory.getSizeInventory())
                     throw new IllegalArgumentException("factoryautomation.blueprint.placement");
                 ItemStack item = item(slot);

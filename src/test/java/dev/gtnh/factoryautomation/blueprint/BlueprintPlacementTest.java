@@ -74,6 +74,7 @@ public class BlueprintPlacementTest {
     private static TestBlock chest;
     private static BlockLaser laserPlate;
     private static boolean registeredLaserTile;
+    private static boolean registeredExpandingChest;
     private static int nextId = 3900;
 
     @BeforeClass
@@ -86,6 +87,12 @@ public class BlueprintPlacementTest {
         casing = register("blueprint_test:casing", new TestBlock(Material.wood, false), nextId++);
         other = register("blueprint_test:other", new TestBlock(Material.wood, false), nextId++);
         chest = register("blueprint_test:chest", new TestBlock(Material.wood, true), nextId++);
+        if (!((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null)).containsKey(ExpandingChest.class)) {
+            Method mapping = TileEntity.class.getDeclaredMethod("addMapping", Class.class, String.class);
+            mapping.setAccessible(true);
+            mapping.invoke(null, ExpandingChest.class, "blueprint_test:expanding_chest");
+            registeredExpandingChest = true;
+        }
         // Skip the native block constructor's GameRegistry calls, but use its real tile factory and block methods.
         laserPlate = allocate(BlockLaser.class);
         field(Block.class, "blockMaterial").set(laserPlate, Material.iron);
@@ -144,6 +151,10 @@ public class BlueprintPlacementTest {
         if (registeredLaserTile) {
             ((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null)).remove(RenderingTileEntityLaser.class);
             ((Map<?, ?>) field(TileEntity.class, "nameToClassMap").get(null)).remove("blueprint_test:laser_tile");
+        }
+        if (registeredExpandingChest) {
+            ((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null)).remove(ExpandingChest.class);
+            ((Map<?, ?>) field(TileEntity.class, "nameToClassMap").get(null)).remove("blueprint_test:expanding_chest");
         }
     }
 
@@ -398,19 +409,103 @@ public class BlueprintPlacementTest {
     }
 
     @Test
-    public void missingMaterialsAndChangedConfirmationNeverModifyTheWorld() throws Exception {
+    public void missingMaterialsPlaceAvailableBlocksAndTopUpWithoutPayingTwice() throws Exception {
         Fixture fixture = new Fixture();
         BlueprintData data = data(cell(casing, 0), cell(casing, 1));
         fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(casing), 1));
         BlueprintPlan plan = new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0);
         plan.query(fixture.player);
         assertFalse(plan.bill.sufficient());
-        assertThrows(IllegalArgumentException.class, () -> BlueprintPlacement.execute(fixture.player, plan));
-        assertTrue(fixture.world.blocks.isEmpty());
+        assertTrue(
+            BlueprintSummary.create(plan, 1, "")
+                .getBoolean("ready"));
+        BlueprintPlacement.Result first = BlueprintPlacement.execute(fixture.player, plan);
+        assertFalse(first.complete);
+        assertEquals(1, first.placed);
+        assertSame(casing, fixture.world.getBlock(0, 64, 0));
+        assertSame(Blocks.air, fixture.world.getBlock(1, 64, 0));
+        assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+
+        BlueprintPlan remaining = new BlueprintPlan(fixture.player, data, plan.origin, 0);
+        assertEquals(1, remaining.bill.entries.get(0).required);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(casing), 1));
+        assertTrue(BlueprintPlacement.execute(fixture.player, remaining).complete);
+        assertSame(casing, fixture.world.getBlock(1, 64, 0));
+        assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+        assertTrue(
+            BlueprintPlacement
+                .execute(fixture.player, new BlueprintPlan(fixture.player, data, plan.origin, 0)).complete);
+        assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+    }
+
+    @Test
+    public void changedConfirmationNeverModifiesTheWorldOrConsumesMaterials() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(casing), 1));
+        BlueprintPlan plan = new BlueprintPlan(
+            fixture.player,
+            data(cell(casing, 0), cell(casing, 1)),
+            new BlockPos(0, 64, 0),
+            0);
         fixture.world.setBlock(1, 64, 0, other, 0, 2);
         assertThrows(IllegalArgumentException.class, () -> BlueprintPlacement.execute(fixture.player, plan));
         assertSame(other, fixture.world.getBlock(1, 64, 0));
         assertEquals(1, fixture.player.inventory.getStackInSlot(0).stackSize);
+    }
+
+    @Test
+    public void noAvailableBlockLeavesReplacementAndItsInventoryUntouched() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        TileEntityChest inventory = (TileEntityChest) fixture.world.getTileEntity(0, 64, 0);
+        ItemStack lens = ToolBagTestItems.ordinary(8);
+        inventory.setInventorySlotContents(2, lens);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(other), 1));
+        BlueprintPlan plan = new BlueprintPlan(
+            fixture.player,
+            data(cell(casing, 0), cell(other, 1)),
+            new BlockPos(0, 64, 0),
+            0);
+        plan.query(fixture.player);
+        NBTTagCompound summary = BlueprintSummary.create(plan, 1, "");
+        assertEquals(0, summary.getInteger("replaced"));
+        assertEquals(1, summary.getInteger("added"));
+        assertEquals(
+            2,
+            summary.getTagList("rows", 10)
+                .tagCount());
+        BlueprintPlacement.Result result = BlueprintPlacement.execute(fixture.player, plan);
+        assertFalse(result.complete);
+        assertSame(chest, fixture.world.getBlock(0, 64, 0));
+        assertSame(inventory, fixture.world.getTileEntity(0, 64, 0));
+        assertEquals(8, inventory.getStackInSlot(2).stackSize);
+        assertSame(other, fixture.world.getBlock(1, 64, 0));
+        assertEquals(0, count(fixture.player, lens.getItem()));
+        assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
+    }
+
+    @Test
+    public void missingEverythingLeavesNewPositionsEmptyAndDisablesConfirmation() throws Exception {
+        Fixture fixture = new Fixture();
+        BlueprintPlan plan = new BlueprintPlan(fixture.player, data(cell(casing, 0)), new BlockPos(0, 64, 0), 0);
+        plan.query(fixture.player);
+        assertFalse(
+            BlueprintSummary.create(plan, 1, "")
+                .getBoolean("ready"));
+        assertEquals(0, BlueprintPlacement.execute(fixture.player, plan).placed);
+        assertTrue(fixture.world.blocks.isEmpty());
+    }
+
+    @Test
+    public void partialMachineCaptureDoesNotRequireTheUnfinishedStructureToForm() throws Exception {
+        Fixture fixture = new Fixture();
+        BlueprintData data = new BlueprintData("machine", Arrays.asList(cell(casing, 0), cell(casing, 1)), true);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(casing), 1));
+        BlueprintPlacement.Result result = BlueprintPlacement
+            .execute(fixture.player, new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0));
+        assertFalse(result.complete);
+        assertSame(casing, fixture.world.getBlock(0, 64, 0));
+        assertSame(Blocks.air, fixture.world.getBlock(1, 64, 0));
     }
 
     @Test
@@ -662,6 +757,29 @@ public class BlueprintPlacementTest {
     }
 
     @Test
+    public void partialPlacementFailureRollsBackOnlyAttemptedPositionsAndRefundsPaidMaterials() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(casing), 2));
+        fixture.world.setBlock(0, 64, 0, other, 0, 2);
+        fixture.world.setBlock(2, 64, 0, other, 0, 2);
+        fixture.world.fail = new BlockPos(1, 64, 0);
+        fixture.world.failBlock = casing;
+        BlueprintPlan plan = new BlueprintPlan(
+            fixture.player,
+            data(cell(casing, 0), cell(casing, 1), cell(casing, 2)),
+            new BlockPos(0, 64, 0),
+            0);
+        assertThrows(IllegalArgumentException.class, () -> BlueprintPlacement.execute(fixture.player, plan));
+        assertSame(other, fixture.world.getBlock(0, 64, 0));
+        assertSame(Blocks.air, fixture.world.getBlock(1, 64, 0));
+        assertSame(other, fixture.world.getBlock(2, 64, 0));
+        assertEquals(2, count(fixture.player, Item.getItemFromBlock(casing)));
+        assertEquals(0, count(fixture.player, Item.getItemFromBlock(other)));
+        assertFalse(BlueprintPlacement.active());
+        assertFalse(BlueprintPlacement.partial());
+    }
+
+    @Test
     public void sameChestCreditsExistingItemsAndRestoresBlueprintSlotCounts() throws Exception {
         Fixture fixture = new Fixture();
         fixture.world.setBlock(0, 64, 0, chest, 0, 2);
@@ -680,6 +798,77 @@ public class BlueprintPlacementTest {
         assertEquals(8, inventory.getStackInSlot(2).stackSize);
         assertEquals(0, count(fixture.player, lens.getItem()));
         assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
+    }
+
+    @Test
+    public void newChestFillsOnlyAvailableContentsAndLaterRetainsThemWhenToppingUp() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos source = new BlockPos(10, 64, 0), origin = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(source.x, source.y, source.z, chest, 0, 2);
+        ItemStack lens = ToolBagTestItems.ordinary(8);
+        ((TileEntityChest) fixture.world.getTileEntity(source.x, source.y, source.z)).setInventorySlotContents(2, lens);
+        BlueprintData data = data(BlueprintState.capture(fixture.world, source, source, fixture.player));
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(chest), 1));
+        fixture.player.inventory.setInventorySlotContents(1, new ItemStack(lens.getItem(), 3));
+        assertFalse(
+            BlueprintPlacement.execute(fixture.player, new BlueprintPlan(fixture.player, data, origin, 0)).complete);
+        TileEntityChest placed = (TileEntityChest) fixture.world.getTileEntity(0, 64, 0);
+        assertEquals(3, placed.getStackInSlot(2).stackSize);
+        assertEquals(0, count(fixture.player, lens.getItem()));
+        assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
+        BlueprintPlan remaining = new BlueprintPlan(fixture.player, data, origin, 0);
+        assertEquals(5, remaining.bill.entries.get(0).required);
+        fixture.player.inventory.setInventorySlotContents(1, new ItemStack(lens.getItem(), 5));
+        assertTrue(BlueprintPlacement.execute(fixture.player, remaining).complete);
+        assertSame(placed, fixture.world.getTileEntity(0, 64, 0));
+        assertEquals(8, placed.getStackInSlot(2).stackSize);
+        assertEquals(
+            8,
+            ((TileEntityChest) fixture.world.getTileEntity(source.x, source.y, source.z)).getStackInSlot(2).stackSize);
+    }
+
+    @Test
+    public void unavailableInventoryReplacementKeepsTheExistingItemInsteadOfReturningIt() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        TileEntityChest inventory = (TileEntityChest) fixture.world.getTileEntity(0, 64, 0);
+        ItemStack wanted = ToolBagTestItems.ordinary(1), existing = ToolBagTestItems.ordinary(4);
+        inventory.setInventorySlotContents(2, wanted);
+        BlueprintData data = data(
+            BlueprintState.capture(fixture.world, new BlockPos(0, 64, 0), new BlockPos(0, 64, 0), fixture.player));
+        inventory.setInventorySlotContents(2, existing);
+        assertFalse(
+            BlueprintPlacement
+                .execute(fixture.player, new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0)).complete);
+        assertTrue(ItemStack.areItemStacksEqual(existing, inventory.getStackInSlot(2)));
+        assertEquals(0, count(fixture.player, existing.getItem()));
+    }
+
+    @Test
+    public void unavailableCapacityCardDefersExcessSlotsAndRefundsTheirPaidContents() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        ExpandingChest inventory = new ExpandingChest();
+        fixture.world.setTileEntity(0, 64, 0, inventory);
+        ItemStack card = ToolBagTestItems.ordinary(1), pattern = ToolBagTestItems.ordinary(1);
+        inventory.setInventorySlotContents(0, card);
+        inventory.setInventorySlotContents(4, pattern);
+        BlueprintData data = data(
+            BlueprintState.capture(fixture.world, new BlockPos(0, 64, 0), new BlockPos(0, 64, 0), fixture.player));
+        inventory.setInventorySlotContents(4, null);
+        inventory.setInventorySlotContents(0, null);
+        fixture.player.inventory.setInventorySlotContents(0, pattern.copy());
+        assertFalse(
+            BlueprintPlacement
+                .execute(fixture.player, new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0)).complete);
+        assertNull(inventory.getStackInSlot(4));
+        assertEquals(1, count(fixture.player, pattern.getItem()));
+        fixture.player.inventory.setInventorySlotContents(1, card.copy());
+        assertTrue(
+            BlueprintPlacement
+                .execute(fixture.player, new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0)).complete);
+        assertTrue(BlueprintState.matches(pattern, inventory.getStackInSlot(4)));
+        assertEquals(0, count(fixture.player, pattern.getItem()));
     }
 
     private static int count(EntityPlayerMP player, Item item) {
@@ -904,6 +1093,26 @@ public class BlueprintPlacementTest {
         @Override
         public TileEntity createTileEntity(World world, int meta) {
             return inventory ? new TileEntityChest() : null;
+        }
+    }
+
+    private static final class ExpandingChest extends TileEntityChest {
+
+        private boolean loading;
+
+        @Override
+        public void readFromNBT(NBTTagCompound tag) {
+            loading = true;
+            try {
+                super.readFromNBT(tag);
+            } finally {
+                loading = false;
+            }
+        }
+
+        @Override
+        public int getSizeInventory() {
+            return loading || getStackInSlot(0) != null ? 6 : 3;
         }
     }
 

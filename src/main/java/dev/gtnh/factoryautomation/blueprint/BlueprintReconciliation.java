@@ -26,7 +26,7 @@ public final class BlueprintReconciliation {
         for (ItemStack item : current.values()) if (item != null) returned.add(item, item.stackSize);
     }
 
-    private static Map<String, ItemStack> slots(NBTTagCompound settings) {
+    static Map<String, ItemStack> slots(NBTTagCompound settings) {
         Map<String, ItemStack> items = new LinkedHashMap<>();
         NBTTagList parts = settings.getTagList("parts", 10);
         for (int i = 0; i < parts.tagCount(); i++) {

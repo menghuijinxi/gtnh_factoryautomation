@@ -71,16 +71,24 @@ public final class BlueprintPlan {
             Change change = new Change(p, target, old, same);
             changes.add(change);
             if (same) kept++;
-            else {
-                if (target.air()) removed++;
-                else if (old.air()) added++;
-                else replaced++;
-                if (!old.air() && !BlueprintParts.isMultipart(old.settings)) returns.add(old.material, 1);
-                for (ItemStack item : BlueprintState.contents(old.settings)) returns.add(item, item.stackSize);
-                bill.add(target.material, target.air() || BlueprintParts.isMultipart(target.settings) ? 0 : 1);
-            }
-            BlueprintReconciliation.compare(target.settings, same ? old.settings : new NBTTagCompound(), bill, returns);
+            else if (target.air()) removed++;
+            else if (old.air()) added++;
+            else replaced++;
+            account(changes.get(changes.size() - 1), bill, returns);
         }
+    }
+
+    static void account(Change change, BlueprintBill bill, BlueprintBill returns) {
+        if (!change.same) {
+            if (!change.old.air() && !BlueprintParts.isMultipart(change.old.settings))
+                returns.add(change.old.material, 1);
+            for (ItemStack item : BlueprintState.contents(change.old.settings)) returns.add(item, item.stackSize);
+            bill.add(
+                change.target.material,
+                change.target.air() || BlueprintParts.isMultipart(change.target.settings) ? 0 : 1);
+        }
+        BlueprintReconciliation
+            .compare(change.target.settings, change.same ? change.old.settings : new NBTTagCompound(), bill, returns);
     }
 
     private static void validateIdle(TileEntity tile, boolean replacing, BlockPos p) {

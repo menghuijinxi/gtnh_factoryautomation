@@ -18,18 +18,26 @@ public final class BlueprintSummary {
     private BlueprintSummary() {}
 
     public static NBTTagCompound create(BlueprintPlan plan, int window, String status) {
+        BlueprintBuild build = new BlueprintBuild(plan);
+        int kept = plan.changes.size() - build.changes.size(), removed = 0, replaced = 0, added = 0;
+        for (BlueprintPlan.Change change : build.changes) {
+            if (change.same) kept++;
+            else if (change.target.air()) removed++;
+            else if (change.old.air()) added++;
+            else replaced++;
+        }
         NBTTagCompound tag = new NBTTagCompound();
         tag.setInteger("window", window);
         tag.setString("blueprint", plan.data.id);
         tag.setString("name", plan.data.name);
         tag.setIntArray("origin", new int[] { plan.origin.x, plan.origin.y, plan.origin.z });
         tag.setInteger("rotation", plan.rotation);
-        tag.setInteger("kept", plan.kept);
-        tag.setInteger("removed", plan.removed);
-        tag.setInteger("replaced", plan.replaced);
-        tag.setInteger("added", plan.added);
+        tag.setInteger("kept", kept);
+        tag.setInteger("removed", removed);
+        tag.setInteger("replaced", replaced);
+        tag.setInteger("added", added);
         tag.setInteger("missing", plan.bill.missing());
-        tag.setBoolean("ready", plan.bill.sufficient() && status.isEmpty());
+        tag.setBoolean("ready", status.isEmpty() && !build.changes.isEmpty());
         tag.setString("status", status);
         NBTTagList rows = new NBTTagList();
         for (BlueprintBill.Entry entry : plan.bill.entries) {
@@ -38,7 +46,7 @@ public final class BlueprintSummary {
             rows.appendTag(row);
         }
         Map<String, NBTTagCompound> changes = new LinkedHashMap<>();
-        for (BlueprintPlan.Change change : plan.changes) {
+        for (BlueprintPlan.Change change : build.changes) {
             if (BlueprintParts.isMultipart(change.old.settings)) {
                 Map<Integer, NBTTagCompound> targets = BlueprintParts.parts(change.target.settings);
                 for (Map.Entry<Integer, NBTTagCompound> part : BlueprintParts.parts(change.old.settings)
@@ -57,7 +65,8 @@ public final class BlueprintSummary {
             addChange(changes, kind, change.old.material, change.target.material);
         }
         for (NBTTagCompound row : changes.values()) rows.appendTag(row);
-        for (BlueprintBill.Entry entry : plan.returns.entries) rows.appendTag(row(3, entry.item, null, entry.required));
+        for (BlueprintBill.Entry entry : build.returns.entries)
+            rows.appendTag(row(3, entry.item, null, entry.required));
         tag.setTag("rows", rows);
         return tag;
     }

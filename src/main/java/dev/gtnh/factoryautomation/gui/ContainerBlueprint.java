@@ -148,10 +148,19 @@ public final class ContainerBlueprint extends Container {
             }
         } else if (action == 2 && approved != null && summary.getBoolean("ready")) {
             try {
-                BlueprintPlacement.execute(owner, approved);
-                owner.addChatMessage(
-                    new net.minecraft.util.ChatComponentTranslation("factoryautomation.blueprint.complete"));
-                owner.closeScreen();
+                BlueprintPlacement.Result result = BlueprintPlacement.execute(owner, approved);
+                if (result.complete) {
+                    owner.addChatMessage(
+                        new net.minecraft.util.ChatComponentTranslation("factoryautomation.blueprint.complete"));
+                    owner.closeScreen();
+                } else {
+                    owner.addChatMessage(
+                        new net.minecraft.util.ChatComponentTranslation(
+                            "factoryautomation.blueprint.partial",
+                            result.placed));
+                    craftFailure = "";
+                    refresh();
+                }
             } catch (RuntimeException failure) {
                 approved = null;
                 summary = BlueprintSummary.error(windowId, failure);

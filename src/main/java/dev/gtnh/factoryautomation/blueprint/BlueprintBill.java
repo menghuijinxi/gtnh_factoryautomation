@@ -64,7 +64,7 @@ public final class BlueprintBill {
         public int available;
 
         Entry(ItemStack item, int count) {
-            this.item = item.copy();
+            this.item = BlueprintItems.canonical(item);
             this.item.stackSize = 1;
             required = count;
         }

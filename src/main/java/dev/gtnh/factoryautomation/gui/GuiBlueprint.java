@@ -111,6 +111,7 @@ public final class GuiBlueprint extends GuiContainer {
             place.enabled = summary.getBoolean("saved");
         } else {
             confirm.enabled = summary.getBoolean("ready");
+            confirm.displayString = tr(summary.getInteger("missing") > 0 ? "confirm_partial" : "confirm");
             craft.enabled = summary.getInteger("missing") > 0;
         }
     }
@@ -172,7 +173,7 @@ public final class GuiBlueprint extends GuiContainer {
             fontRendererObj.trimStringToWidth(hint, xSize - 100),
             48,
             207,
-            summary.getBoolean("ready") ? 0x65D8BE : 0xFFCB8A);
+            summary.getBoolean("ready") && summary.getInteger("missing") == 0 ? 0x65D8BE : 0xFFCB8A);
         fontRendererObj.drawString((page + 1) + "/" + pages, xSize - 82, 207, 0xBCD7E6);
         String craftStatus = summary.getString("craftStatus");
         if (!craftStatus.isEmpty()) fontRendererObj

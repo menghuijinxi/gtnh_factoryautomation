@@ -141,6 +141,96 @@ public class BlueprintBatchPatternTest {
     }
 
     @Test
+    public void emptyFourKCellsMatchFreshStockAfterNativeInspectionAndCanonicalizeOlderBlueprints() throws Exception {
+        appeng.items.storage.ItemBasicStorageCell cell = fourKCell();
+        ItemStack fresh = new ItemStack(cell), inspected = fresh.copy();
+        new appeng.me.storage.ItemCellInventory(inspected, null);
+        assertNotNull(inspected.getTagCompound());
+        assertFalse(ItemStack.areItemStackTagsEqual(fresh, inspected));
+        assertTrue(BlueprintState.matches(fresh, inspected));
+        assertTrue(BlueprintState.matches(inspected, fresh));
+        cell.getUpgradesInventory(inspected)
+            .markDirty();
+        cell.getConfigAEInventory(inspected)
+            .markDirty();
+        if (!inspected.hasTagCompound()) inspected.setTagCompound(new NBTTagCompound());
+        inspected.getTagCompound()
+            .setShort("it", (short) 0);
+        inspected.getTagCompound()
+            .setLong("ic", 0);
+        inspected.getTagCompound()
+            .setString("FuzzyMode", "IGNORE_ALL");
+        assertNull(
+            BlueprintState.readItem(BlueprintState.writeItem(inspected))
+                .getTagCompound());
+        BlueprintBill bill = new BlueprintBill();
+        bill.add(inspected, 1);
+        bill.query(
+            (predicate, simulate, count) -> predicate.test(fresh) ? Collections.singletonMap(fresh, 1)
+                : Collections.emptyMap(),
+            false);
+        assertTrue(bill.sufficient());
+        assertNull(bill.entries.get(0).item.getTagCompound());
+        assertNotNull(inspected.getTagCompound());
+    }
+
+    @Test
+    public void cellContentsPartitionsUpgradesAndNamesRemainExactRequirements() throws Exception {
+        appeng.items.storage.ItemBasicStorageCell cell = fourKCell();
+        ItemStack fresh = new ItemStack(cell);
+        ItemStack stored = fresh.copy();
+        new appeng.me.storage.ItemCellInventory(stored, null).injectItems(
+            appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(3)),
+            appeng.api.config.Actionable.MODULATE,
+            null);
+        assertFalse(BlueprintState.matches(fresh, stored));
+        ItemStack partitioned = fresh.copy();
+        cell.getConfigAEInventory(partitioned)
+            .putAEStackInSlot(0, appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(1)));
+        cell.getConfigAEInventory(partitioned)
+            .markDirty();
+        assertFalse(BlueprintState.matches(fresh, partitioned));
+        ItemStack upgraded = fresh.copy();
+        upgraded.setTagCompound(new NBTTagCompound());
+        NBTTagCompound upgrades = new NBTTagCompound();
+        upgrades.setTag(
+            "#0",
+            ToolBagTestItems.ordinary(1)
+                .writeToNBT(new NBTTagCompound()));
+        upgraded.getTagCompound()
+            .setTag("upgrades", upgrades);
+        assertFalse(BlueprintState.matches(fresh, upgraded));
+        ItemStack named = fresh.copy()
+            .setStackDisplayName("农场存储");
+        assertFalse(BlueprintState.matches(fresh, named));
+        assertTrue(BlueprintState.matches(stored, BlueprintState.readItem(BlueprintState.writeItem(stored))));
+        assertTrue(BlueprintState.matches(partitioned, BlueprintState.readItem(BlueprintState.writeItem(partitioned))));
+        ItemStack pattern = ToolBagTestItems.ordinary(1), differentPattern = pattern.copy();
+        pattern.setTagCompound(new NBTTagCompound());
+        differentPattern.setTagCompound(new NBTTagCompound());
+        pattern.getTagCompound()
+            .setInteger("ic", 1);
+        differentPattern.getTagCompound()
+            .setInteger("ic", 0);
+        assertFalse(BlueprintState.matches(pattern, differentPattern));
+    }
+
+    private static appeng.items.storage.ItemBasicStorageCell fourKCell() throws Exception {
+        // Skip global material/entity registration, keeping the native cell and native inventory implementation.
+        appeng.items.storage.ItemBasicStorageCell cell = allocate(appeng.items.storage.ItemBasicStorageCell.class);
+        field(Item.class, "delegate").set(
+            cell,
+            Item.itemRegistry.getClass()
+                .getMethod("getDelegate", Object.class, Class.class)
+                .invoke(Item.itemRegistry, cell, Item.class));
+        field(appeng.items.AEBaseCell.class, "totalBytes").setLong(cell, 4096);
+        field(appeng.items.AEBaseCell.class, "totalTypes").setInt(cell, 63);
+        field(appeng.items.AEBaseCell.class, "perType").setInt(cell, 32);
+        cell.setMaxStackSize(1);
+        return ToolBagTestItems.register(cell);
+    }
+
+    @Test
     public void patternSurvivesNativeCpuItemSerializationIncludingLargeCountsAndExactNbt() {
         ItemStack first = ToolBagTestItems.ordinary(5000), second = ToolBagTestItems.ordinary(1);
         second.setTagCompound(new NBTTagCompound());
@@ -459,7 +549,9 @@ public class BlueprintBatchPatternTest {
         cpu.writeToNBT(state);
         SavedCpu restored = new SavedCpu();
         restored.readFromNBT(state);
-        assertTrue(BlueprintBatchPattern.ownedBy(restored.getFinalMultiOutput(), owner));
+        assertTrue(
+            "Saved CPU receipt: " + state.getCompoundTag("finalOutput"),
+            BlueprintBatchPattern.ownedBy(restored.getFinalMultiOutput(), owner));
         assertEquals(
             5000,
             restored.getInventory()
