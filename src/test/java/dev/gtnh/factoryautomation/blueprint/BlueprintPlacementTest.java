@@ -903,6 +903,283 @@ public class BlueprintPlacementTest {
         return new BlueprintData("test", Arrays.asList(cells));
     }
 
+    @Test
+    public void fixedProjectionKeepsWorldPositionAndRotationButStillAcceptsNumpadOffsets() throws Exception {
+        Fixture fixture = new Fixture();
+        ItemStack tool = ToolBagTestItems.ordinary(1);
+        BlueprintData data = data(cell(casing, 0), cell(other, 4));
+        BlueprintTool.save(tool, data);
+        fixture.player.rotationYaw = 90;
+        BlueprintTool.adjust(tool, 2);
+        BlueprintTool.adjust(tool, 7);
+        int rotation = BlueprintTool.projectionRotation(fixture.player, tool, data);
+        BlockPos position = BlueprintTool.anchor(fixture.player, tool, data, rotation);
+        assertTrue(BlueprintTool.toggleFixed(fixture.player, tool));
+        assertEquals(position, BlueprintTool.anchor(fixture.player, tool));
+        fixture.player.posX += 100;
+        fixture.player.posZ -= 40;
+        fixture.player.rotationYaw = 270;
+        assertEquals(position, BlueprintTool.anchor(fixture.player, tool));
+        assertEquals(rotation, BlueprintTool.projectionRotation(fixture.player, tool, data));
+        BlueprintTool.adjust(tool, 2);
+        BlueprintTool.adjust(tool, 0);
+        assertEquals(
+            new BlockPos(position.x, position.y + 1, position.z + 1),
+            BlueprintTool.anchor(fixture.player, tool));
+        BlueprintTool.adjust(tool, 7);
+        assertEquals(Math.floorMod(rotation + 1, 4), BlueprintTool.projectionRotation(fixture.player, tool, data));
+        BlueprintTool.adjust(tool, 6);
+        assertEquals(position, BlueprintTool.anchor(fixture.player, tool));
+        assertEquals(rotation, BlueprintTool.projectionRotation(fixture.player, tool, data));
+        fixture.player.dimension = 1;
+        assertFalse(BlueprintTool.fixed(fixture.player, tool));
+        fixture.player.dimension = 0;
+        assertFalse(BlueprintTool.toggleFixed(fixture.player, tool));
+        assertNotEquals(position, BlueprintTool.anchor(fixture.player, tool));
+        BlueprintTool.toggleFixed(fixture.player, tool);
+        BlueprintTool.save(tool, data);
+        assertFalse(BlueprintTool.fixed(fixture.player, tool));
+    }
+
+    @Test
+    public void excludedBlockKeepsItsConfigurationAndInventoryAndIsNotChargedOrRefunded() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        TileEntityChest inventory = (TileEntityChest) fixture.world.getTileEntity(0, 64, 0);
+        inventory.setInventorySlotContents(1, ToolBagTestItems.ordinary(2));
+        BlueprintData.Cell saved = BlueprintState
+            .capture(fixture.world, new BlockPos(0, 64, 0), new BlockPos(0, 64, 0), fixture.player);
+        BlueprintData data = data(saved, cell(casing, 1));
+        BlueprintSelection choices = new BlueprintSelection(fixture.world, data, new BlockPos(0, 64, 0), 0);
+        choices.set(choices.group(saved.relative), false);
+        BlueprintPlan plan = new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0, choices);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(casing), 1));
+        plan.query(fixture.player);
+        assertEquals(1, plan.changes.size());
+        assertEquals(1, plan.bill.entries.size());
+        assertTrue(plan.returns.entries.isEmpty());
+        inventory.setInventorySlotContents(1, ToolBagTestItems.ordinary(11));
+        BlueprintPlacement.Result result = BlueprintPlacement.execute(fixture.player, plan);
+        assertTrue(result.complete);
+        assertEquals(1, result.placed);
+        assertSame(inventory, fixture.world.getTileEntity(0, 64, 0));
+        assertEquals(11, inventory.getStackInSlot(1).stackSize);
+        assertEquals(casing, fixture.world.getBlock(1, 64, 0));
+        assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+        assertFalse(plan.selection.selected(choices.group(saved.relative)));
+        choices.set(choices.group(saved.relative), true);
+        assertFalse(plan.selection.selected(choices.group(saved.relative)));
+    }
+
+    @Test
+    public void deselectedRowsRemainVisibleAndAllPagesShareTheCategoryChoice() throws Exception {
+        Fixture fixture = new Fixture();
+        java.util.List<BlueprintData.Cell> cells = new ArrayList<>();
+        int firstId = 29000;
+        IMetaTileEntity[] previous = Arrays.copyOfRange(GregTechAPI.METATILEENTITIES, firstId, firstId + 7);
+        try {
+            for (int i = 0; i < 7; i++) {
+                GregTechAPI.METATILEENTITIES[firstId + i] = allocate(
+                    gregtech.api.metatileentity.implementations.MTEHatchInputBus.class);
+                NBTTagCompound settings = new NBTTagCompound();
+                settings.setString("adapter", "gt");
+                settings.setInteger("machine", firstId + i);
+                cells.add(
+                    new BlueprintData.Cell(
+                        new BlockPos(i, 0, 0),
+                        "blueprint_test:casing",
+                        0,
+                        new ItemStack(Item.getItemFromBlock(casing)),
+                        settings));
+            }
+            cells.add(cell(other, 8));
+            BlueprintData data = new BlueprintData("hatches", cells);
+            BlueprintSelection choices = new BlueprintSelection(fixture.world, data, new BlockPos(0, 64, 0), 0);
+            choices.setAll(1, false);
+            assertEquals(8, choices.groups.size());
+            assertTrue(choices.selected(7));
+            for (int i = 0; i < 7; i++) assertFalse(choices.selected(i));
+            BlueprintPlan plan = new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0, choices);
+            fixture.player.capabilities.isCreativeMode = true;
+            plan.query(fixture.player);
+            NBTTagCompound summary = BlueprintSummary.create(plan, 1, "");
+            net.minecraft.nbt.NBTTagList rows = summary.getTagList("rows", 10);
+            assertEquals(8, rows.tagCount());
+            for (int i = 0; i < 7; i++) {
+                assertEquals(
+                    4,
+                    rows.getCompoundTagAt(i)
+                        .getInteger("kind"));
+                assertFalse(
+                    rows.getCompoundTagAt(i)
+                        .getBoolean("checked"));
+                assertEquals(
+                    0,
+                    rows.getCompoundTagAt(i)
+                        .getInteger("count"));
+            }
+            assertEquals(7, summary.getInteger("kept"));
+            choices.setAll(1, true);
+            assertTrue(choices.allSelected());
+            assertFalse(choices.set(-2, true));
+            assertFalse(choices.set(8, true));
+        } finally {
+            System.arraycopy(previous, 0, GregTechAPI.METATILEENTITIES, firstId, previous.length);
+        }
+    }
+
+    @Test
+    public void existingHatchIsProtectedEvenWhenBlueprintWouldReplaceItWithACasing() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.world.setBlock(0, 64, 0, casing, 0, 2);
+        RunningTile tile = allocate(RunningTile.class);
+        gregtech.api.metatileentity.implementations.MTEHatchInputBus hatch = allocate(
+            gregtech.api.metatileentity.implementations.MTEHatchInputBus.class);
+        field(BaseMetaTileEntity.class, "mMetaTileEntity").set(tile, hatch);
+        hatch.setBaseMetaTileEntity(tile);
+        fixture.world.setTileEntity(0, 64, 0, tile);
+        BlueprintData data = data(cell(other, 0), cell(casing, 1));
+        BlueprintSelection choices = new BlueprintSelection(fixture.world, data, new BlockPos(0, 64, 0), 0);
+        assertTrue(choices.groups.get(0).peripheral);
+        assertFalse(choices.groups.get(1).peripheral);
+        choices.setAll(1, false);
+        BlueprintPlan plan = new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0, choices);
+        assertEquals(1, plan.changes.size());
+        assertSame(tile, fixture.world.getTileEntity(0, 64, 0));
+    }
+
+    @Test
+    public void materialRowsAllocateSharedStockAcrossCategoriesWithoutRepeatingTheWholeBill() throws Exception {
+        Fixture fixture = new Fixture();
+        int id = 29001;
+        IMetaTileEntity previous = GregTechAPI.METATILEENTITIES[id];
+        try {
+            GregTechAPI.METATILEENTITIES[id] = allocate(
+                gregtech.api.metatileentity.implementations.MTEHatchInputBus.class);
+            NBTTagCompound settings = new NBTTagCompound();
+            settings.setString("adapter", "gt");
+            settings.setInteger("machine", id);
+            BlueprintData.Cell peripheral = new BlueprintData.Cell(
+                new BlockPos(0, 0, 0),
+                "blueprint_test:other",
+                0,
+                new ItemStack(Item.getItemFromBlock(other)),
+                settings);
+            BlueprintData data = data(peripheral, cell(other, 1), cell(other, 2));
+            fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(other), 2));
+            BlueprintSelection choices = new BlueprintSelection(fixture.world, data, new BlockPos(0, 64, 0), 0);
+            BlueprintPlan plan = new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0, choices);
+            plan.query(fixture.player);
+            net.minecraft.nbt.NBTTagList rows = BlueprintSummary.create(plan, 1, "")
+                .getTagList("rows", 10);
+            assertEquals(2, rows.tagCount());
+            assertEquals(
+                1,
+                rows.getCompoundTagAt(0)
+                    .getInteger("count"));
+            assertEquals(
+                1,
+                rows.getCompoundTagAt(0)
+                    .getInteger("available"));
+            assertEquals(
+                2,
+                rows.getCompoundTagAt(1)
+                    .getInteger("count"));
+            assertEquals(
+                1,
+                rows.getCompoundTagAt(1)
+                    .getInteger("available"));
+            choices.setAll(1, false);
+            plan = new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0, choices);
+            plan.query(fixture.player);
+            rows = BlueprintSummary.create(plan, 1, "")
+                .getTagList("rows", 10);
+            assertEquals(
+                0,
+                rows.getCompoundTagAt(0)
+                    .getInteger("count"));
+            assertEquals(
+                0,
+                rows.getCompoundTagAt(0)
+                    .getInteger("available"));
+            assertEquals(
+                2,
+                rows.getCompoundTagAt(1)
+                    .getInteger("count"));
+            assertEquals(
+                2,
+                rows.getCompoundTagAt(1)
+                    .getInteger("available"));
+        } finally {
+            GregTechAPI.METATILEENTITIES[id] = previous;
+        }
+    }
+
+    @Test
+    public void neiImportStripsStoredResourcesAndPrivateTileSettingsButKeepsLayoutAndFacing() throws Exception {
+        String oldName = Thread.currentThread()
+            .getName();
+        RunningController controller;
+        try {
+            Thread.currentThread()
+                .setName("Server thread");
+            controller = new RunningController();
+        } finally {
+            Thread.currentThread()
+                .setName(oldName);
+        }
+        int id = 29100;
+        IMetaTileEntity previous = GregTechAPI.METATILEENTITIES[id];
+        Block previousBlock = GregTechAPI.sBlockMachines;
+        try {
+            GregTechAPI.sBlockMachines = casing;
+            GregTechAPI.METATILEENTITIES[id] = controller;
+            NBTTagCompound settings = new NBTTagCompound();
+            settings.setInteger("machine", id);
+            settings.setString("owner", "other player");
+            settings.setLong("mStoredEnergy", Long.MAX_VALUE);
+            settings.setString("network", "forged");
+            NBTTagCompound config = new NBTTagCompound();
+            config.setByte("mFacing", (byte) 3);
+            config.setInteger("amperes", Integer.MAX_VALUE);
+            settings.setTag("config", config);
+            ItemStack material = new ItemStack(Item.getItemFromBlock(casing), 64, id);
+            material.setStackDisplayName("forged");
+            BlueprintData.Cell primary = new BlueprintData.Cell(
+                new BlockPos(0, 0, 0),
+                "blueprint_test:casing",
+                controller.getTileEntityBaseType(),
+                material,
+                settings);
+            BlueprintData imported = BlueprintImport
+                .validate(new BlueprintData("NEI machine", Arrays.asList(primary, cell(other, 3)), false, 3));
+            assertNotNull(imported.controller);
+            assertEquals(3, imported.frontFacing);
+            assertEquals(1, imported.controller.material.stackSize);
+            assertFalse(imported.controller.material.hasTagCompound());
+            assertFalse(imported.controller.settings.hasKey("owner"));
+            assertFalse(imported.controller.settings.hasKey("network"));
+            assertFalse(imported.controller.settings.hasKey("mStoredEnergy"));
+            assertFalse(
+                imported.controller.settings.getCompoundTag("config")
+                    .hasKey("amperes"));
+            assertEquals(
+                3,
+                imported.controller.settings.getCompoundTag("config")
+                    .getByte("mFacing"));
+            assertEquals(new BlockPos(3, 0, 0), imported.cells.get(1).relative);
+            settings.setInteger("machine", id + 1);
+            BlueprintData invalid = new BlueprintData(
+                "NEI machine",
+                Collections.singletonList(
+                    new BlueprintData.Cell(new BlockPos(0, 0, 0), "blueprint_test:casing", 0, material, settings)));
+            assertThrows(IllegalArgumentException.class, () -> BlueprintImport.validate(invalid));
+        } finally {
+            GregTechAPI.METATILEENTITIES[id] = previous;
+            GregTechAPI.sBlockMachines = previousBlock;
+        }
+    }
+
     private static BlueprintData.Cell cell(Block block, int x) {
         return cell(block, new BlockPos(x, 0, 0));
     }

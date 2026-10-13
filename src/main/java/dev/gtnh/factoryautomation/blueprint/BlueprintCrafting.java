@@ -191,8 +191,10 @@ public final class BlueprintCrafting {
                             plan.origin.x,
                             plan.origin.y,
                             plan.origin.z);
-                        if (target.openContainer instanceof ContainerBlueprint blueprint)
+                        if (target.openContainer instanceof ContainerBlueprint blueprint) {
                             blueprint.lockProjectionRotation(plan.rotation);
+                            blueprint.restoreSelection(plan.selection);
+                        }
                     }
                 });
             setJob(opening.future);

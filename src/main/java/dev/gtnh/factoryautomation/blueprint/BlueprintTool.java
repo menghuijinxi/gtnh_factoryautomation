@@ -67,6 +67,7 @@ public final class BlueprintTool {
         tag.setString("name", blueprint.name);
         tag.setInteger("count", blueprint.cells.size());
         tag.removeTag("start");
+        tag.removeTag("fixed");
         write(stack, tag);
         synchronized (CACHE) {
             CACHE.put(stack, new CachedData(encoded, blueprint));
@@ -79,6 +80,7 @@ public final class BlueprintTool {
         tag.removeTag("name");
         tag.removeTag("count");
         tag.removeTag("start");
+        tag.removeTag("fixed");
         write(stack, tag);
         synchronized (CACHE) {
             CACHE.remove(stack);
@@ -115,6 +117,14 @@ public final class BlueprintTool {
     }
 
     public static BlockPos anchor(EntityPlayer player, ItemStack stack, BlueprintData data, int turns) {
+        if (fixed(player, stack)) {
+            NBTTagCompound tag = tag(stack);
+            int[] position = tag.getIntArray("fixed");
+            BlockPos offset = BlueprintGeometry.rotate(
+                new BlockPos(tag.getInteger("left"), tag.getInteger("up"), tag.getInteger("depth")),
+                tag.getInteger("fixedAxes"));
+            return new BlockPos(position[0] + offset.x, position[1] + offset.y, position[2] + offset.z);
+        }
         MovingObjectPosition hit = focusedController(player, stack, data);
         if (hit != null) {
             BlockPos relative = data.rotatedPosition(data.controller.relative, turns);
@@ -176,6 +186,7 @@ public final class BlueprintTool {
     }
 
     public static int projectionRotation(EntityPlayer player, ItemStack stack, BlueprintData data) {
+        if (fixed(player, stack)) return Math.floorMod(tag(stack).getInteger("fixedRotation") + rotation(stack), 4);
         MovingObjectPosition hit = focusedController(player, stack, data);
         if (hit != null) {
             BaseMetaTileEntity base = (BaseMetaTileEntity) player.worldObj
@@ -190,6 +201,33 @@ public final class BlueprintTool {
                 return Math.floorMod(turns + rotation(stack), 4);
         }
         return BlueprintGeometry.rotationTowardPlayer(data.frontFacing, player.rotationYaw, rotation(stack));
+    }
+
+    public static boolean fixed(EntityPlayer player, ItemStack stack) {
+        NBTTagCompound tag = tag(stack);
+        return tag.getIntArray("fixed").length == 3 && tag.getInteger("fixedDimension") == player.dimension;
+    }
+
+    public static boolean toggleFixed(EntityPlayer player, ItemStack stack) {
+        if (fixed(player, stack)) {
+            NBTTagCompound tag = tag(stack);
+            tag.removeTag("fixed");
+            write(stack, tag);
+            adjust(stack, 6);
+            return false;
+        }
+        BlueprintData data = read(stack);
+        if (data == null) return false;
+        int turns = projectionRotation(player, stack, data);
+        BlockPos position = anchor(player, stack, data, turns);
+        adjust(stack, 6);
+        NBTTagCompound tag = tag(stack);
+        tag.setIntArray("fixed", new int[] { position.x, position.y, position.z });
+        tag.setInteger("fixedDimension", player.dimension);
+        tag.setInteger("fixedRotation", turns);
+        tag.setInteger("fixedAxes", Math.floorMod((int) Math.floor(player.rotationYaw / 90 + 0.5), 4));
+        write(stack, tag);
+        return true;
     }
 
     public static void adjust(ItemStack stack, int action) {

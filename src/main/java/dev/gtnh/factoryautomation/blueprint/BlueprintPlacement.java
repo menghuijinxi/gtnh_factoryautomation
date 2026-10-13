@@ -45,7 +45,12 @@ public final class BlueprintPlacement {
     public static Result execute(EntityPlayerMP player, BlueprintPlan approved) {
         if (active() || player.worldObj.captureBlockSnapshots)
             throw new IllegalArgumentException("factoryautomation.blueprint.busy");
-        BlueprintPlan plan = new BlueprintPlan(player, approved.data, approved.origin, approved.rotation);
+        BlueprintPlan plan = new BlueprintPlan(
+            player,
+            approved.data,
+            approved.origin,
+            approved.rotation,
+            approved.selection);
         if (!approved.equivalent(plan)) throw new IllegalArgumentException("factoryautomation.blueprint.changed");
         plan.query(player);
         BlueprintBuild build = new BlueprintBuild(plan);
@@ -73,7 +78,12 @@ public final class BlueprintPlacement {
                     throw BlueprintState.error("permission", p);
                 backups.put(p, new Backup(world, p));
             }
-            BlueprintPlan afterEvents = new BlueprintPlan(player, plan.data, plan.origin, plan.rotation);
+            BlueprintPlan afterEvents = new BlueprintPlan(
+                player,
+                plan.data,
+                plan.origin,
+                plan.rotation,
+                plan.selection);
             if (!plan.equivalent(afterEvents))
                 throw new IllegalArgumentException("factoryautomation.blueprint.changed");
             if (!player.capabilities.isCreativeMode) {
@@ -92,7 +102,7 @@ public final class BlueprintPlacement {
                         throw new IllegalArgumentException("factoryautomation.blueprint.missing");
                 }
             }
-            if (!plan.equivalent(new BlueprintPlan(player, plan.data, plan.origin, plan.rotation)))
+            if (!plan.equivalent(new BlueprintPlan(player, plan.data, plan.origin, plan.rotation, plan.selection)))
                 throw new IllegalArgumentException("factoryautomation.blueprint.changed");
             world.captureBlockSnapshots = true;
             // Establish the entire structure before configuring inventories and notifying its neighbors.
@@ -148,7 +158,7 @@ public final class BlueprintPlacement {
                 if (!BlueprintState.restored(change.target, actual))
                     throw BlueprintState.error("placement", change.position);
             }
-            if (plan.data.machineCapture && build.complete) {
+            if (plan.data.machineCapture && build.complete && plan.selection.allSelected()) {
                 BlockPos p = plan.data.place(new BlockPos(0, 0, 0), plan.origin, plan.rotation);
                 TileEntity controller = world.getTileEntity(p.x, p.y, p.z);
                 if (!(controller instanceof BaseMetaTileEntity base)

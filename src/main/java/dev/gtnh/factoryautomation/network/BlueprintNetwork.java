@@ -23,9 +23,11 @@ import cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import cpw.mods.fml.relauncher.Side;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
+import dev.gtnh.factoryautomation.blueprint.BlueprintImport;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlan;
 import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
+import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
 import io.netty.buffer.ByteBuf;
 
 public final class BlueprintNetwork {
@@ -47,6 +49,21 @@ public final class BlueprintNetwork {
         channel.sendToServer(new Request(action, slot));
     }
 
+    public static void select(int window, int group, int category, boolean checked) {
+        Request request = new Request(10, 0);
+        request.window = window;
+        request.group = group;
+        request.category = category;
+        request.checked = checked;
+        channel.sendToServer(request);
+    }
+
+    public static void importPreview(BlueprintData data, int slot) {
+        Request request = new Request(11, slot);
+        request.preview = data.encode();
+        channel.sendToServer(request);
+    }
+
     public static void send(EntityPlayerMP player, NBTTagCompound tag) {
         if (player.playerNetServerHandler != null) channel.sendTo(new Snapshot(tag), player);
     }
@@ -66,13 +83,34 @@ public final class BlueprintNetwork {
             for (int i = 0; i < 8; i++) {
                 Request request = queue.poll();
                 if (request == null) break;
+                if (player != null && !player.isDead && handler.netManager.isChannelOpen() && request.action == 10) {
+                    if (player.openContainer instanceof ContainerBlueprint container
+                        && container.windowId == request.window)
+                        container.select(player, request.group, request.category, request.checked);
+                    continue;
+                }
                 if (player == null || player.isDead
                     || !handler.netManager.isChannelOpen()
                     || request.slot != player.inventory.currentItem
                     || !BlueprintTool.isTool(player.getHeldItem())
                     || player.openContainer != player.inventoryContainer) continue;
                 ItemStack held = player.getHeldItem();
-                if (request.action >= 0 && request.action <= 8) {
+                if (request.action == 11) {
+                    try {
+                        BlueprintData data = BlueprintImport.validate(BlueprintData.decode(request.preview));
+                        BlueprintTool.save(held, data);
+                        player.inventory.markDirty();
+                        player.inventoryContainer.detectAndSendChanges();
+                        player.addChatMessage(
+                            new net.minecraft.util.ChatComponentTranslation(
+                                "factoryautomation.blueprint.nei_saved",
+                                data.cells.size()));
+                    } catch (RuntimeException failure) {
+                        for (net.minecraft.util.IChatComponent line : BlueprintSummary.chatMessages(failure))
+                            player.addChatMessage(line);
+                        FactoryAutomation.LOG.warn("NEI blueprint import rejected", failure);
+                    }
+                } else if (request.action >= 0 && request.action <= 8) {
                     BlueprintTool.adjust(held, request.action);
                     player.inventory.markDirty();
                     player.inventoryContainer.detectAndSendChanges();
@@ -115,6 +153,11 @@ public final class BlueprintNetwork {
 
         public int action;
         public int slot;
+        public int window;
+        public int group;
+        public int category;
+        public boolean checked;
+        public byte[] preview = new byte[0];
 
         public Request() {}
 
@@ -127,13 +170,39 @@ public final class BlueprintNetwork {
         public void fromBytes(ByteBuf buffer) {
             action = buffer.readByte();
             slot = buffer.readUnsignedByte();
-            if (action < -1 || action > 9 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
+            if (action < -1 || action > 11 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
+            if (action == 10) {
+                window = buffer.readUnsignedByte();
+                group = buffer.readInt();
+                category = buffer.readByte();
+                checked = buffer.readBoolean();
+                if (group < -1 || group >= dev.gtnh.factoryautomation.blueprint.BlueprintGeometry.MAX_CELLS
+                    || category < -1
+                    || category > 3) throw new IllegalArgumentException("Invalid blueprint selection");
+            } else if (action == 11) {
+                int length = buffer.readInt();
+                if (length <= 0 || length > BlueprintData.MAX_BYTES || length > buffer.readableBytes())
+                    throw new IllegalArgumentException("Invalid blueprint import");
+                preview = new byte[length];
+                buffer.readBytes(preview);
+            }
         }
 
         @Override
         public void toBytes(ByteBuf buffer) {
             buffer.writeByte(action);
             buffer.writeByte(slot);
+            if (action == 10) {
+                buffer.writeByte(window);
+                buffer.writeInt(group);
+                buffer.writeByte(category);
+                buffer.writeBoolean(checked);
+            } else if (action == 11) {
+                if (preview.length == 0 || preview.length > BlueprintData.MAX_BYTES)
+                    throw new IllegalArgumentException("Invalid blueprint import");
+                buffer.writeInt(preview.length);
+                buffer.writeBytes(preview);
+            }
         }
     }
 

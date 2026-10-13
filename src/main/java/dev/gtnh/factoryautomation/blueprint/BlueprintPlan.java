@@ -25,6 +25,8 @@ public final class BlueprintPlan {
     public final BlueprintData data;
     public final BlockPos origin;
     public final int rotation;
+    public final BlueprintSelection selection;
+    public int excluded;
     public final List<Change> changes = new ArrayList<>();
     public final BlueprintBill bill = new BlueprintBill();
     public final BlueprintBill returns = new BlueprintBill();
@@ -34,11 +36,21 @@ public final class BlueprintPlan {
     public int added;
 
     public BlueprintPlan(EntityPlayerMP player, BlueprintData data, BlockPos origin, int rotation) {
+        this(player, data, origin, rotation, new BlueprintSelection(player.worldObj, data, origin, rotation));
+    }
+
+    public BlueprintPlan(EntityPlayerMP player, BlueprintData data, BlockPos origin, int rotation,
+        BlueprintSelection selection) {
         this.data = data;
         this.origin = origin;
         this.rotation = rotation;
+        this.selection = selection.copy();
         World world = player.worldObj;
         for (BlueprintData.Cell source : data.cells) {
+            if (!this.selection.includes(source.relative)) {
+                excluded++;
+                continue;
+            }
             BlockPos p = data.place(source.relative, origin, rotation);
             if (!world.blockExists(p.x, p.y, p.z) || p.y < 0 || p.y >= world.getHeight())
                 throw BlueprintState.error("unloaded", p);
@@ -122,7 +134,8 @@ public final class BlueprintPlan {
     public boolean equivalent(BlueprintPlan other) {
         if (!data.id.equals(other.data.id) || rotation != other.rotation
             || !origin.equals(other.origin)
-            || changes.size() != other.changes.size()) return false;
+            || changes.size() != other.changes.size()
+            || !selection.equivalent(other.selection)) return false;
         for (int i = 0; i < changes.size(); i++) {
             Change first = changes.get(i);
             Change second = other.changes.get(i);

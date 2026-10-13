@@ -12,6 +12,7 @@ import dev.gtnh.factoryautomation.blueprint.BlueprintCrafting;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlacement;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlan;
+import dev.gtnh.factoryautomation.blueprint.BlueprintSelection;
 import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
 import dev.gtnh.factoryautomation.item.HeldToolSession;
@@ -30,6 +31,7 @@ public final class ContainerBlueprint extends Container {
     private int ticks;
     private Integer projectionRotation;
     private String craftFailure = "";
+    private BlueprintSelection selection;
 
     public ContainerBlueprint(boolean settings, EntityPlayerMP owner, BlockPos origin) {
         this.settings = settings;
@@ -50,6 +52,26 @@ public final class ContainerBlueprint extends Container {
     public void lockProjectionRotation(int rotation) {
         projectionRotation = Math.floorMod(rotation, 4);
         refresh();
+    }
+
+    public void restoreSelection(BlueprintSelection selected) {
+        selection = selected.copy();
+        refresh();
+    }
+
+    public boolean select(EntityPlayer player, int group, int category, boolean checked) {
+        if (owner == null || player != owner
+            || settings
+            || player.openContainer != this
+            || !canInteractWith(player)
+            || selection == null
+            || category < -1
+            || category > 3) return false;
+        if (group == -1) selection.setAll(category, checked);
+        else if (!selection.set(group, checked)) return false;
+        craftFailure = "";
+        refresh();
+        return true;
     }
 
     @Override
@@ -79,6 +101,7 @@ public final class ContainerBlueprint extends Container {
             summary.setBoolean("settings", true);
             summary.setBoolean("region", BlueprintTool.regionMode(owner.getHeldItem()));
             summary.setBoolean("focus", BlueprintTool.focusEnabled(owner.getHeldItem()));
+            summary.setBoolean("fixed", BlueprintTool.fixed(owner, owner.getHeldItem()));
             summary.setBoolean(
                 "saved",
                 BlueprintTool.tag(owner.getHeldItem())
@@ -89,12 +112,19 @@ public final class ContainerBlueprint extends Container {
                 if (data == null) throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
                 if (projectionRotation == null)
                     projectionRotation = BlueprintTool.projectionRotation(owner, owner.getHeldItem(), data);
-                approved = new BlueprintPlan(owner, data, origin, projectionRotation);
+                if (selection == null)
+                    selection = new BlueprintSelection(owner.worldObj, data, origin, projectionRotation);
+                approved = new BlueprintPlan(owner, data, origin, projectionRotation, selection);
                 approved.query(owner);
                 summary = BlueprintSummary.create(approved, windowId, "");
             } catch (RuntimeException exception) {
                 approved = null;
                 summary = BlueprintSummary.error(windowId, exception);
+                if (selection != null) {
+                    net.minecraft.nbt.NBTTagList rows = new net.minecraft.nbt.NBTTagList();
+                    BlueprintSummary.appendSelection(rows, selection, null);
+                    summary.setTag("rows", rows);
+                }
             }
         }
         if (!craftFailure.isEmpty()) summary.setString("craftStatus", craftFailure);
@@ -116,6 +146,8 @@ public final class ContainerBlueprint extends Container {
                 tag.removeTag("start");
                 BlueprintTool.write(held, tag);
             } else if (action == 1) BlueprintTool.adjust(held, 6);
+            else if (action == 7) BlueprintTool.clear(held);
+            else if (action == 8) BlueprintTool.toggleFixed(owner, held);
             else if (action == 5) {
                 NBTTagCompound tag = BlueprintTool.tag(held);
                 tag.setBoolean("disableFocus", !tag.getBoolean("disableFocus"));

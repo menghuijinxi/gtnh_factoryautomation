@@ -40,7 +40,7 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
         if (world.isRemote) return false;
         if (!(player instanceof EntityPlayerMP server)) return true;
         try {
-            if (player.isSneaking()) clear(stack, player);
+            if (player.isSneaking()) sneak(stack, player);
             else if (BlueprintTool.read(stack) != null) {
                 BlockPos anchor = BlueprintTool.anchor(player, stack);
                 player.openGui(FactoryAutomation.instance, 6, world, anchor.x, anchor.y, anchor.z);
@@ -78,7 +78,7 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
     @Override
     public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
         if (!world.isRemote) {
-            if (player.isSneaking()) clear(stack, player);
+            if (player.isSneaking()) sneak(stack, player);
             else player.openGui(FactoryAutomation.instance, 5, world, 0, 0, 0);
             player.inventory.markDirty();
             player.inventoryContainer.detectAndSendChanges();
@@ -86,9 +86,15 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
         return stack;
     }
 
-    private static void clear(ItemStack stack, EntityPlayer player) {
-        BlueprintTool.clear(stack);
-        player.addChatMessage(new ChatComponentTranslation("factoryautomation.blueprint.cleared"));
+    private static void sneak(ItemStack stack, EntityPlayer player) {
+        if (BlueprintTool.read(stack) == null) {
+            BlueprintTool.clear(stack);
+            player.addChatMessage(new ChatComponentTranslation("factoryautomation.blueprint.cleared"));
+        } else {
+            boolean fixed = BlueprintTool.toggleFixed(player, stack);
+            player.addChatMessage(
+                new ChatComponentTranslation("factoryautomation.blueprint." + (fixed ? "fixed" : "following")));
+        }
     }
 
     @Override
