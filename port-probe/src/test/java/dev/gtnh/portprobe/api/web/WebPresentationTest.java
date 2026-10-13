@@ -124,6 +124,155 @@ public class WebPresentationTest {
     }
 
     @Test
+    public void bulkNamesAreSearchableBeforeAnyWebOrIconRequestAndRetainPrivateNbtPolicy() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        JsonObject hello = command("hello");
+        hello.addProperty("textSync", true);
+        game(player, connection, hello, new byte[0]);
+        Item item = new Item().setUnlocalizedName("bulk_default");
+        java.lang.reflect.Method register = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        register.invoke(Item.itemRegistry, 31991, "bulk:text_" + UUID.randomUUID(), item);
+        JsonObject first = WebCatalog.describe(new ItemStack(item, 1, 1), 1);
+        JsonObject second = WebCatalog.describe(new ItemStack(item, 1, 2), 1);
+        ItemStack privateStack = new ItemStack(item, 1, 3);
+        NBTTagCompound secret = new NBTTagCompound();
+        secret.setString("secret", "not public");
+        privateStack.setTagCompound(secret);
+        WebCatalog.describe(privateStack, 1);
+        JsonObject batch = game(player, connection, command("poll"), new byte[0]);
+        assertFalse(batch.has("task"));
+        assertEquals(
+            2,
+            batch.getAsJsonArray("texts")
+                .size());
+        JsonArray rows = new JsonArray();
+        for (com.google.gson.JsonElement descriptor : batch.getAsJsonArray("texts")) {
+            assertFalse(
+                descriptor.getAsJsonObject()
+                    .has("nbt"));
+            PresentationData data = new PresentationData("批量铜导线", Arrays.asList("不等待图标渲染的描述"));
+            JsonObject row = data.json();
+            row.add(
+                "presentationKey",
+                descriptor.getAsJsonObject()
+                    .get("presentationKey"));
+            row.addProperty("textHash", data.textHash);
+            rows.add(row);
+        }
+        JsonObject upload = command("texts");
+        upload.add("token", batch.get("textToken"));
+        byte[] bytes = rows.toString()
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        JsonObject forged = command("texts");
+        forged.addProperty("token", "wrong lease");
+        assertTrue(game(player, connection, forged, bytes).has("error"));
+        assertTrue(
+            game(player, connection, upload, bytes).get("textsDone")
+                .getAsBoolean());
+        WebPresentation.enter(player);
+        try {
+            JsonObject parameters = new JsonObject();
+            parameters.addProperty("q", "tongdaoxian");
+            JsonObject search = WebCatalog.search(parameters);
+            assertEquals(
+                2,
+                search.get("total")
+                    .getAsInt());
+            assertEquals(
+                "",
+                search.getAsJsonArray("items")
+                    .get(0)
+                    .getAsJsonObject()
+                    .get("icon")
+                    .getAsString());
+            assertEquals(
+                "不等待图标渲染的描述",
+                search.getAsJsonArray("items")
+                    .get(0)
+                    .getAsJsonObject()
+                    .getAsJsonArray("description")
+                    .get(0)
+                    .getAsString());
+        } finally {
+            WebPresentation.leave();
+        }
+        assertFalse(game(player, connection, command("poll"), new byte[0]).has("texts"));
+        // Text does not count as checking the PNG. Demand still dispatches the native render on this connection.
+        lookup(player, first);
+        assertTrue(game(player, connection, command("poll"), new byte[0]).has("task"));
+        assertEquals(
+            second.get("meta")
+                .getAsInt(),
+            2);
+        WebPresentation.disconnect(player, connection);
+        Object reconnect = new Object();
+        game(player, reconnect, hello, new byte[0]);
+        assertEquals(
+            "批量铜导线",
+            lookup(player, first).get("name")
+                .getAsString());
+    }
+
+    @Test
+    public void filteredDescriptionsDoNotGrantOrEvictDisplayedImagePermissionsAndReadsCoalesce() throws Exception {
+        UUID owner = UUID.randomUUID(), viewer = UUID.randomUUID();
+        Object connection = new Object();
+        start(owner, connection);
+        enable(owner, connection, true);
+        Fluid fluid = new Fluid("grant_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(fluid);
+        JsonObject item = WebCatalog.describe(new FluidStack(fluid, 1000), 1);
+        lookup(owner, item);
+        JsonObject task = game(owner, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+        byte[] png = PresentationCacheTest.png(0xff112233);
+        game(owner, connection, begin(task, png, "中文流体"), new byte[0]);
+        JsonObject chunk = command("chunk");
+        chunk.add("token", task.get("token"));
+        chunk.addProperty("offset", 0);
+        game(owner, connection, chunk, png);
+        JsonObject described;
+        WebPresentation.enter(viewer);
+        try {
+            described = WebCatalog.describe(new FluidStack(fluid, 1000), 1);
+        } finally {
+            WebPresentation.leave();
+        }
+        String hash = PresentationData.hash(png);
+        assertTrue(
+            WebPresentation.image(viewer, hash)
+                .isCompletedExceptionally());
+        WebPresentation.authorize(viewer, described);
+        java.lang.reflect.Field active = WebPresentation.class.getDeclaredField("active");
+        active.setAccessible(true);
+        java.lang.reflect.Field worker = WebPresentation.class.getDeclaredField("imageIo");
+        worker.setAccessible(true);
+        java.util.concurrent.ThreadPoolExecutor pool = (java.util.concurrent.ThreadPoolExecutor) worker
+            .get(active.get(null));
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        for (int i = 0; i < 2; i++) pool.execute(() -> {
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread()
+                    .interrupt();
+            }
+        });
+        try {
+            CompletableFuture<byte[]> first = WebPresentation.image(viewer, hash);
+            for (int i = 0; i < 300; i++) assertSame(first, WebPresentation.image(viewer, hash));
+            release.countDown();
+            assertArrayEquals(png, first.get(5, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
     public void ordinaryItemUploadSupportsNumericMetadataAndReadOnlyCatalogRequests() throws Exception {
         UUID player = UUID.randomUUID();
         Object connection = new Object();

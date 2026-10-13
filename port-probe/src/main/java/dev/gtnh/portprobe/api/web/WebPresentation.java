@@ -26,6 +26,8 @@ public final class WebPresentation implements AutoCloseable {
     private static volatile WebPresentation active;
     private static final ThreadLocal<UUID> viewer = new ThreadLocal<>();
     private final ThreadPoolExecutor io;
+    private final ThreadPoolExecutor imageIo;
+    private final Map<String, CompletableFuture<byte[]>> imageReads = new HashMap<>();
     private volatile PresentationCache cache;
     private final Map<UUID, Provider> providers = new HashMap<>();
     private final Map<UUID, Map<String, Long>> access = new HashMap<>();
@@ -37,6 +39,11 @@ public final class WebPresentation implements AutoCloseable {
     private boolean closed;
 
     private WebPresentation(Path world) {
+        imageIo = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(256), runnable -> {
+            Thread thread = new Thread(runnable, "SinglePortPresentationImages");
+            thread.setDaemon(true);
+            return thread;
+        });
         io = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(64), runnable -> {
             Thread thread = new Thread(runnable, "SinglePortPresentationIO");
             thread.setDaemon(true);
@@ -86,25 +93,25 @@ public final class WebPresentation implements AutoCloseable {
             "description",
             entry.data.json()
                 .get("description"));
-        item.addProperty("icon", "/api/v1/icons/" + entry.image);
-        item.addProperty("presentationRevision", entry.image + "-" + entry.data.textHash);
+        PresentationCache.Entry image = selectedImage(player, key);
+        item.addProperty("icon", image == null ? "" : "/api/v1/icons/" + image.image);
+        item.addProperty("presentationRevision", (image == null ? "" : image.image) + "-" + entry.data.textHash);
         // These are server catalog fields, not request strings: item metadata is a JSON number.
         String registry = item.has("registry") ? item.get("registry")
             .getAsString() : "";
         String metadata = item.has("meta") ? item.get("meta")
             .getAsString() : "";
         item.addProperty("search", entry.data.name + " " + registry + " " + metadata);
-        Map<String, Long> images = imageAccess.computeIfAbsent(player, ignored -> new LinkedHashMap<>());
-        if (images.size() >= 8192 && !images.containsKey(entry.image)) images.remove(
-            images.keySet()
-                .iterator()
-                .next());
-        images.put(entry.image, System.currentTimeMillis() + 120000);
     }
 
     private PresentationCache.Entry selected(UUID player, String key) {
         PresentationCache.Entry own = cache.enabled(player) ? cache.own(player, key) : null;
         return own == null ? cache.shared(key, player) : own;
+    }
+
+    private PresentationCache.Entry selectedImage(UUID player, String key) {
+        PresentationCache.Entry own = cache.enabled(player) ? cache.own(player, key) : null;
+        return own != null && !own.image.isEmpty() ? own : cache.sharedImage(key, player);
     }
 
     /** Record only entries actually returned by an authorized device/recipe request. */
@@ -128,6 +135,22 @@ public final class WebPresentation implements AutoCloseable {
                         .iterator()
                         .next());
                 keys.put(key, System.currentTimeMillis() + 120000);
+                // Grant PNG access only for returned rows. Catalog filtering may describe tens of thousands
+                // of invisible items and must not evict the images of the page the user actually sees.
+                if (object.has("icon")) {
+                    String icon = object.get("icon")
+                        .getAsString();
+                    if (icon.matches("/api/v1/icons/[a-f0-9]{64}")) {
+                        Map<String, Long> images = imageAccess
+                            .computeIfAbsent(player, ignored -> new LinkedHashMap<>());
+                        String hash = icon.substring("/api/v1/icons/".length());
+                        if (images.size() >= 8192 && !images.containsKey(hash)) images.remove(
+                            images.keySet()
+                                .iterator()
+                                .next());
+                        images.put(hash, System.currentTimeMillis() + 120000);
+                    }
+                }
             }
             for (Map.Entry<String, JsonElement> child : object.entrySet()) visit(player, child.getValue());
         }
@@ -163,6 +186,7 @@ public final class WebPresentation implements AutoCloseable {
             if (!PresentationData.validHash(key) || !allowed(player, key, now)) continue;
             JsonObject item = WebCatalog.presentationDefault(key);
             overlay(player, key, item);
+            visit(player, item);
             rows.add(item);
             Demand demand = demands.get(key);
             if (demand == null && demands.size() < 4096) {
@@ -174,7 +198,7 @@ public final class WebPresentation implements AutoCloseable {
                 demand.sequence = ++demandSequence;
                 if (demand.users.size() < 256) demand.users.add(player);
                 demand.needsShared = demand.users.stream()
-                    .anyMatch(user -> cache != null && selected(user, key) == null);
+                    .anyMatch(user -> cache != null && selectedImage(user, key) == null);
             }
         }
         JsonObject output = new JsonObject();
@@ -200,13 +224,25 @@ public final class WebPresentation implements AutoCloseable {
                 result.completeExceptionally(new WebFailure(404, "icon_unavailable"));
                 return result;
             }
-            service.execute(() -> {
-                try {
-                    result.complete(service.cache.image(hash));
-                } catch (Exception failure) {
-                    result.completeExceptionally(failure);
-                }
-            }, () -> result.completeExceptionally(new WebFailure(503, "web_busy")));
+            CompletableFuture<byte[]> existing = service.imageReads.get(hash);
+            if (existing != null) return existing;
+            service.imageReads.put(hash, result);
+            try {
+                service.imageIo.execute(() -> {
+                    try {
+                        result.complete(service.cache.image(hash));
+                    } catch (Exception failure) {
+                        result.completeExceptionally(failure);
+                    } finally {
+                        synchronized (service) {
+                            service.imageReads.remove(hash, result);
+                        }
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException busy) {
+                service.imageReads.remove(hash, result);
+                result.completeExceptionally(new WebFailure(503, "web_busy"));
+            }
         }
         return result;
     }
@@ -235,8 +271,11 @@ public final class WebPresentation implements AutoCloseable {
                 providers.put(player, provider);
             }
             final Provider current = provider;
+            if (action.equals("hello")) provider.textSync = input.has("textSync") && input.get("textSync")
+                .getAsBoolean();
             JsonObject reply = new JsonObject();
             reply.addProperty("enabled", cache.enabled(player));
+            reply.addProperty("textSync", true);
             if (action.equals("hello")) {
                 callback.accept(reply.toString());
                 return;
@@ -255,6 +294,8 @@ public final class WebPresentation implements AutoCloseable {
                         synchronized (this) {
                             current.writing = false;
                             current.task = null;
+                            current.textTask = null;
+                            current.textCursor = 0;
                             if (!closed && providers.get(player) == current) {
                                 JsonObject result = new JsonObject();
                                 result.addProperty("enabled", enabled);
@@ -275,7 +316,18 @@ public final class WebPresentation implements AutoCloseable {
             }
             if (!cache.enabled(player)) throw new IllegalArgumentException("presentation_disabled");
             long now = System.currentTimeMillis();
+            if (action.equals("texts")) {
+                receiveTexts(provider, input, bytes, callback);
+                return;
+            }
             if (action.equals("poll")) {
+                if (!provider.writing && provider.task == null
+                    && provider.preferText
+                    && textBatch(provider, reply, now)) {
+                    provider.preferText = false;
+                    callback.accept(reply.toString());
+                    return;
+                }
                 if (!provider.writing && (provider.task == null || provider.task.expires < now) && activeTasks() < 8) {
                     provider.task = null;
                     for (Demand demand : demands.values()) {
@@ -283,7 +335,7 @@ public final class WebPresentation implements AutoCloseable {
                             || provider.checked.contains(demand.key)) continue;
                         if (!demand.publicItem && !allowed(player, demand.key, now)) continue;
                         boolean personal = demand.users.contains(player);
-                        PresentationCache.Entry fallback = cache.shared(demand.key);
+                        PresentationCache.Entry fallback = cache.sharedImage(demand.key, null);
                         boolean common = demand.publicItem && (fallback == null || fallback.player.equals(player)
                             || demand.needsShared && !demand.users.contains(player));
                         if (!personal && !common) continue;
@@ -298,9 +350,11 @@ public final class WebPresentation implements AutoCloseable {
                         descriptor.addProperty("token", provider.task.token);
                         descriptor.addProperty("presentationKey", demand.key);
                         reply.add("task", descriptor);
+                        provider.preferText = true;
                         break;
                     }
                 }
+                if (!reply.has("task") && !provider.writing && provider.task == null) textBatch(provider, reply, now);
                 callback.accept(reply.toString());
                 return;
             }
@@ -392,7 +446,7 @@ public final class WebPresentation implements AutoCloseable {
                     provider.writing = false;
                     if (!closed && providers.get(provider.player) == provider && provider.task == task) {
                         task.demand.needsShared = task.demand.users.stream()
-                            .anyMatch(user -> selected(user, task.demand.key) == null);
+                            .anyMatch(user -> selectedImage(user, task.demand.key) == null);
                         provider.checked.add(task.demand.key);
                         provider.task = null;
                         callback.accept("{\"done\":true}");
@@ -422,6 +476,114 @@ public final class WebPresentation implements AutoCloseable {
         }
     }
 
+    private boolean textBatch(Provider provider, JsonObject reply, long now) {
+        if (!provider.textSync) return false;
+        if (provider.textTask != null && provider.textTask.expires < now) {
+            provider.textCursor = provider.textTask.start;
+            provider.textTask = null;
+        }
+        if (provider.textTask != null) {
+            JsonArray pending = new JsonArray();
+            for (String key : provider.textTask.keys) {
+                JsonObject descriptor = WebCatalog.presentationTask(key);
+                descriptor.addProperty("presentationKey", key);
+                pending.add(descriptor);
+            }
+            reply.add("texts", pending);
+            reply.addProperty("textToken", provider.textTask.token);
+            return true;
+        }
+        TextTask batch = new TextTask(provider.textCursor);
+        JsonArray descriptors = new JsonArray();
+        int size = 0, inspected = 0;
+        while (provider.textCursor < WebCatalog.presentationCount() && descriptors.size() < 32 && inspected++ < 64) {
+            String key = WebCatalog.presentationKeyAt(provider.textCursor++);
+            if (!WebCatalog.presentationPublic(key) && !allowed(provider.player, key, now)) continue;
+            JsonObject descriptor = WebCatalog.presentationTask(key);
+            descriptor.addProperty("presentationKey", key);
+            int length = descriptor.toString()
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (length > 6000) continue;
+            if (size + length > 7000) {
+                provider.textCursor--;
+                break;
+            }
+            size += length;
+            batch.keys.add(key);
+            descriptors.add(descriptor);
+        }
+        if (descriptors.size() == 0) return false;
+        provider.textTask = batch;
+        reply.add("texts", descriptors);
+        reply.addProperty("textToken", batch.token);
+        return true;
+    }
+
+    private void receiveTexts(Provider provider, JsonObject input, byte[] bytes, Consumer<String> callback) {
+        TextTask task = provider.textTask;
+        if (provider.writing || task == null
+            || task.expires < System.currentTimeMillis()
+            || !task.token.equals(WebJson.text(input, "token", "")))
+            throw new IllegalArgumentException("presentation_task_expired");
+        if (bytes.length == 0 || bytes.length > PresentationData.CHUNK)
+            throw new IllegalArgumentException("invalid_presentation");
+        long now = System.currentTimeMillis();
+        if (now - provider.textTrafficTime >= 1000) {
+            provider.textTrafficTime = now;
+            provider.textTraffic = 0;
+        }
+        if (provider.textTraffic + bytes.length > 65536) {
+            callback.accept("{\"retry\":true}");
+            return;
+        }
+        provider.textTraffic += bytes.length;
+        JsonArray rows = new JsonParser().parse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+            .getAsJsonArray();
+        if (rows.size() == 0 || rows.size() > 32) throw new IllegalArgumentException("invalid_presentation");
+        java.util.List<PresentationCache.Text> texts = new java.util.ArrayList<>();
+        Set<String> completed = new HashSet<>();
+        for (JsonElement value : rows) {
+            JsonObject row = value.getAsJsonObject();
+            String key = WebJson.text(row, "presentationKey", "");
+            if (!task.keys.contains(key) || !completed.add(key))
+                throw new IllegalArgumentException("invalid_presentation");
+            boolean publicItem = WebCatalog.presentationPublic(key);
+            if (!publicItem && !allowed(provider.player, key, System.currentTimeMillis()))
+                throw new IllegalArgumentException("presentation_task_expired");
+            if (row.has("missing") && row.get("missing")
+                .getAsBoolean()) continue;
+            PresentationData data = PresentationData.parse(row);
+            if (!data.textHash.equals(WebJson.text(row, "textHash", "")))
+                throw new IllegalArgumentException("invalid_presentation");
+            texts.add(new PresentationCache.Text(key, data, publicItem));
+        }
+        provider.writing = true;
+        execute(() -> {
+            try {
+                synchronized (this) {
+                    if (closed || providers.get(provider.player) != provider || provider.textTask != task) return;
+                }
+                cache.putTexts(provider.player, texts);
+                synchronized (this) {
+                    provider.writing = false;
+                    if (closed || providers.get(provider.player) != provider || provider.textTask != task) return;
+                    task.keys.removeAll(completed);
+                    boolean done = task.keys.isEmpty();
+                    if (done) provider.textTask = null;
+                    callback.accept("{\"textsDone\":" + done + "}");
+                }
+            } catch (Exception failure) {
+                synchronized (this) {
+                    provider.writing = false;
+                }
+                callback.accept("{\"error\":\"presentation_storage_failed\"}");
+            }
+        }, () -> {
+            provider.writing = false;
+            callback.accept("{\"error\":\"presentation_busy\"}");
+        });
+    }
+
     public static void disconnect(UUID player, Object connection) {
         WebPresentation service = active;
         if (service == null) return;
@@ -446,6 +608,7 @@ public final class WebPresentation implements AutoCloseable {
             if (active == this) active = null;
         }
         io.shutdown();
+        imageIo.shutdown();
     }
 
     private static final class Provider {
@@ -455,6 +618,12 @@ public final class WebPresentation implements AutoCloseable {
         final long connectedSequence;
         final Set<String> checked = new HashSet<>();
         Task task;
+        TextTask textTask;
+        int textCursor;
+        long textTrafficTime;
+        int textTraffic;
+        boolean preferText;
+        boolean textSync;
         boolean writing;
         long trafficTime;
         int traffic;
@@ -463,6 +632,19 @@ public final class WebPresentation implements AutoCloseable {
             this.player = player;
             this.connection = connection;
             this.connectedSequence = connectedSequence;
+        }
+    }
+
+    private static final class TextTask {
+
+        final String token = UUID.randomUUID()
+            .toString();
+        final long expires = System.currentTimeMillis() + 120000;
+        final int start;
+        final Set<String> keys = new HashSet<>();
+
+        TextTask(int start) {
+            this.start = start;
         }
     }
 

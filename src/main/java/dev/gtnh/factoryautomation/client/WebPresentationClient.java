@@ -3,6 +3,7 @@ package dev.gtnh.factoryautomation.client;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -14,14 +15,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.CompressedStreamTools;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.NetworkManager;
-import net.minecraftforge.fluids.FluidRegistry;
-import net.minecraftforge.fluids.FluidStack;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -66,6 +63,11 @@ public final class WebPresentationClient {
     private byte[] png;
     private volatile Encoded encoded;
     private boolean encoding;
+    private List<JsonObject> textTasks;
+    private final List<JsonObject> textRows = new ArrayList<>();
+    private String textToken;
+    private int textIndex;
+    private int textSent;
 
     public static void init() {
         active = new WebPresentationClient();
@@ -97,6 +99,7 @@ public final class WebPresentationClient {
         active.png = null;
         active.encoded = null;
         active.encoding = false;
+        active.clearTexts();
         JsonObject input = new JsonObject();
         input.addProperty("action", "toggle");
         input.addProperty("enabled", !active.enabled);
@@ -118,6 +121,7 @@ public final class WebPresentationClient {
             png = null;
             encoded = null;
             response.set(null);
+            clearTexts();
             next = 0;
         }
         if (connection == null || mc.thePlayer == null || mc.theWorld == null) return;
@@ -148,14 +152,20 @@ public final class WebPresentationClient {
         if (waiting && now - sent > 30000) {
             waiting = delayedRetry = false;
             known = false;
+            clearTexts();
             task = null;
             png = null;
             next = now + 5000;
         }
         if (waiting || encoding || task != null || now < next) return;
+        if (textTasks != null && enabled) {
+            prepareTexts();
+            return;
+        }
         if (!known || enabled) {
             JsonObject input = new JsonObject();
             input.addProperty("action", known ? "poll" : "hello");
+            if (!known) input.addProperty("textSync", true);
             send(input, new byte[0]);
         }
     }
@@ -169,6 +179,7 @@ public final class WebPresentationClient {
                 String reason = input.get("error")
                     .getAsString();
                 if (reason.equals("presentation_unavailable") || reason.equals("presentation_loading")) known = false;
+                clearTexts();
                 task = null;
                 png = null;
                 next = now + 10000;
@@ -186,7 +197,21 @@ public final class WebPresentationClient {
                     .getAsBoolean();
                 known = true;
             }
-            if (input.has("task")) task = input.getAsJsonObject("task");
+            if (input.has("texts")) {
+                textTasks = new ArrayList<>();
+                for (JsonElement row : input.getAsJsonArray("texts")) textTasks.add(row.getAsJsonObject());
+                textToken = input.get("textToken")
+                    .getAsString();
+                textIndex = 0;
+                next = now;
+            } else if (input.has("textsDone")) {
+                textRows.subList(0, textSent)
+                    .clear();
+                textSent = 0;
+                if (input.get("textsDone")
+                    .getAsBoolean()) clearTexts();
+                next = now;
+            } else if (input.has("task")) task = input.getAsJsonObject("task");
             else if (input.has("upload") || input.has("offset")) {
                 int offset = input.get("offset")
                     .getAsInt();
@@ -203,9 +228,10 @@ public final class WebPresentationClient {
             } else if (input.has("done")) {
                 task = null;
                 png = null;
-                next = now + 1000;
-            } else next = now + 2000;
+                next = now;
+            } else next = now + 500;
         } catch (RuntimeException invalid) {
+            clearTexts();
             task = null;
             png = null;
             next = now + 10000;
@@ -221,44 +247,9 @@ public final class WebPresentationClient {
         }
         if (task == null || encoding || waiting || png != null || !enabled) return;
         try {
-            ItemStack item = null;
-            FluidStack fluid = null;
-            NBTTagCompound tag = task.has("nbt") ? CompressedStreamTools.func_152457_a(
-                java.util.Base64.getDecoder()
-                    .decode(
-                        task.get("nbt")
-                            .getAsString()),
-                new net.minecraft.nbt.NBTSizeTracker(1048576)) : null;
-            List<String> lines = new ArrayList<>();
-            String name;
-            if (task.has("fluid")) {
-                net.minecraftforge.fluids.Fluid definition = FluidRegistry.getFluid(
-                    task.get("fluid")
-                        .getAsString());
-                if (definition == null) throw new IllegalArgumentException();
-                fluid = new FluidStack(definition, 1000, tag);
-                name = fluid.getLocalizedName();
-            } else {
-                Item definition = (Item) Item.itemRegistry.getObject(
-                    task.get("registry")
-                        .getAsString());
-                if (definition == null) throw new IllegalArgumentException();
-                item = new ItemStack(
-                    definition,
-                    1,
-                    task.get("meta")
-                        .getAsInt());
-                item.setTagCompound(tag);
-                List<?> tooltip = item.getTooltip(Minecraft.getMinecraft().thePlayer, false);
-                name = tooltip.isEmpty() ? item.getDisplayName() : String.valueOf(tooltip.get(0));
-                for (int i = 1; i < tooltip.size() && lines.size() < 24; i++) {
-                    String line = String.valueOf(tooltip.get(i));
-                    lines.add(line.length() > 256 ? line.substring(0, 256) : line);
-                }
-            }
-            if (name.length() > 256) name = name.substring(0, 256);
-            PresentationData data = new PresentationData(name, lines);
-            BufferedImage image = NativePresentationRenderer.render(item, fluid);
+            NativePresentationText text = new NativePresentationText(task);
+            PresentationData data = text.data;
+            BufferedImage image = NativePresentationRenderer.render(text.item, text.fluid);
             int epoch = generation;
             encoding = true;
             encoder.execute(() -> {
@@ -282,6 +273,49 @@ public final class WebPresentationClient {
             FactoryAutomation.LOG.debug("Could not generate a requested web item presentation", unavailable);
             fail();
         }
+    }
+
+    private void clearTexts() {
+        textTasks = null;
+        textRows.clear();
+        textToken = null;
+        textIndex = textSent = 0;
+    }
+
+    private void prepareTexts() {
+        long deadline = System.nanoTime() + 2000000;
+        for (int n = 0; n < 32 && textIndex < textTasks.size() && System.nanoTime() < deadline; n++) {
+            JsonObject descriptor = textTasks.get(textIndex++);
+            JsonObject row;
+            try {
+                PresentationData data = new NativePresentationText(descriptor).data;
+                row = data.json();
+                row.addProperty("textHash", data.textHash);
+            } catch (Exception | LinkageError unsupported) {
+                row = new JsonObject();
+                row.addProperty("missing", true);
+            }
+            row.add("presentationKey", descriptor.get("presentationKey"));
+            textRows.add(row);
+        }
+        if (textIndex < textTasks.size()) return;
+        JsonArray rows = new JsonArray();
+        int bytes = 2;
+        for (JsonObject row : textRows) {
+            int length = row.toString()
+                .getBytes(StandardCharsets.UTF_8).length + 1;
+            if (bytes + length > PresentationData.CHUNK) break;
+            rows.add(row);
+            bytes += length;
+        }
+        textSent = rows.size();
+        JsonObject input = new JsonObject();
+        input.addProperty("action", "texts");
+        input.addProperty("token", textToken);
+        send(
+            input,
+            rows.toString()
+                .getBytes(StandardCharsets.UTF_8));
     }
 
     private void fail() {

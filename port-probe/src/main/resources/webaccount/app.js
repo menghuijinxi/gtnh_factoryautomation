@@ -55,7 +55,7 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
     if(action) Object.assign(opts,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":session.csrf},body:JSON.stringify(params || {})});
     else if(path.startsWith('devices/')||path.startsWith('catalog/'))opts.signal=requestController.signal;
     const promise=(async()=>{
-      const response=await fetch("/api/v1/"+path,opts), result=window.webPresentations.apply(await response.json());
+      const response=await fetch("/api/v1/"+path,opts), result=window.webPresentations.accept(await response.json());
       if(!response.ok) {if(response.status===401) window.webAccountRefresh();throw new Error(errors[result.error] || result.error || "请求失败");}
       if(action){responses.clear();pageSnapshots.clear();}
       else {if(responses.size>80)responses.delete(responses.keys().next().value);responses.set(path,{at:Date.now(),data:result});}

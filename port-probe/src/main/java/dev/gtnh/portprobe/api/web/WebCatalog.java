@@ -41,10 +41,12 @@ public final class WebCatalog {
     private static final List<NameResolver> nameResolvers = new ArrayList<>();
     private static final List<FluidNameResolver> fluidNameResolvers = new ArrayList<>();
     private static final Map<String, ItemStack> stacks = new LinkedHashMap<>();
+    private static final List<String> presentationKeys = new ArrayList<>();
     private static final Map<String, net.minecraftforge.fluids.FluidStack> fluids = new LinkedHashMap<>();
     private static final Map<String, WebResources.Sprite> sprites = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Set<String> publicVariants = new java.util.HashSet<>();
     private static final Map<String, JsonObject> descriptions = new LinkedHashMap<>();
+    private static final Map<String, JsonObject> nativeDescriptions = new java.util.LinkedHashMap<>(64, .75F, true);
     private static String descriptionRevision = "";
     private static final int MAX_ITEMS = 100000;
 
@@ -78,6 +80,7 @@ public final class WebCatalog {
             if (!fluids.containsKey(id)) {
                 if (fluids.size() >= MAX_ITEMS) throw new WebFailure(429, "item_limit");
                 fluids.put(id, stack.copy());
+                presentationKeys.add(id);
             }
             JsonObject row = nativeFluid(id, stack);
             row.addProperty("count", Long.toString(count));
@@ -141,6 +144,7 @@ public final class WebCatalog {
                 ItemStack copy = item.copy();
                 copy.stackSize = 1;
                 stacks.put(key, copy);
+                presentationKeys.add(key);
             }
             return key;
         } catch (java.security.NoSuchAlgorithmException error) {
@@ -274,6 +278,8 @@ public final class WebCatalog {
     }
 
     private static JsonObject nativeItem(String id, ItemStack stack) {
+        JsonObject cached = nativeDescriptions.get(id);
+        if (cached != null) return copy(cached);
         String registry = String.valueOf(Item.itemRegistry.getNameForObject(stack.getItem()));
         String name;
         try {
@@ -299,10 +305,13 @@ public final class WebCatalog {
                 + registry
                 + " "
                 + stack.getItemDamage());
+        rememberNative(id, item);
         return item;
     }
 
     private static JsonObject nativeFluid(String id, net.minecraftforge.fluids.FluidStack stack) {
+        JsonObject cached = nativeDescriptions.get(id);
+        if (cached != null) return copy(cached);
         String registry = stack.getFluid()
             .getName(), name;
         try {
@@ -323,7 +332,23 @@ public final class WebCatalog {
             row.get("name")
                 .getAsString() + " "
                 + registry);
+        rememberNative(id, row);
         return row;
+    }
+
+    private static void rememberNative(String id, JsonObject value) {
+        if (nativeDescriptions.size() >= 20000) nativeDescriptions.remove(
+            nativeDescriptions.keySet()
+                .iterator()
+                .next());
+        nativeDescriptions.put(id, copy(value));
+    }
+
+    private static JsonObject copy(JsonObject value) {
+        JsonObject result = new JsonObject();
+        for (Map.Entry<String, com.google.gson.JsonElement> field : value.entrySet())
+            result.add(field.getKey(), field.getValue());
+        return result;
     }
 
     public static JsonObject presentationDefault(String key) {
@@ -363,6 +388,15 @@ public final class WebCatalog {
             throw new WebFailure(400, "invalid_item");
         }
         return task;
+    }
+
+    /** Append-only while a world is running; text sync can cover the catalog without visiting every web page. */
+    public static int presentationCount() {
+        return presentationKeys.size();
+    }
+
+    public static String presentationKeyAt(int index) {
+        return presentationKeys.get(index);
     }
 
     public static WebResources.Sprite sprite(String key) {
@@ -464,9 +498,11 @@ public final class WebCatalog {
 
     public static void clear() {
         stacks.clear();
+        presentationKeys.clear();
         fluids.clear();
         sprites.clear();
         publicVariants.clear();
         descriptions.clear();
+        nativeDescriptions.clear();
     }
 }

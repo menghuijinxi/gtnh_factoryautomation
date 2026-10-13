@@ -46,6 +46,21 @@ public final class PresentationCache {
     private final Map<String, Entry> shared = new HashMap<>();
     private final Map<String, java.util.LinkedHashMap<UUID, Entry>> sharedSources = new HashMap<>();
     private final Set<String> images = new HashSet<>();
+    private final java.util.LinkedHashMap<String, byte[]> imageMemory = new java.util.LinkedHashMap<>(64, .75F, true);
+    private int memoryBytes;
+
+    public static final class Text {
+
+        final String key;
+        final PresentationData data;
+        final boolean publicItem;
+
+        public Text(String key, PresentationData data, boolean publicItem) {
+            this.key = key;
+            this.data = data;
+            this.publicItem = publicItem;
+        }
+    }
 
     public PresentationCache(Path world, long capacity) throws IOException {
         this.directory = world.resolve("data/singleport-presentations");
@@ -117,6 +132,37 @@ public final class PresentationCache {
         return images.contains(hash);
     }
 
+    public synchronized Entry sharedImage(String key, UUID excludedPlayer) {
+        Map<UUID, Entry> sources = sharedSources.get(key);
+        if (sources != null) for (Entry entry : sources.values())
+            if (!entry.player.equals(excludedPlayer) && !entry.image.isEmpty()) return entry;
+        return null;
+    }
+
+    /** Text is independent of rendering, but updating it must retain the player's previous PNG. */
+    public void putTexts(UUID player, java.util.List<Text> rows) throws IOException {
+        StringBuilder journal = new StringBuilder();
+        java.util.List<JsonObject> records = new java.util.ArrayList<>();
+        for (Text row : rows) {
+            if (!PresentationData.validHash(row.key)) throw new IOException("invalid_presentation");
+            Entry previous = own(player, row.key);
+            if (previous != null && previous.data.textHash.equals(row.data.textHash)) continue;
+            JsonObject record = row.data.json();
+            record.addProperty("player", player.toString());
+            record.addProperty("key", row.key);
+            record.addProperty("image", previous == null ? "" : previous.image);
+            record.addProperty("shared", row.publicItem);
+            records.add(record);
+            journal.append(record)
+                .append('\n');
+        }
+        if (records.isEmpty()) return;
+        append(journal.toString());
+        synchronized (this) {
+            for (JsonObject record : records) restore(record);
+        }
+    }
+
     public void enabled(UUID player, boolean value) throws IOException {
         JsonObject record = new JsonObject();
         record.addProperty("player", player.toString());
@@ -164,17 +210,38 @@ public final class PresentationCache {
 
     public byte[] image(String hash) throws IOException {
         if (!hasImage(hash)) throw new IOException("icon_unavailable");
+        synchronized (this) {
+            byte[] cached = imageMemory.get(hash);
+            if (cached != null) return cached;
+        }
         Path path = directory.resolve("images/" + hash + ".png");
         if (Files.size(path) > PresentationData.MAX_PNG) throw new IOException("icon_unavailable");
-        return Files.readAllBytes(path);
+        byte[] bytes = Files.readAllBytes(path);
+        synchronized (this) {
+            if (!imageMemory.containsKey(hash)) {
+                imageMemory.put(hash, bytes);
+                memoryBytes += bytes.length;
+                while (memoryBytes > 8388608) {
+                    String oldest = imageMemory.keySet()
+                        .iterator()
+                        .next();
+                    memoryBytes -= imageMemory.remove(oldest).length;
+                }
+            }
+        }
+        return bytes;
     }
 
     private void append(JsonObject record) throws IOException {
+        append(record.toString() + "\n");
+    }
+
+    private void append(String records) throws IOException {
         Path journal = directory.resolve("index.jsonl");
         if (Files.exists(journal) && Files.size(journal) > 67108864) throw new IOException("presentation_cache_full");
         Files.write(
             journal,
-            (record.toString() + "\n").getBytes(StandardCharsets.UTF_8),
+            records.getBytes(StandardCharsets.UTF_8),
             StandardOpenOption.CREATE,
             StandardOpenOption.APPEND);
     }
@@ -194,9 +261,9 @@ public final class PresentationCache {
             .getAsString(),
             image = record.get("image")
                 .getAsString();
-        if (!PresentationData.validHash(key) || !PresentationData.validHash(image))
+        if (!PresentationData.validHash(key) || !image.isEmpty() && !PresentationData.validHash(image))
             throw new IllegalArgumentException();
-        if (!images.contains(image)) return;
+        if (!image.isEmpty() && !images.contains(image)) return;
         Entry entry = new Entry(player, image, PresentationData.parse(record));
         players.computeIfAbsent(player, ignored -> new HashMap<>())
             .put(key, entry);

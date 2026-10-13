@@ -94,6 +94,41 @@ public class PresentationCacheTest {
     }
 
     @Test
+    public void bulkTextPersistsWithoutImagesAndKeepsExistingPersonalAndSharedPng() throws Exception {
+        Path world = temporary.getRoot()
+            .toPath();
+        PresentationCache cache = new PresentationCache(world, 1000000);
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        String key = PresentationData.hash(new byte[] { 91 }), another = PresentationData.hash(new byte[] { 92 });
+        PresentationData chinese = new PresentationData("中文物品", Arrays.asList("客户端完整说明"));
+        cache.putTexts(
+            first,
+            Arrays.asList(
+                new PresentationCache.Text(key, chinese, true),
+                new PresentationCache.Text(another, chinese, false)));
+        assertEquals("", cache.own(first, key).image);
+        assertNull(cache.shared(another));
+        PresentationCache loaded = new PresentationCache(world, 1000000);
+        assertEquals("中文物品", loaded.shared(key).data.name);
+        byte[] png = png(0xff11ffff);
+        String hash = PresentationData.hash(png);
+        loaded.put(second, key, hash, chinese, png, true);
+        assertEquals(hash, loaded.sharedImage(key, first).image);
+        loaded.put(first, key, hash, chinese, null, true);
+        PresentationData updated = new PresentationData("更新名称", Arrays.asList("更新描述"));
+        loaded.putTexts(first, Arrays.asList(new PresentationCache.Text(key, updated, true)));
+        assertEquals(hash, loaded.own(first, key).image);
+        long before = Files.size(world.resolve("data/singleport-presentations/index.jsonl"));
+        loaded.putTexts(first, Arrays.asList(new PresentationCache.Text(key, updated, true)));
+        assertEquals(before, Files.size(world.resolve("data/singleport-presentations/index.jsonl")));
+        PresentationCache restarted = new PresentationCache(world, 1000000);
+        assertEquals("更新名称", restarted.own(first, key).data.name);
+        assertEquals(hash, restarted.own(first, key).image);
+        assertArrayEquals(png, restarted.image(hash));
+        assertSame(restarted.image(hash), restarted.image(hash));
+    }
+
+    @Test
     public void rejectsInvalidPngHashSizeAndCapacityWithoutPublishingReference() throws Exception {
         Path world = temporary.getRoot()
             .toPath();
