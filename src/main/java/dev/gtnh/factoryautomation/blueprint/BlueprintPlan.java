@@ -26,6 +26,7 @@ public final class BlueprintPlan {
     public final BlockPos origin;
     public final int rotation;
     public final BlueprintSelection selection;
+    public final BlueprintOperation operation;
     public int excluded;
     public final List<Change> changes = new ArrayList<>();
     public final BlueprintBill bill = new BlueprintBill();
@@ -41,12 +42,19 @@ public final class BlueprintPlan {
 
     public BlueprintPlan(EntityPlayerMP player, BlueprintData data, BlockPos origin, int rotation,
         BlueprintSelection selection) {
+        this(player, data, origin, rotation, selection, BlueprintOperation.COPY);
+    }
+
+    public BlueprintPlan(EntityPlayerMP player, BlueprintData data, BlockPos origin, int rotation,
+        BlueprintSelection selection, BlueprintOperation operation) {
         this.data = data;
         this.origin = origin;
         this.rotation = rotation;
         this.selection = selection.copy();
+        this.operation = operation;
         World world = player.worldObj;
         for (BlueprintData.Cell source : data.cells) {
+            if (removing() && source.air()) continue;
             if (!this.selection.includes(source.relative)) {
                 excluded++;
                 continue;
@@ -57,10 +65,13 @@ public final class BlueprintPlan {
             if (!world.canMineBlock(player, p.x, p.y, p.z)
                 || !player.canPlayerEdit(p.x, p.y, p.z, 1, player.getHeldItem()))
                 throw BlueprintState.error("permission", p);
-            BlueprintState.verifyBinding(source.settings, player);
-            BlueprintData.Cell target = BlueprintState.rotated(source, rotation);
-            BlueprintInputMirror.relocate(target.settings, data, origin, rotation);
+            if (!removing()) BlueprintState.verifyBinding(source.settings, player);
+            BlueprintData.Cell target = removing()
+                ? new BlueprintData.Cell(source.relative, "minecraft:air", 0, null, new NBTTagCompound())
+                : BlueprintState.rotated(source, rotation);
+            if (!removing()) BlueprintInputMirror.relocate(target.settings, data, origin, rotation);
             BlueprintData.Cell old = BlueprintState.capture(world, p, p, player);
+            if (removing() && !BlueprintState.same(source, old)) throw BlueprintState.error("changed", p);
             if (target.air() && old.air()) continue;
             boolean same = BlueprintState.same(target, old);
             TileEntity tile = world.getTileEntity(p.x, p.y, p.z);
@@ -88,6 +99,10 @@ public final class BlueprintPlan {
             else replaced++;
             account(changes.get(changes.size() - 1), bill, returns);
         }
+    }
+
+    public boolean removing() {
+        return operation != BlueprintOperation.COPY;
     }
 
     static void account(Change change, BlueprintBill bill, BlueprintBill returns) {
@@ -126,13 +141,15 @@ public final class BlueprintPlan {
     }
 
     public void query(EntityPlayerMP player) {
+        if (bill.entries.isEmpty()) return;
         bill.query(
             player.capabilities.isCreativeMode ? null : IItemSource.fromPlayer(player),
             player.capabilities.isCreativeMode);
     }
 
     public boolean equivalent(BlueprintPlan other) {
-        if (!data.id.equals(other.data.id) || rotation != other.rotation
+        if (!data.id.equals(other.data.id) || operation != other.operation
+            || rotation != other.rotation
             || !origin.equals(other.origin)
             || changes.size() != other.changes.size()
             || !selection.equivalent(other.selection)) return false;

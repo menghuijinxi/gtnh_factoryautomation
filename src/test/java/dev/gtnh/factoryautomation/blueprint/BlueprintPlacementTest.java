@@ -1180,6 +1180,291 @@ public class BlueprintPlacementTest {
         }
     }
 
+    @Test
+    public void operationCyclesIndependentlyOfCaptureScopeAndDoesNotEraseTheSavedBlueprint() throws Exception {
+        Fixture fixture = new Fixture();
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintData saved = data(cell(casing, 0));
+            BlueprintTool.save(held.stack, saved);
+            BlueprintTool.start(held.stack, new BlockPos(1, 64, 1), 0);
+            ContainerBlueprint settings = new ContainerBlueprint(true, fixture.player, new BlockPos(0, 0, 0));
+            fixture.player.openContainer = settings;
+            assertEquals(BlueprintOperation.COPY, BlueprintTool.operation(held.stack));
+            assertTrue(settings.enchantItem(fixture.player, 9));
+            assertEquals(BlueprintOperation.CUT, BlueprintTool.operation(held.stack));
+            assertFalse(BlueprintTool.canProject(held.stack));
+            assertNull(BlueprintTool.start(held.stack, 0));
+            assertEquals(saved.id, BlueprintTool.read(held.stack).id);
+            assertEquals("cut", settings.summary.getString("operation"));
+            assertTrue(settings.enchantItem(fixture.player, 0));
+            assertTrue(BlueprintTool.regionMode(held.stack));
+            assertTrue(settings.enchantItem(fixture.player, 9));
+            assertEquals(BlueprintOperation.DELETE, BlueprintTool.operation(held.stack));
+            assertTrue(BlueprintTool.regionMode(held.stack));
+            assertTrue(settings.enchantItem(fixture.player, 9));
+            assertEquals(BlueprintOperation.COPY, BlueprintTool.operation(held.stack));
+            assertTrue(BlueprintTool.canProject(held.stack));
+        }
+    }
+
+    @Test
+    public void cutReturnsTheBlocksAndContentsThenSurvivalPlacementConsumesThemExactlyOnce() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(20, 64, -8);
+        fixture.world.setBlock(origin.x, origin.y, origin.z, chest, 0, 2);
+        fixture.world.setBlock(origin.x + 2, origin.y, origin.z, casing, 0, 2);
+        ItemStack lens = ToolBagTestItems.ordinary(6);
+        ((TileEntityChest) fixture.world.getTileEntity(origin.x, origin.y, origin.z))
+            .setInventorySlotContents(7, lens.copy());
+        BlueprintData data = BlueprintCapture
+            .region(fixture.player, origin, new BlockPos(origin.x + 2, origin.y, origin.z));
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintTool.cycleOperation(held.stack);
+            BlueprintPlan cut = removal(fixture, data, origin, BlueprintOperation.CUT);
+            assertTrue(cut.bill.entries.isEmpty());
+            assertEquals(2, cut.selection.groups.size());
+            assertEquals(2, cut.removed);
+            assertTrue(BlueprintRemoval.execute(fixture.player, held.stack, cut).complete);
+            assertSame(Blocks.air, fixture.world.getBlock(origin.x, origin.y, origin.z));
+            assertSame(Blocks.air, fixture.world.getBlock(origin.x + 2, origin.y, origin.z));
+            assertEquals(6, count(fixture.player, lens.getItem()));
+            assertEquals(1, count(fixture.player, Item.getItemFromBlock(chest)));
+            assertEquals(1, count(fixture.player, Item.getItemFromBlock(casing)));
+            assertEquals(BlueprintOperation.COPY, BlueprintTool.operation(held.stack));
+            BlueprintData moved = BlueprintTool.read(held.stack);
+            assertEquals(3, moved.cells.size());
+            assertTrue(
+                moved.cellAt(new BlockPos(1, 0, 0))
+                    .air());
+            BlockPos destination = new BlockPos(40, 64, -8);
+            assertTrue(
+                BlueprintPlacement
+                    .execute(fixture.player, new BlueprintPlan(fixture.player, moved, destination, 0)).complete);
+            TileEntityChest placed = (TileEntityChest) fixture.world
+                .getTileEntity(destination.x, destination.y, destination.z);
+            assertEquals(6, placed.getStackInSlot(7).stackSize);
+            assertSame(casing, fixture.world.getBlock(destination.x + 2, destination.y, destination.z));
+            assertEquals(0, count(fixture.player, lens.getItem()));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+        }
+    }
+
+    @Test
+    public void deletionRetainsSavedBlueprintAndExcludedChestConfigurationAndInventory() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        fixture.world.setBlock(1, 64, 0, casing, 0, 2);
+        TileEntityChest original = (TileEntityChest) fixture.world.getTileEntity(0, 64, 0);
+        ItemStack lens = ToolBagTestItems.ordinary(7);
+        original.setInventorySlotContents(1, lens.copy());
+        BlueprintData data = BlueprintCapture.region(fixture.player, origin, new BlockPos(1, 64, 0));
+        BlueprintSelection selection = new BlueprintSelection(fixture.world, data, origin, 0, true);
+        selection.set(selection.group(new BlockPos(0, 0, 0)), false);
+        BlueprintPlan deletion = new BlueprintPlan(
+            fixture.player,
+            data,
+            origin,
+            0,
+            selection,
+            BlueprintOperation.DELETE);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintData previous = data(cell(other, 0));
+            BlueprintTool.save(held.stack, previous);
+            BlueprintTool.cycleOperation(held.stack);
+            BlueprintTool.cycleOperation(held.stack);
+            BlueprintTool.start(held.stack, origin, 0);
+            assertTrue(BlueprintRemoval.execute(fixture.player, held.stack, deletion).complete);
+            assertSame(original, fixture.world.getTileEntity(0, 64, 0));
+            assertEquals(7, original.getStackInSlot(1).stackSize);
+            assertSame(Blocks.air, fixture.world.getBlock(1, 64, 0));
+            assertEquals(0, count(fixture.player, lens.getItem()));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
+            assertEquals(1, count(fixture.player, Item.getItemFromBlock(casing)));
+            assertEquals(previous.id, BlueprintTool.read(held.stack).id);
+            assertEquals(BlueprintOperation.DELETE, BlueprintTool.operation(held.stack));
+            assertNull(BlueprintTool.start(held.stack, 0));
+            NBTTagCompound summary = BlueprintSummary.create(deletion, 1, "");
+            assertEquals("delete", summary.getString("operation"));
+            assertEquals(1, summary.getInteger("removed"));
+            assertEquals(1, summary.getInteger("kept"));
+            assertEquals(0, summary.getInteger("missing"));
+            assertEquals(
+                5,
+                summary.getTagList("rows", 10)
+                    .tagCount());
+        }
+    }
+
+    @Test
+    public void failedCutRestoresInventoriesAndKeepsThePreviousBlueprintWithoutRefunds() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        fixture.world.setBlock(1, 64, 0, casing, 0, 2);
+        ItemStack lens = ToolBagTestItems.ordinary(8);
+        ((TileEntityChest) fixture.world.getTileEntity(0, 64, 0)).setInventorySlotContents(2, lens.copy());
+        BlueprintData data = BlueprintCapture.region(fixture.player, origin, new BlockPos(1, 64, 0));
+        BlueprintPlan cut = removal(fixture, data, origin, BlueprintOperation.CUT);
+        fixture.world.fail = new BlockPos(1, 64, 0);
+        fixture.world.failBlock = Blocks.air;
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintTool.save(held.stack, data(cell(other, 0)));
+            BlueprintTool.cycleOperation(held.stack);
+            NBTTagCompound before = (NBTTagCompound) held.stack.getTagCompound()
+                .copy();
+            assertThrows(
+                IllegalArgumentException.class,
+                () -> BlueprintRemoval.execute(fixture.player, held.stack, cut));
+            assertEquals(before, held.stack.getTagCompound());
+            assertSame(chest, fixture.world.getBlock(0, 64, 0));
+            assertSame(casing, fixture.world.getBlock(1, 64, 0));
+            assertEquals(8, ((TileEntityChest) fixture.world.getTileEntity(0, 64, 0)).getStackInSlot(2).stackSize);
+            assertEquals(0, count(fixture.player, lens.getItem()));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+            assertFalse(BlueprintPlacement.active());
+        }
+    }
+
+    @Test
+    public void changedInventoryAndNewlyProtectedPositionRejectRemovalBeforeAnyWorldChange() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        TileEntityChest inventory = (TileEntityChest) fixture.world.getTileEntity(0, 64, 0);
+        ItemStack lens = ToolBagTestItems.ordinary(2);
+        inventory.setInventorySlotContents(0, lens.copy());
+        BlueprintData data = BlueprintCapture.region(fixture.player, origin, origin);
+        BlueprintPlan deletion = removal(fixture, data, origin, BlueprintOperation.DELETE);
+        inventory.setInventorySlotContents(0, new ItemStack(lens.getItem(), 3));
+        assertThrows(IllegalArgumentException.class, () -> BlueprintPlacement.execute(fixture.player, deletion));
+        assertSame(inventory, fixture.world.getTileEntity(0, 64, 0));
+        assertEquals(3, inventory.getStackInSlot(0).stackSize);
+        assertEquals(0, count(fixture.player, lens.getItem()));
+        BlueprintPlan refreshed = removal(fixture, data, origin, BlueprintOperation.DELETE);
+        fixture.world.denied = origin;
+        BlueprintPlan approved = refreshed;
+        assertThrows(IllegalArgumentException.class, () -> BlueprintPlacement.execute(fixture.player, approved));
+        assertSame(inventory, fixture.world.getTileEntity(0, 64, 0));
+        assertEquals(3, inventory.getStackInSlot(0).stackSize);
+    }
+
+    @Test
+    public void wholeMachineRemovalDoesNotRequireTheDeletedMachineToRemainFormed() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(0, 64, 0, casing, 0, 2);
+        BlueprintData machine = new BlueprintData("formed machine", Collections.singletonList(cell(casing, 0)), true);
+        BlueprintPlan deletion = removal(fixture, machine, origin, BlueprintOperation.DELETE);
+        assertTrue(BlueprintPlacement.execute(fixture.player, deletion).complete);
+        assertSame(Blocks.air, fixture.world.getBlock(0, 64, 0));
+        assertEquals(1, count(fixture.player, Item.getItemFromBlock(casing)));
+    }
+
+    @Test
+    public void partialCutOnlySavesSelectedBlocksAndKeepsExcludedPositionsOutOfTheNewBlueprint() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        fixture.world.setBlock(2, 64, 0, casing, 0, 2);
+        BlueprintData data = BlueprintCapture.region(fixture.player, origin, new BlockPos(2, 64, 0));
+        BlueprintSelection selection = new BlueprintSelection(fixture.world, data, origin, 0, true);
+        selection.set(selection.group(new BlockPos(0, 0, 0)), false);
+        BlueprintPlan cut = new BlueprintPlan(fixture.player, data, origin, 0, selection, BlueprintOperation.CUT);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintTool.cycleOperation(held.stack);
+            assertTrue(BlueprintRemoval.execute(fixture.player, held.stack, cut).complete);
+            assertSame(chest, fixture.world.getBlock(0, 64, 0));
+            assertSame(Blocks.air, fixture.world.getBlock(2, 64, 0));
+            BlueprintData moved = BlueprintTool.read(held.stack);
+            assertEquals(1, moved.cells.size());
+            assertNull(moved.cellAt(new BlockPos(0, 0, 0)));
+            assertNull(moved.cellAt(new BlockPos(1, 0, 0)));
+            assertEquals(new BlockPos(2, 0, 0), moved.cells.get(0).relative);
+            assertFalse(moved.machineCapture);
+            assertEquals(1, count(fixture.player, Item.getItemFromBlock(casing)));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
+        }
+    }
+
+    @Test
+    public void cancelledRemovalScreenDoesNotEraseTheStoredBlueprintOrTouchTheSource() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(0, 64, 0, casing, 0, 2);
+        BlueprintData captured = BlueprintCapture.region(fixture.player, origin, origin);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintData previous = data(cell(other, 0));
+            BlueprintTool.save(held.stack, previous);
+            BlueprintTool.cycleOperation(held.stack);
+            ContainerBlueprint confirmation = new ContainerBlueprint(
+                fixture.player,
+                captured,
+                origin,
+                BlueprintOperation.CUT);
+            fixture.player.openContainer = confirmation;
+            confirmation.detectAndSendChanges();
+            confirmation.onContainerClosed(fixture.player);
+            assertSame(casing, fixture.world.getBlock(0, 64, 0));
+            assertEquals(previous.id, BlueprintTool.read(held.stack).id);
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+            assertEquals(BlueprintOperation.CUT, BlueprintTool.operation(held.stack));
+        }
+    }
+
+    @Test
+    public void creativeDeletionAlsoRecoversInventoryAndDoesNotNeedAnyMaterialSource() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.player.capabilities.isCreativeMode = true;
+        BlockPos origin = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(0, 64, 0, chest, 0, 2);
+        ItemStack lens = ToolBagTestItems.ordinary(4);
+        ((TileEntityChest) fixture.world.getTileEntity(0, 64, 0)).setInventorySlotContents(1, lens.copy());
+        BlueprintData captured = BlueprintCapture.region(fixture.player, origin, origin);
+        BlueprintPlan deletion = removal(fixture, captured, origin, BlueprintOperation.DELETE);
+        deletion.query(fixture.player);
+        assertTrue(deletion.bill.entries.isEmpty());
+        assertTrue(
+            BlueprintSummary.create(deletion, 1, "")
+                .getBoolean("ready"));
+        assertTrue(BlueprintPlacement.execute(fixture.player, deletion).complete);
+        assertSame(Blocks.air, fixture.world.getBlock(0, 64, 0));
+        assertEquals(4, count(fixture.player, lens.getItem()));
+        assertEquals(1, count(fixture.player, Item.getItemFromBlock(chest)));
+    }
+
+    private static BlueprintPlan removal(Fixture fixture, BlueprintData data, BlockPos origin,
+        BlueprintOperation operation) {
+        return new BlueprintPlan(
+            fixture.player,
+            data,
+            origin,
+            0,
+            new BlueprintSelection(fixture.world, data, origin, 0, true),
+            operation);
+    }
+
+    private static final class RemovalTool implements AutoCloseable {
+
+        private final MachineBlueprintItem previous;
+        final ItemStack stack;
+
+        RemovalTool(Fixture fixture) {
+            previous = FactoryAutomation.blueprintTool;
+            FactoryAutomation.blueprintTool = new MachineBlueprintItem();
+            stack = new ItemStack(FactoryAutomation.blueprintTool);
+            fixture.player.inventory.setInventorySlotContents(0, stack);
+            fixture.player.inventory.currentItem = 0;
+        }
+
+        @Override
+        public void close() {
+            FactoryAutomation.blueprintTool = previous;
+        }
+    }
+
     private static BlueprintData.Cell cell(Block block, int x) {
         return cell(block, new BlockPos(x, 0, 0));
     }
@@ -1399,6 +1684,7 @@ public class BlueprintPlacementTest {
         Map<BlockPos, Integer> metadata;
         Map<BlockPos, TileEntity> tiles;
         BlockPos fail;
+        BlockPos denied;
         Block failBlock;
         MovingObjectPosition ground;
         Vec3 traceStart;
@@ -1462,7 +1748,7 @@ public class BlueprintPlacementTest {
 
         @Override
         public boolean canMineBlock(EntityPlayer player, int x, int y, int z) {
-            return true;
+            return !new BlockPos(x, y, z).equals(denied);
         }
 
         @Override

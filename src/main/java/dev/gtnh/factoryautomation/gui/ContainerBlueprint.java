@@ -10,8 +10,10 @@ import net.minecraft.nbt.NBTTagCompound;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.blueprint.BlueprintCrafting;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
+import dev.gtnh.factoryautomation.blueprint.BlueprintOperation;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlacement;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlan;
+import dev.gtnh.factoryautomation.blueprint.BlueprintRemoval;
 import dev.gtnh.factoryautomation.blueprint.BlueprintSelection;
 import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
@@ -32,6 +34,8 @@ public final class ContainerBlueprint extends Container {
     private Integer projectionRotation;
     private String craftFailure = "";
     private BlueprintSelection selection;
+    private BlueprintData removalData;
+    private BlueprintOperation operation = BlueprintOperation.COPY;
 
     public ContainerBlueprint(boolean settings, EntityPlayerMP owner, BlockPos origin) {
         this.settings = settings;
@@ -45,8 +49,16 @@ public final class ContainerBlueprint extends Container {
         }
     }
 
+    public ContainerBlueprint(EntityPlayerMP owner, BlueprintData data, BlockPos origin, BlueprintOperation operation) {
+        this(false, owner, origin);
+        if (operation == BlueprintOperation.COPY) throw new IllegalArgumentException("Invalid removal operation");
+        this.operation = operation;
+        removalData = data;
+        projectionRotation = 0;
+    }
+
     public BlockPos projectionAnchor() {
-        return settings ? null : origin;
+        return settings || removalData != null ? null : origin;
     }
 
     public void lockProjectionRotation(int rotation) {
@@ -100,6 +112,10 @@ public final class ContainerBlueprint extends Container {
             summary.setInteger("window", windowId);
             summary.setBoolean("settings", true);
             summary.setBoolean("region", BlueprintTool.regionMode(owner.getHeldItem()));
+            summary.setString(
+                "operation",
+                BlueprintTool.operation(owner.getHeldItem())
+                    .key());
             summary.setBoolean("focus", BlueprintTool.focusEnabled(owner.getHeldItem()));
             summary.setBoolean("fixed", BlueprintTool.fixed(owner, owner.getHeldItem()));
             summary.setBoolean(
@@ -108,13 +124,17 @@ public final class ContainerBlueprint extends Container {
                     .hasKey("data"));
         } else {
             try {
-                BlueprintData data = BlueprintTool.read(owner.getHeldItem());
+                BlueprintData data = removalData == null ? BlueprintTool.read(owner.getHeldItem()) : removalData;
                 if (data == null) throw new IllegalArgumentException("factoryautomation.blueprint.invalid");
                 if (projectionRotation == null)
                     projectionRotation = BlueprintTool.projectionRotation(owner, owner.getHeldItem(), data);
-                if (selection == null)
-                    selection = new BlueprintSelection(owner.worldObj, data, origin, projectionRotation);
-                approved = new BlueprintPlan(owner, data, origin, projectionRotation, selection);
+                if (selection == null) selection = new BlueprintSelection(
+                    owner.worldObj,
+                    data,
+                    origin,
+                    projectionRotation,
+                    removalData != null);
+                approved = new BlueprintPlan(owner, data, origin, projectionRotation, selection, operation);
                 approved.query(owner);
                 summary = BlueprintSummary.create(approved, windowId, "");
             } catch (RuntimeException exception) {
@@ -127,6 +147,7 @@ public final class ContainerBlueprint extends Container {
                 }
             }
         }
+        if (!settings && removalData != null) summary.setString("operation", operation.key());
         if (!craftFailure.isEmpty()) summary.setString("craftStatus", craftFailure);
         BlueprintNetwork.send(owner, summary);
     }
@@ -146,6 +167,7 @@ public final class ContainerBlueprint extends Container {
                 tag.removeTag("start");
                 BlueprintTool.write(held, tag);
             } else if (action == 1) BlueprintTool.adjust(held, 6);
+            else if (action == 9) BlueprintTool.cycleOperation(held);
             else if (action == 7) BlueprintTool.clear(held);
             else if (action == 8) BlueprintTool.toggleFixed(owner, held);
             else if (action == 5) {
@@ -154,6 +176,12 @@ public final class ContainerBlueprint extends Container {
                 BlueprintTool.write(held, tag);
             } else if (action == 4 && BlueprintTool.tag(held)
                 .hasKey("data")) {
+                    NBTTagCompound tag = BlueprintTool.tag(held);
+                    tag.setInteger("operation", BlueprintOperation.COPY.ordinal());
+                    tag.removeTag("start");
+                    BlueprintTool.write(held, tag);
+                    owner.inventory.markDirty();
+                    owner.inventoryContainer.detectAndSendChanges();
                     BlockPos p = BlueprintTool.anchor(owner, held);
                     owner.openGui(FactoryAutomation.instance, 6, owner.worldObj, p.x, p.y, p.z);
                     return true;
@@ -162,7 +190,7 @@ public final class ContainerBlueprint extends Container {
             owner.inventory.markDirty();
             owner.inventoryContainer.detectAndSendChanges();
             refresh();
-        } else if (action == 6 && approved != null) {
+        } else if (action == 6 && approved != null && !approved.removing()) {
             craftFailure = "";
             refresh();
             if (approved != null) {
@@ -180,10 +208,14 @@ public final class ContainerBlueprint extends Container {
             }
         } else if (action == 2 && approved != null && summary.getBoolean("ready")) {
             try {
-                BlueprintPlacement.Result result = BlueprintPlacement.execute(owner, approved);
+                BlueprintPlacement.Result result = approved.removing()
+                    ? BlueprintRemoval.execute(owner, owner.getHeldItem(), approved)
+                    : BlueprintPlacement.execute(owner, approved);
                 if (result.complete) {
                     owner.addChatMessage(
-                        new net.minecraft.util.ChatComponentTranslation("factoryautomation.blueprint.complete"));
+                        new net.minecraft.util.ChatComponentTranslation(
+                            "factoryautomation.blueprint."
+                                + (approved.removing() ? operation.key() + "_complete" : "complete")));
                     owner.closeScreen();
                 } else {
                     owner.addChatMessage(
@@ -196,6 +228,7 @@ public final class ContainerBlueprint extends Container {
             } catch (RuntimeException failure) {
                 approved = null;
                 summary = BlueprintSummary.error(windowId, failure);
+                if (removalData != null) summary.setString("operation", operation.key());
                 BlueprintNetwork.send(owner, summary);
                 ticks = 0;
             }

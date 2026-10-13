@@ -27,10 +27,15 @@ public final class BlueprintSelection {
     private final Set<Integer> excluded;
 
     public BlueprintSelection(World world, BlueprintData data, BlockPos origin, int rotation) {
+        this(world, data, origin, rotation, false);
+    }
+
+    public BlueprintSelection(World world, BlueprintData data, BlockPos origin, int rotation, boolean removal) {
         Map<String, Group> kinds = new LinkedHashMap<>();
         positions = new HashMap<>();
         excluded = new HashSet<>();
         for (BlueprintData.Cell cell : data.cells) {
+            if (removal && cell.air()) continue;
             BlockPos p = data.place(cell.relative, origin, rotation);
             TileEntity old = world.blockExists(p.x, p.y, p.z) ? world.getTileEntity(p.x, p.y, p.z) : null;
             boolean peripheral = peripheral(cell)
@@ -49,6 +54,7 @@ public final class BlueprintSelection {
                 kinds.put(key, group);
             }
             group.count++;
+            group.removal |= removal;
             boolean oldAir = !world.blockExists(p.x, p.y, p.z) || world.isAirBlock(p.x, p.y, p.z);
             if (cell.air()) group.removal |= !oldAir;
             else if (!oldAir) group.replacement |= !cell.block

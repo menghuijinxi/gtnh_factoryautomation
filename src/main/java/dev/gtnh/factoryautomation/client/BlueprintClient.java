@@ -107,8 +107,8 @@ public final class BlueprintClient {
         }
         ticks++;
         ItemStack held = mc.thePlayer.getHeldItem();
-        byte[] next = BlueprintTool.tag(held)
-            .getByteArray("data");
+        byte[] next = BlueprintTool.canProject(held) ? BlueprintTool.tag(held)
+            .getByteArray("data") : new byte[0];
         if (!Arrays.equals(encoded, next)) {
             encoded = Arrays.copyOf(next, next.length);
             data = null;
@@ -320,8 +320,11 @@ public final class BlueprintClient {
         int color = 0x65D8BE;
         if (data == null) {
             BlockPos start = BlueprintTool.start(mc.thePlayer.getHeldItem(), mc.thePlayer.dimension);
-            first = tr(BlueprintTool.regionMode(mc.thePlayer.getHeldItem()) ? "mode_region" : "mode_machine");
-            second = start == null ? tr("capture_hint") : tr("select_end") + " " + start;
+            String operation = BlueprintTool.operation(mc.thePlayer.getHeldItem())
+                .key();
+            first = tr("operation_" + operation) + " · "
+                + tr(BlueprintTool.regionMode(mc.thePlayer.getHeldItem()) ? "mode_region" : "mode_machine");
+            second = start == null ? tr("operation_hint_" + operation) : tr("select_end") + " " + start;
         } else {
             first = StatCollector.translateToLocal(data.name) + " · " + data.cells.size();
             int[] p = summary.getIntArray("origin");

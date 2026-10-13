@@ -18,6 +18,7 @@ public final class BlueprintSummary {
     private BlueprintSummary() {}
 
     public static NBTTagCompound create(BlueprintPlan plan, int window, String status) {
+        if (plan.removing()) return removal(plan, window, status);
         BlueprintBuild build = new BlueprintBuild(plan);
         int kept = plan.excluded + plan.changes.size() - build.changes.size(), removed = 0, replaced = 0, added = 0;
         for (BlueprintPlan.Change change : build.changes) {
@@ -80,6 +81,32 @@ public final class BlueprintSummary {
         for (NBTTagCompound row : changes.values()) rows.appendTag(row);
         for (BlueprintBill.Entry entry : build.returns.entries)
             rows.appendTag(row(3, entry.item, null, entry.required));
+        tag.setTag("rows", rows);
+        return tag;
+    }
+
+    private static NBTTagCompound removal(BlueprintPlan plan, int window, String status) {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setInteger("window", window);
+        tag.setString("name", plan.data.name);
+        tag.setString("operation", plan.operation.key());
+        tag.setInteger("kept", plan.excluded);
+        tag.setInteger("removed", plan.removed);
+        tag.setBoolean("ready", status.isEmpty() && !plan.changes.isEmpty());
+        tag.setString("status", status);
+        NBTTagList rows = new NBTTagList();
+        for (BlueprintSelection.Group group : plan.selection.groups) {
+            NBTTagCompound row = row(group.peripheral ? 4 : 0, group.item, null, group.count);
+            row.setInteger("positions", group.count);
+            row.setInteger("selection", group.id);
+            row.setBoolean("selectable", true);
+            row.setBoolean("checked", plan.selection.selected(group.id));
+            rows.appendTag(row);
+            NBTTagCompound removed = (NBTTagCompound) row.copy();
+            removed.setInteger("kind", 1);
+            rows.appendTag(removed);
+        }
+        for (BlueprintBill.Entry entry : plan.returns.entries) rows.appendTag(row(3, entry.item, null, entry.required));
         tag.setTag("rows", rows);
         return tag;
     }

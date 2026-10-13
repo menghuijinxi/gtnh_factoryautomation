@@ -30,6 +30,7 @@ public final class GuiBlueprint extends GuiContainer {
     private GuiButton focus;
     private GuiButton craft;
     private GuiButton fixed;
+    private GuiButton operation;
     private final GuiButton[] choices = new GuiButton[5];
     private Integer lockedRotation;
 
@@ -45,14 +46,16 @@ public final class GuiBlueprint extends GuiContainer {
         super.initGui();
         buttonList.clear();
         if (container.settings) {
-            mode = new GuiButton(0, guiLeft + 15, guiTop + 38, xSize - 30, 20, "");
+            operation = new GuiButton(9, guiLeft + 15, guiTop + 38, xSize - 30, 20, "");
+            buttonList.add(operation);
+            mode = new GuiButton(0, guiLeft + 15, guiTop + 66, xSize - 30, 20, "");
             buttonList.add(mode);
-            focus = new GuiButton(5, guiLeft + 15, guiTop + 66, xSize - 30, 20, "");
+            focus = new GuiButton(5, guiLeft + 15, guiTop + 94, 132, 20, "");
             buttonList.add(focus);
-            buttonList.add(new GuiButton(1, guiLeft + 15, guiTop + 94, xSize - 30, 20, tr("reset")));
-            fixed = new GuiButton(8, guiLeft + 15, guiTop + 122, xSize - 30, 20, "");
+            buttonList.add(new GuiButton(1, guiLeft + 153, guiTop + 94, 132, 20, tr("reset")));
+            fixed = new GuiButton(8, guiLeft + 15, guiTop + 122, 132, 20, "");
             buttonList.add(fixed);
-            buttonList.add(new GuiButton(7, guiLeft + 15, guiTop + 150, xSize - 30, 20, tr("clear")));
+            buttonList.add(new GuiButton(7, guiLeft + 153, guiTop + 122, 132, 20, tr("clear")));
             place = new GuiButton(4, guiLeft + 15, guiTop + 245, xSize - 30, 20, tr("place"));
             buttonList.add(place);
         } else {
@@ -89,7 +92,12 @@ public final class GuiBlueprint extends GuiContainer {
     }
 
     public dev.gtnh.factoryautomation.upgrade.BlockPos projectionAnchor() {
-        return container.projectionAnchor();
+        return removing() ? null : container.projectionAnchor();
+    }
+
+    private boolean removing() {
+        return !container.settings && ("cut".equals(container.summary.getString("operation"))
+            || "delete".equals(container.summary.getString("operation")));
     }
 
     public int projectionRotation(int current) {
@@ -132,15 +140,21 @@ public final class GuiBlueprint extends GuiContainer {
         GL11.glColor4f(1, 1, 1, 1);
         NBTTagCompound summary = container.summary;
         if (container.settings) {
+            operation.displayString = tr("operation_" + summary.getString("operation"));
             mode.displayString = tr(summary.getBoolean("region") ? "mode_region" : "mode_machine");
             focus.displayString = tr(summary.getBoolean("focus") ? "focus_on" : "focus_off");
             place.enabled = summary.getBoolean("saved");
-            fixed.enabled = summary.getBoolean("saved");
+            fixed.enabled = summary.getBoolean("saved") && "copy".equals(summary.getString("operation"));
             fixed.displayString = tr(summary.getBoolean("fixed") ? "fixed_on" : "fixed_off");
         } else {
             confirm.enabled = summary.getBoolean("ready");
-            confirm.displayString = tr(summary.getInteger("missing") > 0 ? "confirm_partial" : "confirm");
-            craft.enabled = summary.getInteger("missing") > 0;
+            confirm.displayString = tr(
+                removing() ? "confirm_" + summary.getString("operation")
+                    : summary.getInteger("missing") > 0 ? "confirm_partial" : "confirm");
+            craft.enabled = !removing() && summary.getInteger("missing") > 0;
+            craft.visible = !removing();
+            for (Object entry : buttonList) if (entry instanceof GuiButton button && button.id == 10)
+                button.displayString = tr(removing() ? "removal_blocks" : "section_0");
             List<NBTTagCompound> rows = rows();
             page = Math.min(page, Math.max(0, (rows.size() - 1) / 5));
             for (int i = 0; i < choices.length; i++) {
@@ -158,10 +172,17 @@ public final class GuiBlueprint extends GuiContainer {
 
     @Override
     protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
-        fontRendererObj.drawString(tr(container.settings ? "settings" : "title"), 14, 14, 0xE6F4FF);
+        fontRendererObj.drawString(
+            tr(
+                container.settings ? "settings"
+                    : removing() ? "title_" + container.summary.getString("operation") : "title"),
+            14,
+            14,
+            0xE6F4FF);
         NBTTagCompound summary = container.summary;
         if (container.settings) {
-            fontRendererObj.drawSplitString(tr("capture_hint"), 15, 181, xSize - 30, 0xBCD7E6);
+            fontRendererObj
+                .drawSplitString(tr("operation_hint_" + summary.getString("operation")), 15, 159, xSize - 30, 0xBCD7E6);
             fontRendererObj.drawSplitString(tr("keys"), 15, 217, xSize - 30, 0x65D8BE);
             return;
         }
@@ -200,20 +221,22 @@ public final class GuiBlueprint extends GuiContainer {
             fontRendererObj.drawString(fontRendererObj.trimStringToWidth(name, xSize - 140), 36, y + 4, 0xE6F4FF);
             String amount = row.getBoolean("selectable") && !row.getBoolean("checked") ? tr("excluded")
                 : row.getBoolean("air") ? "×" + row.getInteger("positions")
-                    : section == 0 || section == 4 ? row.getInteger("available") + "/" + row.getInteger("count")
+                    : !removing() && (section == 0 || section == 4)
+                        ? row.getInteger("available") + "/" + row.getInteger("count")
                         : "×" + row.getInteger("count");
             fontRendererObj.drawString(
                 amount,
                 xSize - 100,
                 y + 4,
-                (section == 0 || section == 4) && row.getInteger("available") < row.getInteger("count") ? 0xFF8888
+                !removing() && (section == 0 || section == 4) && row.getInteger("available") < row.getInteger("count")
+                    ? 0xFF8888
                     : 0x65D8BE);
         }
         String status = summary.getString("status");
         String hint = status.isEmpty() ? summary.getInteger("missing") > 0
             ? StatCollector
                 .translateToLocalFormatted("factoryautomation.blueprint.missing_count", summary.getInteger("missing"))
-            : tr("sufficient") : BlueprintSummary.errorText(summary);
+            : tr(removing() ? "removal_hint" : "sufficient") : BlueprintSummary.errorText(summary);
         fontRendererObj.drawString(
             fontRendererObj.trimStringToWidth(hint, xSize - 100),
             48,
@@ -222,7 +245,7 @@ public final class GuiBlueprint extends GuiContainer {
         fontRendererObj.drawString((page + 1) + "/" + pages, xSize - 82, 207, 0xBCD7E6);
         String craftStatus = summary.getString("craftStatus");
         int localX = mouseX - guiLeft, localY = mouseY - guiTop;
-        if (localX >= 12 && localX < 182 && localY >= 229 && localY < 249) {
+        if (!removing() && localX >= 12 && localX < 182 && localY >= 229 && localY < 249) {
             List<String> details = new ArrayList<>(
                 fontRendererObj.listFormattedStringToWidth(tr("craft_hint"), xSize - 40));
             if (!craftStatus.isEmpty()) details.add(tr("craft_" + craftStatus));

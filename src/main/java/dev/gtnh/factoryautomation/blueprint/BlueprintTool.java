@@ -44,6 +44,30 @@ public final class BlueprintTool {
         return tag(stack).getBoolean("region");
     }
 
+    public static BlueprintOperation operation(ItemStack stack) {
+        return BlueprintOperation.from(tag(stack).getInteger("operation"));
+    }
+
+    public static void cycleOperation(ItemStack stack) {
+        NBTTagCompound tag = tag(stack);
+        tag.setInteger(
+            "operation",
+            operation(stack).next()
+                .ordinal());
+        tag.removeTag("start");
+        write(stack, tag);
+    }
+
+    public static boolean canProject(ItemStack stack) {
+        return operation(stack) == BlueprintOperation.COPY;
+    }
+
+    public static void cancelSelection(ItemStack stack) {
+        NBTTagCompound tag = tag(stack);
+        tag.removeTag("start");
+        write(stack, tag);
+    }
+
     public static boolean focusEnabled(ItemStack stack) {
         return !tag(stack).getBoolean("disableFocus");
     }

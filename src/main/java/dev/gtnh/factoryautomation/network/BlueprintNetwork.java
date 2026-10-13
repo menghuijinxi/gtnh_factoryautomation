@@ -99,6 +99,11 @@ public final class BlueprintNetwork {
                     try {
                         BlueprintData data = BlueprintImport.validate(BlueprintData.decode(request.preview));
                         BlueprintTool.save(held, data);
+                        NBTTagCompound tag = BlueprintTool.tag(held);
+                        tag.setInteger(
+                            "operation",
+                            dev.gtnh.factoryautomation.blueprint.BlueprintOperation.COPY.ordinal());
+                        BlueprintTool.write(held, tag);
                         player.inventory.markDirty();
                         player.inventoryContainer.detectAndSendChanges();
                         player.addChatMessage(
@@ -110,14 +115,14 @@ public final class BlueprintNetwork {
                             player.addChatMessage(line);
                         FactoryAutomation.LOG.warn("NEI blueprint import rejected", failure);
                     }
-                } else if (request.action >= 0 && request.action <= 8) {
+                } else if (request.action >= 0 && request.action <= 8 && BlueprintTool.canProject(held)) {
                     BlueprintTool.adjust(held, request.action);
                     player.inventory.markDirty();
                     player.inventoryContainer.detectAndSendChanges();
-                } else if (request.action == 9) {
+                } else if (request.action == 9 && BlueprintTool.canProject(held)) {
                     dev.gtnh.factoryautomation.upgrade.BlockPos p = BlueprintTool.anchor(player, held);
                     player.openGui(FactoryAutomation.instance, 6, player.worldObj, p.x, p.y, p.z);
-                } else if (request.action == -1) {
+                } else if (request.action == -1 && BlueprintTool.canProject(held)) {
                     long now = player.worldObj.getTotalWorldTime();
                     Long last = LAST_QUERY.get(handler);
                     if (last != null && now - last >= 0 && now - last < 10) continue;

@@ -16,6 +16,8 @@ import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.blueprint.BlueprintCapture;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
+import dev.gtnh.factoryautomation.blueprint.BlueprintOperation;
+import dev.gtnh.factoryautomation.blueprint.BlueprintRemoval;
 import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
@@ -41,7 +43,7 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
         if (!(player instanceof EntityPlayerMP server)) return true;
         try {
             if (player.isSneaking()) sneak(stack, player);
-            else if (BlueprintTool.read(stack) != null) {
+            else if (BlueprintTool.canProject(stack) && BlueprintTool.read(stack) != null) {
                 BlockPos anchor = BlueprintTool.anchor(player, stack);
                 player.openGui(FactoryAutomation.instance, 6, world, anchor.x, anchor.y, anchor.z);
             } else {
@@ -53,9 +55,15 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
                 } else {
                     BlueprintData data = BlueprintTool.regionMode(stack) ? BlueprintCapture.region(server, start, hit)
                         : BlueprintCapture.machine(server, hit);
-                    BlueprintTool.save(stack, data);
-                    player.addChatMessage(
-                        new ChatComponentTranslation("factoryautomation.blueprint.saved", data.cells.size()));
+                    if (BlueprintTool.operation(stack) == BlueprintOperation.COPY) {
+                        BlueprintTool.save(stack, data);
+                        player.addChatMessage(
+                            new ChatComponentTranslation("factoryautomation.blueprint.saved", data.cells.size()));
+                    } else BlueprintRemoval.open(
+                        server,
+                        data,
+                        BlueprintTool.regionMode(stack) ? start : hit,
+                        BlueprintTool.operation(stack));
                 }
             }
         } catch (RuntimeException exception) {
@@ -87,9 +95,9 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
     }
 
     private static void sneak(ItemStack stack, EntityPlayer player) {
-        if (BlueprintTool.read(stack) == null) {
-            BlueprintTool.clear(stack);
-            player.addChatMessage(new ChatComponentTranslation("factoryautomation.blueprint.cleared"));
+        if (!BlueprintTool.canProject(stack) || BlueprintTool.read(stack) == null) {
+            BlueprintTool.cancelSelection(stack);
+            player.addChatMessage(new ChatComponentTranslation("factoryautomation.blueprint.selection_cancelled"));
         } else {
             boolean fixed = BlueprintTool.toggleFixed(player, stack);
             player.addChatMessage(
@@ -103,6 +111,10 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
         lines.add(StatCollector.translateToLocal("factoryautomation.blueprint.tooltip"));
         lines.add(StatCollector.translateToLocal("factoryautomation.blueprint.keys"));
         lines.add(StatCollector.translateToLocal("factoryautomation.blueprint.clear_hint"));
+        lines.add(
+            StatCollector.translateToLocal(
+                "factoryautomation.blueprint.operation_" + BlueprintTool.operation(stack)
+                    .key()));
         lines.add(
             StatCollector.translateToLocal(
                 BlueprintTool.regionMode(stack) ? "factoryautomation.blueprint.mode_region"

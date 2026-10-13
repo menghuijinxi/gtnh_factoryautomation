@@ -19,7 +19,9 @@ public final class UpgradeGuiHandler implements IGuiHandler {
             && dev.gtnh.factoryautomation.ae.web.WebContent.configure(tile, player))
             return new dev.gtnh.factoryautomation.ae.web.ContainerWebInterface(tile);
         if ((id == 5 || id == 6) && dev.gtnh.factoryautomation.blueprint.BlueprintTool.isTool(player.getHeldItem()))
-            return new ContainerBlueprint(id == 5, (EntityPlayerMP) player, new BlockPos(x, y, z));
+            return id == 5 ? new ContainerBlueprint(true, (EntityPlayerMP) player, new BlockPos(x, y, z))
+                : dev.gtnh.factoryautomation.blueprint.BlueprintRemoval
+                    .container((EntityPlayerMP) player, new BlockPos(x, y, z));
         if (id == 4 && x >= 0
             && x < 9
             && dev.gtnh.factoryautomation.toolbag.ToolBagContents.isBag(player.inventory.getStackInSlot(x)))

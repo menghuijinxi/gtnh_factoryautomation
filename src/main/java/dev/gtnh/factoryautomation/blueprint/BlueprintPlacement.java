@@ -50,7 +50,8 @@ public final class BlueprintPlacement {
             approved.data,
             approved.origin,
             approved.rotation,
-            approved.selection);
+            approved.selection,
+            approved.operation);
         if (!approved.equivalent(plan)) throw new IllegalArgumentException("factoryautomation.blueprint.changed");
         plan.query(player);
         BlueprintBuild build = new BlueprintBuild(plan);
@@ -83,7 +84,8 @@ public final class BlueprintPlacement {
                 plan.data,
                 plan.origin,
                 plan.rotation,
-                plan.selection);
+                plan.selection,
+                plan.operation);
             if (!plan.equivalent(afterEvents))
                 throw new IllegalArgumentException("factoryautomation.blueprint.changed");
             if (!player.capabilities.isCreativeMode) {
@@ -102,7 +104,8 @@ public final class BlueprintPlacement {
                         throw new IllegalArgumentException("factoryautomation.blueprint.missing");
                 }
             }
-            if (!plan.equivalent(new BlueprintPlan(player, plan.data, plan.origin, plan.rotation, plan.selection)))
+            if (!plan.equivalent(
+                new BlueprintPlan(player, plan.data, plan.origin, plan.rotation, plan.selection, plan.operation)))
                 throw new IllegalArgumentException("factoryautomation.blueprint.changed");
             world.captureBlockSnapshots = true;
             // Establish the entire structure before configuring inventories and notifying its neighbors.
@@ -139,11 +142,14 @@ public final class BlueprintPlacement {
                     if (!BlueprintParts.isMultipart(change.target.settings))
                         BlueprintState.applyAeSettings(tile, change.target.settings);
                 }
-                BlockSnapshot snapshot = backups.get(p)
-                    .snapshot(world, p);
-                snapshots.add(snapshot);
-                if (MinecraftForge.EVENT_BUS.post(new BlockEvent.PlaceEvent(snapshot, backups.get(p).block, player)))
-                    throw BlueprintState.error("permission", p);
+                if (!plan.removing()) {
+                    BlockSnapshot snapshot = backups.get(p)
+                        .snapshot(world, p);
+                    snapshots.add(snapshot);
+                    if (MinecraftForge.EVENT_BUS
+                        .post(new BlockEvent.PlaceEvent(snapshot, backups.get(p).block, player)))
+                        throw BlueprintState.error("permission", p);
+                }
             }
             if (snapshots.size() > 1 && MinecraftForge.EVENT_BUS.post(
                 new BlockEvent.MultiPlaceEvent(snapshots, backups.get(build.changes.get(0).position).block, player)))
@@ -158,7 +164,7 @@ public final class BlueprintPlacement {
                 if (!BlueprintState.restored(change.target, actual))
                     throw BlueprintState.error("placement", change.position);
             }
-            if (plan.data.machineCapture && build.complete && plan.selection.allSelected()) {
+            if (!plan.removing() && plan.data.machineCapture && build.complete && plan.selection.allSelected()) {
                 BlockPos p = plan.data.place(new BlockPos(0, 0, 0), plan.origin, plan.rotation);
                 TileEntity controller = world.getTileEntity(p.x, p.y, p.z);
                 if (!(controller instanceof BaseMetaTileEntity base)
