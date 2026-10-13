@@ -10,6 +10,7 @@ import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.culling.Frustrum;
 import net.minecraft.client.renderer.texture.TextureMap;
@@ -20,6 +21,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
+import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 
@@ -89,6 +91,19 @@ public final class BlueprintClient {
 
     private boolean held() {
         return mc.theWorld != null && mc.thePlayer != null && BlueprintTool.isTool(mc.thePlayer.getHeldItem());
+    }
+
+    @SubscribeEvent
+    public void mouse(MouseEvent event) {
+        if (event.button != 1 || !event.buttonstate
+            || mc.currentScreen != null
+            || !held()
+            || !GuiScreen.isCtrlKeyDown()) return;
+        // Consume the mouse press before vanilla sends its block/air use packet. Holding the button
+        // must not also open a confirmation screen or repeatedly toggle the projection.
+        event.setCanceled(true);
+        KeyBinding.setKeyBindState(event.button - 100, false);
+        BlueprintNetwork.request(12, mc.thePlayer.inventory.currentItem);
     }
 
     @SubscribeEvent

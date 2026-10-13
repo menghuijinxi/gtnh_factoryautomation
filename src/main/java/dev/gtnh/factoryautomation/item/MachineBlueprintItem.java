@@ -95,14 +95,8 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
     }
 
     private static void sneak(ItemStack stack, EntityPlayer player) {
-        if (!BlueprintTool.canProject(stack) || BlueprintTool.read(stack) == null) {
-            BlueprintTool.cancelSelection(stack);
-            player.addChatMessage(new ChatComponentTranslation("factoryautomation.blueprint.selection_cancelled"));
-        } else {
-            boolean fixed = BlueprintTool.toggleFixed(player, stack);
-            player.addChatMessage(
-                new ChatComponentTranslation("factoryautomation.blueprint." + (fixed ? "fixed" : "following")));
-        }
+        BlueprintTool.clear(stack);
+        player.addChatMessage(new ChatComponentTranslation("factoryautomation.blueprint.cleared"));
     }
 
     @Override

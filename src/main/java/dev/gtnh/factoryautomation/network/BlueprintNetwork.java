@@ -122,6 +122,20 @@ public final class BlueprintNetwork {
                 } else if (request.action == 9 && BlueprintTool.canProject(held)) {
                     dev.gtnh.factoryautomation.upgrade.BlockPos p = BlueprintTool.anchor(player, held);
                     player.openGui(FactoryAutomation.instance, 6, player.worldObj, p.x, p.y, p.z);
+                } else if (request.action == 12 && BlueprintTool.canProject(held)) {
+                    try {
+                        if (BlueprintTool.read(held) == null) continue;
+                        boolean fixed = BlueprintTool.toggleFixed(player, held);
+                        player.inventory.markDirty();
+                        player.inventoryContainer.detectAndSendChanges();
+                        player.addChatMessage(
+                            new net.minecraft.util.ChatComponentTranslation(
+                                "factoryautomation.blueprint." + (fixed ? "fixed" : "following")));
+                    } catch (RuntimeException failure) {
+                        for (net.minecraft.util.IChatComponent line : BlueprintSummary.chatMessages(failure))
+                            player.addChatMessage(line);
+                        FactoryAutomation.LOG.warn("Blueprint projection toggle rejected", failure);
+                    }
                 } else if (request.action == -1 && BlueprintTool.canProject(held)) {
                     long now = player.worldObj.getTotalWorldTime();
                     Long last = LAST_QUERY.get(handler);
@@ -175,7 +189,7 @@ public final class BlueprintNetwork {
         public void fromBytes(ByteBuf buffer) {
             action = buffer.readByte();
             slot = buffer.readUnsignedByte();
-            if (action < -1 || action > 11 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
+            if (action < -1 || action > 12 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
             if (action == 10) {
                 window = buffer.readUnsignedByte();
                 group = buffer.readInt();

@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -21,6 +22,8 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.NetHandlerPlayServer;
+import net.minecraft.network.NetworkManager;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityChest;
@@ -49,9 +52,11 @@ import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.EventBus;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
 import dev.gtnh.factoryautomation.item.MachineBlueprintItem;
+import dev.gtnh.factoryautomation.network.BlueprintNetwork;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 import gregtech.api.GregTechAPI;
@@ -1087,6 +1092,73 @@ public class BlueprintPlacementTest {
     }
 
     @Test
+    public void projectionShortcutPinsOnTheServerAndShiftUseClearsInsteadOfPinning() throws Exception {
+        Fixture fixture = new Fixture();
+        CapturingHandler handler = allocate(CapturingHandler.class);
+        handler.packets = new ArrayList<>();
+        handler.playerEntity = fixture.player;
+        field(NetHandlerPlayServer.class, "netManager").set(handler, allocate(OpenBlueprintConnection.class));
+        fixture.player.playerNetServerHandler = handler;
+        net.minecraft.entity.DataWatcher watcher = new net.minecraft.entity.DataWatcher(fixture.player);
+        watcher.addObject(0, (byte) 0);
+        field(Entity.class, "dataWatcher").set(fixture.player, watcher);
+        @SuppressWarnings("unchecked")
+        Map<NetHandlerPlayServer, ConcurrentLinkedQueue<BlueprintNetwork.Request>> pending = (Map<NetHandlerPlayServer, ConcurrentLinkedQueue<BlueprintNetwork.Request>>) field(
+            BlueprintNetwork.class,
+            "PENDING").get(null);
+        ConcurrentLinkedQueue<BlueprintNetwork.Request> queue = new ConcurrentLinkedQueue<>();
+        pending.put(handler, queue);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintData saved = data(cell(casing, 0));
+            BlueprintTool.save(held.stack, saved);
+            BlueprintNetwork input = new BlueprintNetwork();
+            TickEvent.ServerTickEvent tick = new TickEvent.ServerTickEvent(TickEvent.Phase.END);
+            BlueprintNetwork.Request request = new BlueprintNetwork.Request();
+            request.action = 12;
+            request.slot = 1;
+            queue.add(request);
+            input.tick(tick);
+            assertFalse(BlueprintTool.fixed(fixture.player, held.stack));
+            request.slot = 0;
+            queue.add(request);
+            input.tick(tick);
+            assertTrue(BlueprintTool.fixed(fixture.player, held.stack));
+            assertSame(fixture.player.inventoryContainer, fixture.player.openContainer);
+            assertEquals(saved.id, BlueprintTool.read(held.stack).id);
+            BlockPos pinned = BlueprintTool.anchor(fixture.player, held.stack);
+            fixture.player.posX += 20;
+            fixture.player.rotationYaw += 90;
+            assertEquals(pinned, BlueprintTool.anchor(fixture.player, held.stack));
+            queue.add(request);
+            input.tick(tick);
+            assertFalse(BlueprintTool.fixed(fixture.player, held.stack));
+            BlueprintTool.cycleOperation(held.stack);
+            queue.add(request);
+            input.tick(tick);
+            assertFalse(BlueprintTool.fixed(fixture.player, held.stack));
+            assertEquals(BlueprintOperation.CUT, BlueprintTool.operation(held.stack));
+            fixture.player.setSneaking(true);
+            fixture.world.setBlock(0, 64, 0, casing, 0, 2);
+            for (boolean block : new boolean[] { false, true }) {
+                BlueprintTool.save(held.stack, saved);
+                BlueprintTool.start(held.stack, new BlockPos(1, 64, 1), 0);
+                BlueprintTool.toggleFixed(fixture.player, held.stack);
+                if (block) FactoryAutomation.blueprintTool
+                    .onItemUseFirst(held.stack, fixture.player, fixture.world, 0, 64, 0, 1, 0, 0, 0);
+                else FactoryAutomation.blueprintTool.onItemRightClick(held.stack, fixture.world, fixture.player);
+                assertNull(BlueprintTool.read(held.stack));
+                assertNull(BlueprintTool.start(held.stack, 0));
+                assertFalse(BlueprintTool.fixed(fixture.player, held.stack));
+                assertEquals(BlueprintOperation.CUT, BlueprintTool.operation(held.stack));
+                assertSame(casing, fixture.world.getBlock(0, 64, 0));
+                assertSame(fixture.player.inventoryContainer, fixture.player.openContainer);
+            }
+        } finally {
+            pending.remove(handler);
+        }
+    }
+
+    @Test
     public void excludedBlockKeepsItsConfigurationAndInventoryAndIsNotChargedOrRefunded() throws Exception {
         Fixture fixture = new Fixture();
         fixture.world.setBlock(0, 64, 0, chest, 0, 2);
@@ -1375,7 +1447,8 @@ public class BlueprintPlacementTest {
             assertEquals(6, count(fixture.player, lens.getItem()));
             assertEquals(1, count(fixture.player, Item.getItemFromBlock(chest)));
             assertEquals(1, count(fixture.player, Item.getItemFromBlock(casing)));
-            assertEquals(BlueprintOperation.COPY, BlueprintTool.operation(held.stack));
+            assertEquals(BlueprintOperation.CUT, BlueprintTool.operation(held.stack));
+            assertFalse(BlueprintTool.canProject(held.stack));
             BlueprintData moved = BlueprintTool.read(held.stack);
             assertEquals(3, moved.cells.size());
             assertTrue(
@@ -1392,6 +1465,34 @@ public class BlueprintPlacementTest {
             assertEquals(0, count(fixture.player, lens.getItem()));
             assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
             assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+        }
+    }
+
+    @Test
+    public void consecutiveCutsKeepCutModeAndSaveTheMostRecentSelection() throws Exception {
+        Fixture fixture = new Fixture();
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintTool.cycleOperation(held.stack);
+            String previous = null;
+            for (int x : new int[] { 0, 10 }) {
+                BlockPos origin = new BlockPos(x, 64, 0);
+                fixture.world.setBlock(x, 64, 0, casing, 0, 2);
+                BlueprintData data = BlueprintCapture.region(fixture.player, origin, origin);
+                BlueprintTool.start(held.stack, origin, 0);
+                assertTrue(
+                    BlueprintRemoval.execute(
+                        fixture.player,
+                        held.stack,
+                        removal(fixture, data, origin, BlueprintOperation.CUT)).complete);
+                assertEquals(BlueprintOperation.CUT, BlueprintTool.operation(held.stack));
+                assertNull(BlueprintTool.start(held.stack, 0));
+                assertSame(Blocks.air, fixture.world.getBlock(x, 64, 0));
+                BlueprintData saved = BlueprintTool.read(held.stack);
+                assertNotEquals(previous, saved.id);
+                assertEquals(1, saved.cells.size());
+                previous = saved.id;
+            }
+            assertEquals(2, count(fixture.player, Item.getItemFromBlock(casing)));
         }
     }
 
@@ -1685,7 +1786,7 @@ public class BlueprintPlacementTest {
         }
     }
 
-    private static final class CapturingHandler extends net.minecraft.network.NetHandlerPlayServer {
+    private static final class CapturingHandler extends NetHandlerPlayServer {
 
         java.util.List<net.minecraft.network.Packet> packets;
 
@@ -1696,6 +1797,18 @@ public class BlueprintPlacementTest {
         @Override
         public void sendPacket(net.minecraft.network.Packet packet) {
             packets.add(packet);
+        }
+    }
+
+    private static final class OpenBlueprintConnection extends NetworkManager {
+
+        OpenBlueprintConnection() {
+            super(false);
+        }
+
+        @Override
+        public boolean isChannelOpen() {
+            return true;
         }
     }
 

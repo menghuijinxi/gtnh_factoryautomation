@@ -10,6 +10,15 @@ import io.netty.buffer.Unpooled;
 public class BlueprintNetworkTest {
 
     @Test
+    public void projectionPinRequestKeepsItsActionAndHeldSlotAndRejectsUnknownActions() {
+        BlueprintNetwork.Request result = roundTrip(new BlueprintNetwork.Request(12, 8));
+        assertEquals(12, result.action);
+        assertEquals(8, result.slot);
+        assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(13, 8)));
+        assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(12, 9)));
+    }
+
+    @Test
     public void selectionTransmitsLargeGroupIdsAndEntireCategoryWithoutByteTruncation() {
         BlueprintNetwork.Request input = new BlueprintNetwork.Request(10, 0);
         input.window = 201;

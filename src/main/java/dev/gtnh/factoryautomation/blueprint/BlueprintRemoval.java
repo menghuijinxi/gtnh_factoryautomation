@@ -66,9 +66,6 @@ public final class BlueprintRemoval {
             prepared = tool.copy();
             BlueprintTool.save(prepared, captured);
             BlueprintTool.adjust(prepared, 6);
-            NBTTagCompound tag = BlueprintTool.tag(prepared);
-            tag.setInteger("operation", BlueprintOperation.COPY.ordinal());
-            BlueprintTool.write(prepared, tag);
         }
         BlueprintPlacement.Result result = BlueprintPlacement.execute(player, approved);
         if (result.complete && prepared != null) tool.setTagCompound(prepared.getTagCompound());
