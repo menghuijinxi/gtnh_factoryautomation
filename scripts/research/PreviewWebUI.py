@@ -25,10 +25,10 @@ def item(name, texture, count, meta=0):
                 icon='/api/v1/icons/' + key, craftable=True, tagged=False, variant='', search=name)
 
 ITEMS = [item(*row) for row in [
-    ('赛特斯石英水晶', 'ItemMaterial.CertusQuartzCrystal', 131072, 0),
-    ('逻辑处理器', 'ItemMaterial.LogicProcessor', 1024, 22),
-    ('工程处理器', 'ItemMaterial.EngProcessor', 512, 23),
-    ('运算处理器', 'ItemMaterial.CalcProcessor', 256, 24),
+    ('赛特斯石英水晶', 'ItemMaterial.CertusQuartzCrystal', 12234, 0),
+    ('逻辑处理器', 'ItemMaterial.LogicProcessor', 120000000, 22),
+    ('工程处理器', 'ItemMaterial.EngProcessor', 1200000000000, 23),
+    ('运算处理器', 'ItemMaterial.CalcProcessor', 12000000000000000, 24),
     ('ME 存储元件 1K', 'ItemMaterial.Cell1kPart', 128, 35),
     ('ME 存储元件 4K', 'ItemMaterial.Cell4kPart', 64, 36),
     ('ME 存储元件 16K', 'ItemMaterial.Cell16kPart', 32, 37),
@@ -80,10 +80,10 @@ class Handler(BaseHTTPRequestHandler):
             offset=int(args.get('offset',int(args.get('page',0))*int(args.get('limit',60))))
             return self.send(dict(items=rows[offset:offset+int(args.get('limit',60))], total=len(rows), types=len(ITEMS), resourcesReady=True))
         if path.endswith('/views/interfaces'):
-            providers=[dict(INTERFACES[0],id='interface-'+str(i+1),name=name,location=str(16+i*4)+', 64, -8') for i,name in enumerate(['电路组装机 · 示例','搅拌机 · 示例','电炉 · 示例','压模机 · 示例'])]
+            providers=[dict(INTERFACES[0],id='interface-'+str(i+1),name=name,location=str(16+i*4)+', 64, -8') for i,name in enumerate(['巨型化学反应釜 ['+str(i+1)+']' for i in range(20)])]
             return self.send(dict(interfaces=providers, total=len(providers)))
         if path.endswith('/views/tasks'):
-            rows=list(self.server.preview_orders)+[TASK,dict(TASK,id='task-2',cpuName='CPU #2',output=ITEMS[1],status='paused'),dict(TASK,id='task-3',cpuName='CPU #3',status='completed',canControl=False,remaining='0')]
+            rows=list(self.server.preview_orders)+[TASK,dict(TASK,id='task-2',cpuName='CPU #2',output=ITEMS[1],status='paused'),dict(TASK,id='completed-web-example',cpuName='网页订单 · 已完成示例',status='completed',canControl=False,remaining='0',materials=[])]
             if args.get('taskFilter') == 'active': rows=[r for r in rows if r['status']!='completed']
             if args.get('q') and args['q'] not in ('luojichuliqi','ljclq'): rows=[r for r in rows if args['q'] in r['output']['name']]
             if args.get('materialFilter') == 'completed': rows=[dict(r,materials=[]) for r in rows]
@@ -96,17 +96,17 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith('/views/plan'):
             return self.send(dict(status='ready',output=self.server.preview_plans.get(args.get('id'),dict(ITEMS[1],count='64')),bytes='4096',simulation=False,
                 materials=[dict(i,stored='16',craft='48') for i in ITEMS[:3]],
-                cpus=[dict(id='cpu-1',name='CPU #1 · 本地模拟',bytes='16384',coprocessors=4,busy=False,playerAllowed=True),
-                      dict(id='cpu-busy',name='忙碌 CPU',bytes='16384',coprocessors=4,busy=True,playerAllowed=True),
-                      dict(id='cpu-machine',name='仅机器 CPU',bytes='16384',coprocessors=4,busy=False,playerAllowed=False)]))
+                cpus=[dict(id='cpu-1',name='CPU #1 · 本地模拟',bytes='67108864',coprocessors=4,busy=False,playerAllowed=True),
+                      dict(id='cpu-busy',name='忙碌 CPU',bytes='67108864',coprocessors=4,busy=True,playerAllowed=True),
+                      dict(id='cpu-machine',name='仅机器 CPU',bytes='67108864',coprocessors=4,busy=False,playerAllowed=False)]))
         if path.endswith('/views/chain'):
             center=args.get('key',ITEMS[1]['key'])
             edges=[(ITEMS[0]['key'],ITEMS[1]['key'],'48'),(ITEMS[10]['key'],ITEMS[1]['key'],'16'),(ITEMS[1]['key'],ITEMS[4]['key'],'64'),(ITEMS[4]['key'],ITEMS[5]['key'],'16')]
             return self.send(dict(nodes=[dict(i,matches=not args.get('q') or args['q'] in i['name']) for i in ITEMS],edges=[{'from':a,'to':b,'amount':amount,'pattern':ITEMS[9]['key']} for a,b,amount in edges],center=center,mode=args.get('mode','actual'),complete=True,notice='本地页面验证数据，不连接实际游戏网络。'))
         if path == '/api/v1/catalog/recipes':
-            return self.send(dict(recipes=[dict(kind='machine',machine='电路组装机 · 示例配方',inputs=[dict(choices=[ITEMS[0]]),dict(choices=[ITEMS[1]])],outputs=[ITEMS[4]],eut='120',durationTicks=200,fluidInputs=[dict(name='焊锡',amount='144')],fluidOutputs=[])],total=1,indexing=False))
+            return self.send(dict(recipes=[dict(kind='crafting',width=3,machine='工作台 · 示例配方',inputs=[dict(choices=[dict(i,count='1')]) for i in ITEMS[:9]],outputs=[dict(ITEMS[4],count='1')]),dict(kind='machine',machine='电路组装机 · 示例配方',inputs=[dict(choices=[dict(i,count='2')]) for i in ITEMS[:9]],outputs=[dict(ITEMS[4],count='1')],eut='120',durationTicks=200,fluidInputs=[dict(name='焊锡',amount='144')],fluidOutputs=[])],total=1,indexing=False))
         name='index.html' if path == '/' else path.removeprefix('/webaccount/')
-        if name not in {'index.html','style.css','app.js','login.js','crypto-worker.js','sjcl.js','login-network.png'}:
+        if name not in {'index.html','style.css','app.js','login.js','crypto-worker.js','sjcl.js','login-network.png','morphdom.js','d3.js','dagre.js','numbers.js','chain-graph.js'}:
             self.send_error(404);return
         self.send((ASSETS/name).read_bytes(), mimetypes.guess_type(name)[0] or 'application/octet-stream')
     def do_POST(self):
@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.preview_plans[plan_id]=dict(output,count=str(parameters.get('amount',64)))
             return self.send(dict(id=plan_id))
         if self.path.endswith('/actions/submit'):
-            output=self.server.preview_plans.get(parameters.get('id'),dict(ITEMS[1],count='64'))
+            output=self.server.preview_plans.get(parameters.get('plan'),dict(ITEMS[1],count='64'))
             order=dict(TASK,id='preview-task-'+str(len(self.server.preview_orders)+1),output=output,status='pending',cpuName='CPU #1 · 本地模拟下单',canControl=False,total=output['count'],remaining=output['count'])
             self.server.preview_orders.insert(0,order)
             return self.send(dict(id=order['id'],preview=True))

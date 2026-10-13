@@ -27,6 +27,7 @@ import appeng.util.item.AEItemStack;
 import dev.gtnh.portprobe.api.web.WebCatalog;
 import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebJson;
+import dev.gtnh.portprobe.api.web.WebResources;
 import dev.gtnh.portprobe.api.web.WebSearch;
 import dev.gtnh.portprobe.api.web.WebUser;
 
@@ -79,17 +80,31 @@ final class AeWebPatterns {
         int total = 0;
         for (Map.Entry<String, IInterfaceViewable> entry : providers(tile).entrySet()) {
             IInterfaceViewable provider = entry.getValue();
+            // Empty searches can page before decoding every pattern in the network.
+            if (query.isEmpty() && (total < offset || rows.size() >= limit)) {
+                total++;
+                continue;
+            }
             IInventory inventory = provider.getPatterns();
             JsonObject row = new JsonObject();
             row.addProperty("id", entry.getKey());
-            row.addProperty("name", provider.getName());
+            ItemStack display = provider.getDisplayRep();
+            JsonObject representation = display == null ? null : WebCatalog.describe(display, 1);
+            String raw = provider.getRawName();
+            String name = WebResources.name(raw, raw);
+            if (representation != null && raw.equals(display.getUnlocalizedName())) name = representation.get("name")
+                .getAsString();
+            String suffix = WebResources.chat(provider.getNameSuffix());
+            if (!suffix.isEmpty()) name += " " + suffix;
+            row.addProperty("name", name);
+            if (representation != null) row.add("display", representation);
             row.addProperty("rows", provider.rows());
             row.addProperty("rowSize", provider.rowSize());
             row.addProperty("priority", provider.getPriority());
             row.addProperty(
                 "location",
                 provider.getLocation().x + ", " + provider.getLocation().y + ", " + provider.getLocation().z);
-            StringBuilder search = new StringBuilder(provider.getName());
+            StringBuilder search = new StringBuilder(name);
             JsonArray slots = new JsonArray();
             int count = Math.min(256, Math.min(provider.numSlots(), inventory.getSizeInventory()));
             for (int i = 0; i < count; i++) {

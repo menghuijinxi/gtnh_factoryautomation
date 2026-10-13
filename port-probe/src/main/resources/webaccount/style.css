@@ -680,7 +680,7 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .chain-input-row strong{font-size:16px;display:block}
 .chain-input-row small{font-size:10px;color:#7c8f9e;display:block;margin-top:5px;overflow-wrap:anywhere}
 .chain-detail>.block-full{font-size:16px;height:47px;margin-top:12px;color:#345c79}
-@media(max-width:1250px){.chain-layout{grid-template-columns:minmax(0,1fr) 280px}.chain-toolbar{flex-wrap:wrap}.chain-toolbar>.search-field{flex-basis:100%}.chain-canvas{height:540px!important}.chain-page-heading{gap:9px}.chain-page-heading>.tabs button{font-size:12px;padding:7px}.chain-page-heading>button{font-size:12px;padding:8px}.chain-footnote{flex-wrap:wrap;gap:8px}}
+@media(max-width:1250px){.chain-layout{grid-template-columns:minmax(0,1fr) 280px}.chain-toolbar{flex-wrap:wrap}.chain-toolbar>.search-field{flex-basis:100%}.chain-canvas{min-height:540px}.chain-page-heading{gap:9px}.chain-page-heading>.tabs button{font-size:12px;padding:7px}.chain-page-heading>button{font-size:12px;padding:8px}.chain-footnote{flex-wrap:wrap;gap:8px}}
 @media(max-width:800px){.chain-layout{grid-template-columns:1fr}.chain-detail{min-height:0}.chain-page-heading{flex-wrap:wrap}.chain-page-heading h1{font-size:28px}.chain-breadcrumb{font-size:11px;gap:7px}.chain-page-heading>button{margin-left:0}.chain-page-heading>.tabs{order:3;width:auto}.chain-legend{font-size:14px;gap:7px}.chain-canvas-scroll{max-height:520px}.chain-toolbar>button{padding:8px 10px;font-size:12px}.chain-detail .detail-item strong{font-size:22px}}
 .graph-node{height:172px;min-height:172px;overflow:hidden}
 .graph-node img{width:48px;height:48px;margin-bottom:6px}
@@ -704,3 +704,45 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 @media(max-width:800px){#content[data-page=expanded]>.page-heading{flex-wrap:wrap;gap:10px}#content[data-page=expanded]>.page-heading>div:first-child{flex-basis:100%}.expanded-mode{flex-wrap:nowrap;white-space:nowrap;font-size:12px}.expanded-mode button{font-size:12px;padding:8px}.expanded-layout .pattern-area{min-height:340px}}
 @media(max-width:1250px){.expanded-layout .pattern-grid .slot small,.expanded-layout .pattern-grid .slot .amount{font-size:10px;line-height:12px}}
 @media(max-width:800px){.expanded-layout .pattern-grid.outputs .slot{height:65px;min-height:65px}.expanded-layout .pattern-grid .slot small,.expanded-layout .pattern-grid .slot .amount{font-size:9px;line-height:11px}}
+/* Keep recipe slots independent of item names, matching the compact NEI diagram. */
+.recipe-card{overflow:auto}
+.recipe-diagram{display:flex;align-items:center;gap:24px;min-width:max-content;padding:16px 0 22px}
+.recipe-inputs,.recipe-products{display:flex;align-items:flex-start;gap:18px}
+.recipe-item-grid{display:grid;grid-template-columns:repeat(var(--columns),58px);gap:3px;flex:none}
+.recipe-slot{position:relative;width:58px;height:58px;min-width:58px;min-height:58px;padding:6px;border:1px solid #c3d0da;border-radius:4px;background:#edf2f5;display:grid;place-items:center;overflow:hidden;opacity:1}
+.recipe-slot:disabled{background:#e5ebef;opacity:1}
+.recipe-slot img{width:44px;height:44px;object-fit:contain;image-rendering:pixelated}
+.recipe-slot .item-icon{width:38px;height:38px}
+.recipe-count{position:absolute;right:3px;bottom:1px;font-size:13px;font-weight:700;color:#123246;background:#f5f8fae8;border-radius:3px;padding:0 2px}
+.recipe-catalyst{position:absolute;left:2px;top:1px;font-size:13px;color:#147f76}
+.recipe-chance{position:absolute;left:2px;top:2px;background:#f9fcffdf;font-size:10px}
+.recipe-arrow{font-size:38px;color:#8aa4b5;flex:none}
+.recipe-fluids{display:grid;grid-template-columns:repeat(2,60px);gap:12px 8px}
+.recipe-fluid{width:60px;text-align:center;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.fluid-tank{height:76px;background:linear-gradient(0deg,var(--fluid-color) 80%,#e8eef2 80%);border:2px solid #bdcbd4;display:grid;place-content:center;color:#17354b;margin-bottom:5px}
+.fluid-tank b{font-size:12px;background:#ffffffcc;border-radius:3px;padding:2px}.fluid-tank small{display:block;font-size:10px}
+.recipe-metadata{border-top:1px solid #dce5ec;padding-top:15px;display:flex;flex-wrap:wrap;gap:14px 24px;font-size:14px;color:#587184}.recipe-metadata b{color:#19374a}
+.plan-controls{position:sticky;top:0;z-index:2;background:#fff;padding:12px 0;border-bottom:1px solid #dbe4ec;margin-bottom:18px;box-shadow:0 4px 5px #fff}
+.plan-controls .block-full{margin-top:12px}.plan-controls p{margin-bottom:0}
+.interface-title .machine-icon{width:38px;height:38px;object-fit:contain;image-rendering:pixelated}
+.chain-canvas-scroll{max-height:620px}
+@media(max-width:800px){.recipe-diagram{gap:16px}.recipe-item-grid{grid-template-columns:repeat(var(--columns),48px)}.recipe-slot{width:48px;height:48px;min-width:48px;min-height:48px}.recipe-slot img{width:36px;height:36px}.recipe-inputs,.recipe-products{gap:10px}}
+
+/* Dagre reserves complete item-card rectangles; D3 pans one stage instead of scrolling the page. */
+.chain-graph{position:relative;border:1px solid #dde6eb;border-radius:5px;overflow:hidden}
+.chain-viewport{position:relative;overflow:hidden;height:620px;min-height:420px;touch-action:none;cursor:grab;background-color:#f6f9fb;background-image:radial-gradient(#cbd9e1 1px,transparent 1px);background-size:20px 20px}
+.chain-viewport:active{cursor:grabbing}
+.chain-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.chain-stage .graph-node{width:160px;height:164px;min-height:0;box-sizing:border-box;text-align:left;cursor:pointer;overflow:hidden}
+.chain-stage .graph-node strong{max-height:44px;overflow:hidden;line-height:1.35;font-size:16px}
+.chain-stage .graph-node>img,.chain-stage .graph-node>.item-icon{width:48px;height:48px;margin:0 auto 9px;display:block}
+.chain-stage .graph-node small{max-height:29px}
+.number-value{white-space:nowrap;font-variant-numeric:tabular-nums}
+.chain-edge-paths text{pointer-events:auto}
+.chain-stage .chain-lines{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
+.chain-lines text{paint-order:stroke;stroke:#f6f9fb;stroke-width:6px;stroke-linejoin:round;font-size:13px}
+.chain-edge-paths>path{fill:none;stroke:#91a2af;stroke-width:2}
+.chain-map-controls{position:absolute;right:12px;bottom:12px;display:flex;align-items:center;gap:5px;padding:5px;background:#ffffffed;border:1px solid #cddde5;border-radius:6px;box-shadow:0 2px 8px #24435416}
+.chain-map-controls button{padding:7px 11px;min-width:34px}
+.chain-map-controls span{min-width:44px;text-align:center;color:#647c8a;font-size:12px}
+@media(max-width:800px){.chain-viewport{height:520px}}

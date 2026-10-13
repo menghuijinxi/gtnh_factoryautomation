@@ -39,7 +39,6 @@ import dev.gtnh.portprobe.api.web.WebJson;
 import dev.gtnh.portprobe.api.web.WebPlatform;
 import dev.gtnh.portprobe.api.web.WebPlayers;
 import dev.gtnh.portprobe.api.web.WebResources;
-import dev.gtnh.portprobe.api.web.WebSearch;
 import dev.gtnh.portprobe.api.web.WebUser;
 
 /** Loaded through WebContent only on a server that has the shared web mod. */
@@ -267,23 +266,12 @@ public final class AeWebServer implements WebDeviceProvider {
 
     static JsonObject describe(IAEStack<?> stack, long count) {
         if (stack instanceof IAEItemStack) return WebCatalog.describe(((IAEItemStack) stack).getItemStack(), count);
+        if (stack instanceof IAEFluidStack) return WebCatalog.describe(((IAEFluidStack) stack).getFluidStack(), count);
         JsonObject row = new JsonObject();
         row.addProperty("count", Long.toString(count));
         row.addProperty("fluid", true);
-        if (stack instanceof IAEFluidStack) {
-            IAEFluidStack fluid = (IAEFluidStack) stack;
-            row.addProperty(
-                "name",
-                fluid.getFluidStack()
-                    .getLocalizedName());
-            row.addProperty(
-                "key",
-                "fluid:" + fluid.getFluid()
-                    .getName());
-        } else {
-            row.addProperty("name", "不支持的资源类型");
-            row.addProperty("key", "unsupported");
-        }
+        row.addProperty("name", "不支持的资源类型");
+        row.addProperty("key", "unsupported");
         return row;
     }
 
@@ -361,22 +349,22 @@ public final class AeWebServer implements WebDeviceProvider {
         int offset = WebJson.integer(parameters, "offset", 0, 0, 100000);
         String filter = WebJson.text(parameters, "filter", "all");
         int limit = WebJson.integer(parameters, "limit", 80, 1, 160);
-        IItemList<IAEItemStack> storage = tile.getProxy()
-            .getStorage()
-            .getItemInventory()
-            .getStorageList();
+        List<IAEStack<?>> storage = new ArrayList<>();
+        for (appeng.api.storage.data.IAEStackType<?> type : appeng.api.storage.data.AEStackTypeRegistry.getAllTypes())
+            collectStorage(
+                tile.getProxy()
+                    .getStorage()
+                    .getMEMonitor(type),
+                storage);
         List<JsonObject> found = new ArrayList<>();
         long types = 0;
-        for (IAEItemStack stack : storage) {
+        for (IAEStack<?> stack : storage) {
             types++;
             if ((filter.equals("stored") && stack.getStackSize() == 0)
                 || (filter.equals("craftable") && !stack.isCraftable())) continue;
             JsonObject row = describe(stack, stack.getStackSize());
             row.addProperty("craftable", stack.isCraftable());
-            if (WebSearch.matches(
-                row.get("search")
-                    .getAsString(),
-                query)) found.add(row);
+            if (WebCatalog.matches(row, query)) found.add(row);
         }
         String sort = WebJson.text(parameters, "sort", "name");
         found.sort(
@@ -396,6 +384,19 @@ public final class AeWebServer implements WebDeviceProvider {
         result.addProperty("types", types);
         result.addProperty("resourcesReady", WebResources.ready());
         return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T extends IAEStack<T>> void collectStorage(appeng.api.storage.IMEMonitor<T> monitor,
+        List<IAEStack<?>> out) {
+        if (monitor == null) return;
+        // Use native storage-bus routing and recursion guards, including exposed subnets.
+        // A handler may return a different network list from the one supplied to it.
+        IItemList<T> available = monitor.getAvailableItems(
+            (IItemList<T>) monitor.getStackType()
+                .createList(),
+            appeng.util.IterationCounter.fetchNewId());
+        for (T stack : available) out.add(stack);
     }
 
     static JsonArray cpuRows(TileWebInterface tile) throws Exception {

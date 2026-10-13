@@ -125,6 +125,10 @@ public class WebAuthTest {
             String illustration = request(tls, port, "GET", "/webaccount/login-network.png", "", "");
             assertTrue(illustration.startsWith("HTTP/1.1 200"));
             assertEquals("image/png", header(illustration, "Content-Type"));
+            assertEquals("private, max-age=86400", header(illustration, "Cache-Control"));
+            assertTrue(request(tls, port, "GET", "/webaccount/morphdom.js", "", "").contains("morphdom"));
+            assertTrue(page.contains("/webaccount/numbers.js"));
+            assertTrue(request(tls, port, "GET", "/webaccount/numbers.js", "", "").contains("window.webNumbers"));
             assertTrue(
                 illustration.split("\r\n\r\n", 2)[1].substring(0, 8)
                     .contains("PNG"));

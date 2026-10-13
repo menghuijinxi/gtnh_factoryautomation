@@ -36,17 +36,37 @@ public final class WebResources {
         public final String overlay;
         public final int color;
         public final boolean cube;
+        public final int overlayColor;
+        public final double thickness;
 
         public Sprite(String base, String fallback, String overlay, int color, boolean cube) {
+            this(base, fallback, overlay, color, cube, 0xffffff, 1);
+        }
+
+        public Sprite(String base, String fallback, String overlay, int color, boolean cube, int overlayColor,
+            double thickness) {
             this.base = base;
             this.fallback = fallback;
             this.overlay = overlay;
             this.color = color;
             this.cube = cube;
+            this.overlayColor = overlayColor;
+            this.thickness = Math.max(.125, Math.min(1, thickness));
         }
 
         String key() {
-            return base + "|" + fallback + "|" + overlay + "|" + color + "|" + cube;
+            return base + "|"
+                + fallback
+                + "|"
+                + overlay
+                + "|"
+                + color
+                + "|"
+                + cube
+                + "|"
+                + overlayColor
+                + "|"
+                + thickness;
         }
     }
 
@@ -89,6 +109,27 @@ public final class WebResources {
                         }
                     }
                 }
+                // GTNH also supplies translations as loose TX Loader files, outside mod JARs.
+                Path txLanguages = game.resolve("config/txloader/load");
+                if (Files.isDirectory(txLanguages)) {
+                    Map<String, String> translated = new LinkedHashMap<>();
+                    try (java.util.stream.Stream<Path> paths = Files.walk(txLanguages)) {
+                        java.util.Iterator<Path> files = paths.filter(p -> p.endsWith("zh_CN.lang"))
+                            .limit(5000)
+                            .iterator();
+                        while (files.hasNext()) {
+                            Path file = files.next();
+                            if (Files.isRegularFile(file) && Files.size(file) <= 4000000)
+                                language(Files.readAllBytes(file), translated);
+                        }
+                    }
+                    synchronized (WebResources.class) {
+                        if (capturedGeneration == generation) {
+                            translations.putAll(translated);
+                            revision += "-txlang";
+                        }
+                    }
+                }
                 // The dedicated vanilla server has no textures. Cache the verified official client as resources only.
                 Path vanilla = game.resolve("config/singleport-web-cache/minecraft-1.7.10.jar");
                 if (!Files.isRegularFile(vanilla) || Files.size(vanilla) != 5256245
@@ -120,11 +161,64 @@ public final class WebResources {
         return revision;
     }
 
+    public static boolean contains(String path) {
+        return path != null && resources.containsKey(path);
+    }
+
+    /** Match only a unique resource; ambiguous names never silently pick another mod's texture. */
+    public static String uniqueTexture(String suffix) {
+        String found = null;
+        for (String path : resources.keySet()) if (path.endsWith(suffix)) {
+            if (found != null) return null;
+            found = path;
+        }
+        return found;
+    }
+
     public static String translate(String key, String fallback) {
         return translations.getOrDefault(key, fallback);
     }
 
+    public static String name(String key, String fallback) {
+        String translated = translate(key, null);
+        return translated == null ? translate(key + ".name", fallback) : translated;
+    }
+
+    /** Translate chat suffixes using indexed resources without changing the server's global language. */
+    public static String chat(net.minecraft.util.IChatComponent component) {
+        if (component == null) return "";
+        String text;
+        if (component instanceof net.minecraft.util.ChatComponentTranslation) {
+            net.minecraft.util.ChatComponentTranslation translation = (net.minecraft.util.ChatComponentTranslation) component;
+            Object[] args = translation.getFormatArgs()
+                .clone();
+            for (int i = 0; i < args.length; i++) if (args[i] instanceof net.minecraft.util.IChatComponent)
+                args[i] = chat((net.minecraft.util.IChatComponent) args[i]);
+            try {
+                text = String.format(java.util.Locale.ROOT, name(translation.getKey(), translation.getKey()), args);
+            } catch (java.util.IllegalFormatException invalid) {
+                text = translation.getUnformattedTextForChat();
+            }
+        } else text = component.getUnformattedTextForChat();
+        StringBuilder out = new StringBuilder(text);
+        for (net.minecraft.util.IChatComponent sibling : component.getSiblings()) out.append(chat(sibling));
+        return out.toString();
+    }
+
     static String indexSources(List<Path> sources, long capturedGeneration) throws Exception {
+        // 1.7.10 stores vanilla translations in the asset index, not in its client JAR.
+        // Ship the verified official zh_CN asset (SHA-1 eb206c38395f02f84e1062af3fab9e05cb15611f) for offline servers.
+        for (String filename : new String[] { "minecraft-1.7.10-zh_CN.lang", "gtnh-2.9.0-rc1-zh_CN.lang" }) {
+            try (InputStream fallback = WebResources.class.getResourceAsStream("/webcatalog/" + filename)) {
+                if (fallback != null) {
+                    Map<String, String> names = new LinkedHashMap<>();
+                    language(read(fallback, 4000000), names);
+                    synchronized (WebResources.class) {
+                        if (capturedGeneration == generation) translations.putAll(names);
+                    }
+                }
+            }
+        }
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         for (Path source : new java.util.LinkedHashSet<>(sources)) {
             synchronized (WebResources.class) {
@@ -197,10 +291,15 @@ public final class WebResources {
     private static void language(byte[] bytes, Map<String, String> target) {
         for (String line : new String(bytes, StandardCharsets.UTF_8).split("\\r?\\n")) {
             int eq = line.indexOf('=');
-            if (eq > 0 && !line.startsWith("#")) target.put(
-                line.substring(0, eq)
-                    .trim(),
-                line.substring(eq + 1));
+            if (eq > 0 && !line.trim()
+                .startsWith("#")) {
+                String key = line.substring(0, eq)
+                    .trim();
+                // GregTech_zh_CN.lang is a Forge configuration, with S: prefixes and quoted keys.
+                if (key.startsWith("S:")) key = key.substring(2);
+                if (key.startsWith("\"") && key.endsWith("\"")) key = key.substring(1, key.length() - 1);
+                target.put(key, line.substring(eq + 1));
+            }
         }
     }
 
@@ -251,9 +350,12 @@ public final class WebResources {
     }
 
     public static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        for (byte b : bytes) result.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
-        return result.toString();
+        char[] alphabet = "0123456789abcdef".toCharArray(), result = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            result[i * 2] = alphabet[(bytes[i] >>> 4) & 15];
+            result[i * 2 + 1] = alphabet[bytes[i] & 15];
+        }
+        return new String(result);
     }
 
     private static BufferedImage load(String path) throws Exception {
@@ -350,16 +452,16 @@ public final class WebResources {
             if (overlay != null) {
                 Graphics2D layers = base.createGraphics();
                 layers.setComposite(AlphaComposite.SrcOver);
-                layers.drawImage(overlay, 0, 0, base.getWidth(), base.getHeight(), null);
+                layers.drawImage(tint(overlay, sprite.overlayColor), 0, 0, base.getWidth(), base.getHeight(), null);
                 layers.dispose();
             }
             if (sprite.cube) {
                 // Equal projected edge lengths; fit the entire cube inside the transparent canvas.
-                double d = 48.0 / Math.sqrt(3), top = (64 - 2 * d) / 2, s = 24.0 / base.getWidth(),
-                    v = d / 2 / base.getWidth(), h = d / base.getWidth();
+                double d = 48.0 / Math.sqrt(3), w = sprite.thickness, top = (64 - d * (1 + w)) / 2,
+                    s = 24.0 * w / base.getWidth(), v = d * w / 2 / base.getWidth(), h = d / base.getWidth();
                 g.drawImage(base, new AffineTransform(s, v, -s, v, 32, top), null);
-                g.drawImage(tint(base, 0xbebebe), new AffineTransform(s, v, 0, h, 8, top + d / 2), null);
-                g.drawImage(tint(base, 0x969696), new AffineTransform(s, -v, 0, h, 32, top + d), null);
+                g.drawImage(tint(base, 0xbebebe), new AffineTransform(s, v, 0, h, 32 - 24 * w, top + d * w / 2), null);
+                g.drawImage(tint(base, 0x969696), new AffineTransform(s, -v, 0, h, 32, top + d * w), null);
             } else g.drawImage(base, 8, 8, 48, 48, null);
         }
         g.dispose();

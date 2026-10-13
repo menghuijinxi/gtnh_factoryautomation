@@ -27,7 +27,19 @@ public final class WebCatalog {
         WebResources.Sprite resolve(ItemStack stack);
     }
 
+    public interface NameResolver {
+
+        String resolve(ItemStack stack);
+    }
+
+    public interface FluidNameResolver {
+
+        String resolve(net.minecraftforge.fluids.FluidStack stack);
+    }
+
     private static final List<IconResolver> resolvers = new ArrayList<>();
+    private static final List<NameResolver> nameResolvers = new ArrayList<>();
+    private static final List<FluidNameResolver> fluidNameResolvers = new ArrayList<>();
     private static final Map<String, ItemStack> stacks = new LinkedHashMap<>();
     private static final Map<String, WebResources.Sprite> sprites = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Set<String> publicVariants = new java.util.HashSet<>();
@@ -39,6 +51,71 @@ public final class WebCatalog {
 
     public static void registerIcons(IconResolver resolver) {
         resolvers.add(resolver);
+    }
+
+    public static void registerNames(NameResolver resolver) {
+        nameResolvers.add(resolver);
+    }
+
+    public static void registerFluidNames(FluidNameResolver resolver) {
+        fluidNameResolvers.add(resolver);
+    }
+
+    public static JsonObject describe(net.minecraftforge.fluids.FluidStack stack, long count) {
+        if (stack == null || stack.getFluid() == null) throw new WebFailure(400, "invalid_fluid");
+        net.minecraftforge.fluids.Fluid fluid = stack.getFluid();
+        String id;
+        try {
+            id = WebResources.hex(
+                MessageDigest.getInstance("SHA-256")
+                    .digest(
+                        ("fluid:" + fluid.getName() + ":" + canonical(stack.tag)).getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        String revision = WebResources.revision();
+        if (!descriptionRevision.equals(revision)) {
+            descriptions.clear();
+            descriptionRevision = revision;
+        }
+        JsonObject cached = descriptions.get(id);
+        if (cached != null) {
+            JsonObject copy = new JsonObject();
+            for (Map.Entry<String, com.google.gson.JsonElement> entry : cached.entrySet())
+                copy.add(entry.getKey(), entry.getValue());
+            copy.addProperty("count", Long.toString(count));
+            return copy;
+        }
+        String name = WebResources.name(fluid.getUnlocalizedName(stack), stack.getLocalizedName());
+        for (FluidNameResolver resolver : fluidNameResolvers) try {
+            String translated = resolver.resolve(stack);
+            if (translated != null && !translated.isEmpty()) {
+                name = translated;
+                break;
+            }
+        } catch (RuntimeException | LinkageError unsupported) {}
+        if (sprites.size() >= MAX_ITEMS && !sprites.containsKey(id)) throw new WebFailure(429, "item_limit");
+        WebResources.Sprite sprite = FluidWeb.sprite(stack);
+        sprites
+            .put(id, sprite == null ? new WebResources.Sprite(null, null, null, fluid.getColor(stack), false) : sprite);
+        JsonObject row = new JsonObject();
+        row.addProperty("key", "fluid:" + fluid.getName());
+        row.addProperty("registry", fluid.getName());
+        row.addProperty("name", name.replaceAll("§.", ""));
+        row.addProperty("fluid", true);
+        row.addProperty("count", Long.toString(count));
+        row.addProperty("color", fluid.getColor(stack) & 0xffffff);
+        row.addProperty("icon", "/api/v1/icons/" + id + "?v=" + WebResources.revision());
+        row.addProperty("search", name + " " + fluid.getName());
+        if (descriptions.size() >= 20000) descriptions.remove(
+            descriptions.keySet()
+                .iterator()
+                .next());
+        JsonObject template = new JsonObject();
+        for (Map.Entry<String, com.google.gson.JsonElement> entry : row.entrySet())
+            template.add(entry.getKey(), entry.getValue());
+        descriptions.put(id, template);
+        return row;
     }
 
     public static String key(ItemStack item) {
@@ -129,12 +206,26 @@ public final class WebCatalog {
         }
         JsonObject item = new JsonObject();
         String registry = String.valueOf(Item.itemRegistry.getNameForObject(stack.getItem()));
+        net.minecraftforge.fluids.FluidStack representedFluid = FluidWeb.fromItem(stack);
+        JsonObject fluidDescription = representedFluid == null ? null : describe(representedFluid, count);
         String name;
         try {
-            name = WebResources.translate(stack.getUnlocalizedName() + ".name", stack.getDisplayName());
+            name = WebResources.name(stack.getUnlocalizedName(), stack.getDisplayName());
+            if (!stack.hasDisplayName()) for (NameResolver resolver : nameResolvers) {
+                try {
+                    String translated = resolver.resolve(stack);
+                    if (translated != null && !translated.isEmpty()) {
+                        name = translated;
+                        break;
+                    }
+                } catch (RuntimeException | LinkageError unavailable) { /* Keep the ordinary name. */ }
+            }
+            if (stack.hasDisplayName()) name = stack.getDisplayName();
         } catch (RuntimeException | LinkageError badName) {
             name = registry;
         }
+        if (fluidDescription != null && !stack.hasDisplayName()) name = fluidDescription.get("name")
+            .getAsString();
         name = name.replaceAll("§.", "");
         item.addProperty("key", id);
         item.addProperty("name", name);
@@ -147,6 +238,10 @@ public final class WebCatalog {
         item.addProperty("icon", "/api/v1/icons/" + id + "?v=" + WebResources.revision());
         item.addProperty("search", name + " " + registry + " " + stack.getItemDamage());
         WebResources.Sprite sprite = icon(stack);
+        if (representedFluid != null) {
+            sprite = FluidWeb.sprite(representedFluid);
+            item.addProperty("fluid", true);
+        }
         sprites.put(id, sprite == null ? new WebResources.Sprite(null, null, null, 0xffffff, false) : sprite);
         JsonObject template = new JsonObject();
         for (Map.Entry<String, com.google.gson.JsonElement> entry : item.entrySet())
@@ -203,7 +298,8 @@ public final class WebCatalog {
         for (IconResolver resolver : resolvers) {
             try {
                 WebResources.Sprite sprite = resolver.resolve(stack);
-                if (sprite != null) return sprite;
+                if (sprite != null && (WebResources.contains(sprite.base) || WebResources.contains(sprite.fallback)))
+                    return sprite;
             } catch (RuntimeException | LinkageError unsupported) {
                 // A third-party renderer may mention classes stripped from a dedicated server.
                 // Keep the item usable and fall back to its ordinary texture or the placeholder.
@@ -217,16 +313,22 @@ public final class WebCatalog {
             cube ? Block.class : Item.class,
             cube ? "textureName" : "iconString",
             cube ? "field_149768_d" : "field_111218_cA");
-        if (!(texture instanceof String) || ((String) texture).isEmpty()) return null;
-        String name = (String) texture;
-        String domain = name.contains(":") ? name.substring(0, name.indexOf(':')) : "minecraft";
+        String registry = String.valueOf(Item.itemRegistry.getNameForObject(stack.getItem()));
+        String registeredDomain = registry.contains(":") ? registry.substring(0, registry.indexOf(':'))
+            .toLowerCase(java.util.Locale.ROOT) : "minecraft";
+        String name = texture instanceof String ? (String) texture : "";
+        String domain = name.contains(":") ? name.substring(0, name.indexOf(':')) : registeredDomain;
         String path = name.contains(":") ? name.substring(name.indexOf(':') + 1) : name;
-        return new WebResources.Sprite(
-            "assets/" + domain + "/textures/" + (cube ? "blocks/" : "items/") + path + ".png",
-            null,
-            null,
-            0xffffff,
-            cube);
+        String variant = stack.getUnlocalizedName()
+            .replaceFirst("^(item|tile)\\.", "");
+        if (variant.startsWith(domain + ".")) variant = variant.substring(domain.length() + 1);
+        String directory = "assets/" + domain + "/textures/" + (cube ? "blocks/" : "items/");
+        // Metadata variants such as Galacticraft's engine.tier1engine never set a base icon.
+        for (String candidate : new String[] { variant, path, registry.substring(registry.indexOf(':') + 1) }) {
+            if (!candidate.isEmpty() && WebResources.contains(directory + candidate + ".png"))
+                return new WebResources.Sprite(directory + candidate + ".png", null, null, 0xffffff, cube);
+        }
+        return null;
     }
 
     public static Object field(Object value, String... names) {

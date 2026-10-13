@@ -71,7 +71,7 @@ public final class WebAuth implements AutoCloseable {
     WebAuth(AuthService service) throws Exception {
         this.service = service;
         for (String name : new String[] { "index.html", "login.js", "crypto-worker.js", "sjcl.js", "app.js",
-            "style.css", "login-network.png" }) {
+            "style.css", "login-network.png", "morphdom.js", "d3.js", "dagre.js", "numbers.js", "chain-graph.js" }) {
             try (InputStream input = WebAuth.class.getResourceAsStream("/webaccount/" + name)) {
                 if (input == null) throw new IllegalStateException("missing_web_resource");
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -504,7 +504,7 @@ public final class WebAuth implements AutoCloseable {
         response.headers()
             .set("Connection", "close");
         response.headers()
-            .set("Cache-Control", "no-store");
+            .set("Cache-Control", type.equals("image/png") && status == 200 ? "private, max-age=86400" : "no-store");
         response.headers()
             .set("X-Content-Type-Options", "nosniff");
         response.headers()

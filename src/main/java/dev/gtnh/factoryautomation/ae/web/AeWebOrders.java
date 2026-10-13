@@ -23,6 +23,8 @@ import appeng.api.networking.crafting.ICraftingJob;
 import appeng.api.networking.crafting.ICraftingLink;
 import appeng.api.storage.data.IAEStack;
 import appeng.api.storage.data.IItemList;
+import appeng.api.util.CraftCancelListener;
+import appeng.api.util.CraftCompleteListener;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.util.item.AEItemStack;
 import dev.gtnh.portprobe.api.web.WebCatalog;
@@ -60,6 +62,40 @@ final class AeWebOrders {
         CompletableFuture<Void> durable;
         ICraftingLink link;
         ICraftingCPU cpu;
+    }
+
+    /** AE persists listeners with its CPU. Only IDs may be captured, never a plan, world or player. */
+    private static final class TerminalListener implements CraftCompleteListener, CraftCancelListener {
+
+        private static final long serialVersionUID = 1L;
+        private final String orderId;
+        private final String linkId;
+
+        private TerminalListener(Order order) {
+            orderId = value(order.data, "id");
+            linkId = order.link.getCraftingID();
+        }
+
+        @Override
+        public void apply(IAEStack<?> output, long amount, long elapsed) {
+            Order order = current();
+            if (order == null) return;
+            order.data.addProperty("elapsed", Long.toString(elapsed));
+            finish(order, "completed");
+        }
+
+        @Override
+        public void run() {
+            Order order = current();
+            if (order != null) finish(order, "cancelled");
+        }
+
+        private Order current() {
+            Order order = orders.get(orderId);
+            return order != null && value(order.data, "link").equals(linkId) && !terminal(value(order.data, "status"))
+                ? order
+                : null;
+        }
     }
 
     static void start() {
@@ -268,8 +304,7 @@ final class AeWebOrders {
             });
         int processed = 0;
         for (Order order : orders.values()) {
-            if (processed >= 8) break;
-            if (order.durable != null && order.durable.isDone()) {
+            if (processed < 8 && order.durable != null && order.durable.isDone()) {
                 processed++;
                 CompletableFuture<Void> durable = order.durable;
                 order.durable = null;
@@ -288,12 +323,7 @@ final class AeWebOrders {
                     order.cpu = null;
                 }
             }
-            if (order.link != null && (order.link.isDone() || order.link.isCanceled())) {
-                state(order, order.link.isDone() ? "completed" : "cancelled");
-                order.link = null;
-                order.cpu = null;
-                order.plan = null;
-            }
+            observe(order);
         }
     }
 
@@ -311,7 +341,52 @@ final class AeWebOrders {
         if (order.link == null) throw new WebFailure(409, "submit_failed");
         order.data.addProperty("link", order.link.getCraftingID());
         state(order, "running");
+        watch(order);
         plans.remove(order.plan.id);
+    }
+
+    static void watch(Order order) {
+        TerminalListener listener = new TerminalListener(order);
+        order.cpu.addOnCompleteListener(listener);
+        order.cpu.addOnCancelListener(listener);
+    }
+
+    static void observe(Order order) {
+        if (order.link == null) return;
+        if (order.link.isDone()) finish(order, "completed");
+        else if (order.link.isCanceled()) finish(order, "cancelled");
+        else if (order.cpu instanceof CraftingCPUCluster) {
+            CraftingCPUCluster cpu = (CraftingCPUCluster) order.cpu;
+            ICraftingLink current = cpu.getLastCraftingLink();
+            // Standalone player links have no nexus: AE's markDone() leaves isDone() false.
+            // Cancellation sets isCanceled(), while normal completion clears the CPU's link.
+            if (order.link.isStandalone() && current == null && !cpu.isDestroyed() && !cpu.isBusy())
+                finish(order, "completed");
+            else if (current != null && !current.getCraftingID()
+                .equals(order.link.getCraftingID())) {
+                    order.data.addProperty("notice", "此 CPU 已运行其他任务，旧任务的最终状态无法确认；不会自动重新下单。");
+                    finish(order, "unknown");
+                }
+        }
+    }
+
+    static boolean tracksCpu(Order order) {
+        if (order.link == null || !(order.cpu instanceof CraftingCPUCluster) || terminal(value(order.data, "status")))
+            return false;
+        CraftingCPUCluster cpu = (CraftingCPUCluster) order.cpu;
+        ICraftingLink current = cpu.getLastCraftingLink();
+        return !cpu.isDestroyed() && current != null
+            && current.getCraftingID()
+                .equals(order.link.getCraftingID());
+    }
+
+    private static void finish(Order order, String status) {
+        if (terminal(value(order.data, "status"))) return;
+        if (status.equals("completed")) order.data.addProperty("remaining", "0");
+        state(order, status);
+        order.link = null;
+        order.cpu = null;
+        order.plan = null;
     }
 
     private static void state(Order order, String state) {
@@ -322,20 +397,18 @@ final class AeWebOrders {
 
     static JsonObject control(WebUser user, TileWebInterface tile, String action, JsonObject input) throws Exception {
         Order order = orders.get(WebJson.text(input, "id", ""));
+        if (order != null) observe(order);
         if (order == null || !value(order.data, "owner").equals(user.uuid.toString())
             || !sameNetwork(order, tile)
-            || order.link == null
-            || order.cpu == null
+            || !tracksCpu(order)
             || !AeWebServer.crafting(tile)
                 .getCpus()
-                .contains(order.cpu)
-            || !(order.cpu instanceof CraftingCPUCluster)
-            || ((CraftingCPUCluster) order.cpu).getLastCraftingLink() != order.link)
+                .contains(order.cpu))
             throw new WebFailure(403, "forbidden");
         CraftingCPUCluster cpu = (CraftingCPUCluster) order.cpu;
         if (action.equals("cancel")) {
             cpu.cancel();
-            state(order, "cancelled");
+            finish(order, "cancelled");
         } else {
             cpu.setSuspended(!cpu.isSuspended());
             state(order, cpu.isSuspended() ? "paused" : "running");
@@ -346,6 +419,10 @@ final class AeWebOrders {
     static JsonObject chain(WebUser user, TileWebInterface tile, String id) throws Exception {
         Order order = orders.get(id);
         if (order != null && sameNetwork(order, tile)) return copy(order.data.getAsJsonObject("chain"));
+        for (ICraftingCPU cpu : AeWebServer.crafting(tile)
+            .getCpus())
+            if (AeWebServer.cpuId(cpu)
+                .equals(id) && cpu instanceof CraftingCPUCluster) return AeWebChain.remaining((CraftingCPUCluster) cpu);
         Plan plan = owned(user, tile, id);
         if (plan.chain == null) throw new WebFailure(409, "plan_not_ready");
         return copy(plan.chain);
@@ -356,14 +433,16 @@ final class AeWebOrders {
         String query = WebJson.text(parameters, "q", "");
         String materialQuery = WebJson.text(parameters, "materialQ", "");
         String selected = WebJson.text(parameters, "selected", "");
-        String taskFilter = WebJson.text(parameters, "taskFilter", "all");
+        String taskFilter = WebJson.text(parameters, "taskFilter", "active");
         String materialFilter = WebJson.text(parameters, "materialFilter", "all");
         Map<ICraftingCPU, Order> tracked = new java.util.IdentityHashMap<>();
         for (Order order : orders.values()) if (sameNetwork(order, tile)) {
+            observe(order);
             JsonObject row = copy(order.data);
             row.remove("chain");
-            row.addProperty("canControl", order.link != null && value(row, "owner").equals(user.uuid.toString()));
-            if (order.cpu != null) tracked.put(order.cpu, order);
+            boolean attached = tracksCpu(order);
+            row.addProperty("canControl", attached && value(row, "owner").equals(user.uuid.toString()));
+            if (attached) tracked.put(order.cpu, order);
             rows.add(row);
         }
         for (ICraftingCPU cpu : AeWebServer.crafting(tile)

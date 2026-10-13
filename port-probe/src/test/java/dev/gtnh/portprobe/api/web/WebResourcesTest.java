@@ -15,6 +15,29 @@ import org.junit.Test;
 
 public class WebResourcesTest {
 
+    @Test
+    public void forgeLanguagePrefixesQuotedKeysAndChatArgumentsAreTranslated() throws Exception {
+        WebResources.close();
+        java.lang.reflect.Method language = WebResources.class
+            .getDeclaredMethod("language", byte[].class, java.util.Map.class);
+        language.setAccessible(true);
+        java.util.Map<String, String> names = new java.util.LinkedHashMap<>();
+        language.invoke(
+            null,
+            ("languagefile {\n S:Material.graphene=石墨烯\n S:\"gt.example.name\"=网页机器\n example.suffix=[%s]\n}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            names);
+        assertEquals("石墨烯", names.get("Material.graphene"));
+        assertEquals("网页机器", names.get("gt.example.name"));
+        java.util.Map<String, String> indexed = (java.util.Map<String, String>) WebCatalog
+            .field(WebResources.class, WebResources.class, "translations");
+        indexed.putAll(names);
+        assertEquals("网页机器", WebResources.name("gt.example", "English"));
+        assertEquals("[14]", WebResources.chat(new net.minecraft.util.ChatComponentTranslation("example.suffix", 14)));
+        assertEquals("0080ff", WebResources.hex(new byte[] { 0, (byte) 128, (byte) 255 }));
+        WebResources.close();
+    }
+
     @org.junit.Rule
     public org.junit.rules.TemporaryFolder temporary = new org.junit.rules.TemporaryFolder();
 
