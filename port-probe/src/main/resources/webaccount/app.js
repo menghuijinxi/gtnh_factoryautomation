@@ -13,7 +13,7 @@
   const offsets = {inventory:0,interfaces:0,crafting:0,picker:0};
   let sort = "name", inventoryFilter = "all", editor = null, selection = {side:"inputs",index:0}, pendingPattern = null;
   let inspectedPattern = null, taskFilter="active", materialFilter="all";
-  let planView = null, planMissingOnly = false;
+  let planView = null, planMissingOnly = false, planQuery = "", planSearchTimer, planSearchEpoch = 0, planSearching = false;
   const collapsedInterfaces = new Set();
   const amounts = new Map(), responses = new Map(), requests = new Map(), pageSnapshots = new Map();
   let requestController = new AbortController(), renderedPage = "";
@@ -224,17 +224,42 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
   }
   function renderPlan() {
     const data=planView;if(!data)return;
+    const root=$('modal-body'), target=root.cloneNode(false);
     const materials=[...(data.materials || [])].sort((a,b)=>Number(BigInt(b.missingAmount || 0)>0)-Number(BigInt(a.missingAmount || 0)>0));
     const missing=materials.filter(i=>BigInt(i.missingAmount || 0)>0), rows=planMissingOnly?missing:materials;
     const missingTypes=data.missingTypes ?? missing.length, known=data.missingKnown ?? materials.every(i=>i.missingAmount!=null);
     const eligibleCpus=data.cpus.filter(c=>!c.busy&&c.playerAllowed&&BigInt(c.bytes)>=BigInt(data.bytes));
     const shortageNotice=missingTypes>0?`<div class="plan-shortage-notice" role="status"><strong>缺少 ${number(missingTypes)} 种材料，无法下单</strong><span>下方列出缺少的材料与数量；补齐后重新预览合成。</span></div>`:data.simulation?`<div class="notice">${known?'AE 返回模拟方案，无法提交；未发现可列出的缺料，请检查下方计算错误或合成链。':'当前服务器尚未提供缺料数量，请更新 AE 网页方块 mod 后重新预览。'}</div>`:'';
     const unit=i=>i.fluid?' <span class="muted small">mB</span>':'';
-    $('modal-body').innerHTML=`<div class="task-summary">${icon(data.output)}<div><h2>${presentationName(data.output)} ×${number(data.output.count)}</h2><span class="muted"><span title="${esc(window.webNumbers.full(data.bytes))} B">需要 ${bytes(data.bytes)} 的合成 CPU</span></span></div></div>${shortageNotice}${data.error?`<div class="notice">${esc(data.error)}</div>`:''}<section class="plan-controls"><label for="plan-cpu">选择合成 CPU</label><select id="plan-cpu" class="wide-search" ${eligibleCpus.length?'':'disabled'}>${eligibleCpus.map(c=>`<option value="${esc(c.id)}" title="容量 ${esc(window.webNumbers.full(c.bytes))} B · ${esc(window.webNumbers.full(c.coprocessors))} 协处理器">${esc(c.name)} · ${bytes(c.bytes)} · ${esc(window.webNumbers.quantity(c.coprocessors))} 协处理器</option>`).join('')}</select>${!eligibleCpus.length&&!data.error&&!data.simulation?'<div class="notice">没有可用的玩家合成 CPU，请等待空闲 CPU，或增加合成存储容量。</div>':''}<button class="primary block-full" data-do="submit-plan" ${data.simulation||data.error||missingTypes>0||!eligibleCpus.length?'disabled':''}>确认下单</button><p class="muted small">提交时会再次检查库存、网络和权限。产物保留在 ME 网络。</p></section><section class="plan-materials"><div class="plan-material-toolbar"><h3>${planMissingOnly?'缺料清单':'合成材料'}</h3><div class="tabs"><button data-do="plan-filter" data-filter="missing" class="${planMissingOnly?'selected':''}" ${!missing.length?'disabled':''}>只看缺料（${number(missingTypes)}）</button><button data-do="plan-filter" data-filter="all" class="${!planMissingOnly?'selected':''}">全部材料（${number(data.materialTypes ?? materials.length)}）</button></div></div><p class="muted small">库存取料为计算开始时能够提供的数量，计划合成为可由样板生产的数量；缺少列为仍需补齐的数量。</p>${data.truncated?`<div class="notice">材料列表较长，仅展示前 ${number(materials.length)} 项，缺料优先。${data.missingTruncated?'缺料清单也未完整显示，请同时在游戏内查看。':''}</div>`:''}<div class="table-scroll"><table class="materials plan-material-table"><thead><tr><th>材料</th><th>库存取料</th><th>计划合成</th><th>缺少</th><th>检查</th></tr></thead><tbody>${rows.map(i=>{const shortage=BigInt(i.missingAmount || 0)>0;return `<tr class="${shortage?'plan-missing-row':''}"><td><div class="material-cell">${icon(i)}<span title="${esc(i.name)}">${presentationName(i)}${shortage?'<b class="plan-missing-label">缺料</b>':''}</span></div></td><td>${i.stored!=null?number(i.stored)+unit(i):'<span class="muted">未知</span>'}</td><td>${number(i.craft)}${unit(i)}</td><td class="plan-shortage-amount">${i.missingAmount!=null?number(i.missingAmount)+unit(i):'<span class="muted">未知</span>'}</td><td><button class="link" data-do="plan-chain" data-key="${esc(i.key)}">查看链 →</button></td></tr>`;}).join('') || '<tr><td colspan="5" class="muted">没有可显示的材料</td></tr>'}</tbody></table></div></section>`;
+    target.innerHTML=`<div class="task-summary">${icon(data.output)}<div><h2>${presentationName(data.output)} ×${number(data.output.count)}</h2><span class="muted"><span title="${esc(window.webNumbers.full(data.bytes))} B">需要 ${bytes(data.bytes)} 的合成 CPU</span></span></div></div>${shortageNotice}${data.error?`<div class="notice">${esc(data.error)}</div>`:''}<section class="plan-controls"><label for="plan-cpu">选择合成 CPU</label><select id="plan-cpu" class="wide-search" ${eligibleCpus.length?'':'disabled'}>${eligibleCpus.map(c=>`<option value="${esc(c.id)}" title="容量 ${esc(window.webNumbers.full(c.bytes))} B · ${esc(window.webNumbers.full(c.coprocessors))} 协处理器">${esc(c.name)} · ${bytes(c.bytes)} · ${esc(window.webNumbers.quantity(c.coprocessors))} 协处理器</option>`).join('')}</select>${!eligibleCpus.length&&!data.error&&!data.simulation?'<div class="notice">没有可用的玩家合成 CPU，请等待空闲 CPU，或增加合成存储容量。</div>':''}<button class="primary block-full" data-do="submit-plan" ${data.simulation||data.error||missingTypes>0||!eligibleCpus.length?'disabled':''}>确认下单</button><p class="muted small">提交时会再次检查库存、网络和权限。产物保留在 ME 网络。</p></section><section class="plan-materials"><div class="plan-material-toolbar"><h3>${planMissingOnly?'缺料清单':'合成材料'}</h3><div class="tabs"><button data-do="plan-filter" data-filter="missing" class="${planMissingOnly?'selected':''}" ${!missingTypes?'disabled':''}>只看缺料（${number(missingTypes)}）</button><button data-do="plan-filter" data-filter="all" class="${!planMissingOnly?'selected':''}">全部材料（${number(data.materialTypes ?? materials.length)}）</button></div></div><div class="plan-search"><label class="sr-only" for="plan-search">搜索合成材料</label><input id="plan-search" type="search" class="wide-search" value="${esc(planQuery)}" placeholder="搜索材料 · 支持中文、拼音或注册名…" maxlength="200"><button data-do="plan-search-clear" ${planQuery?'':'disabled'}>清空</button></div><p id="plan-search-status" class="muted small" role="status">${planSearching?'正在搜索…':`显示 ${number(rows.length)} / ${number(planMissingOnly&&!planQuery?missingTypes:(data.matchedMaterialTypes ?? rows.length))} 种${planMissingOnly?'缺料':'材料'}${planQuery?' · 搜索整个合成计划':''}`}</p><p class="muted small">库存取料为计算开始时能够提供的数量，计划合成为可由样板生产的数量；缺少列为仍需补齐的数量。</p>${data.truncated&&(!planMissingOnly||data.missingTruncated)?`<div class="notice">${planQuery?'匹配材料':'材料列表'}较长，仅展示前 ${number(rows.length)} 项，缺料优先。${data.missingTruncated?'缺料清单也未完整显示，请同时在游戏内查看。':''}</div>`:''}<div class="table-scroll"><table class="materials plan-material-table"><thead><tr><th>材料</th><th>库存取料</th><th>计划合成</th><th>缺少</th><th>检查</th></tr></thead><tbody>${rows.map(i=>{const shortage=BigInt(i.missingAmount || 0)>0;return `<tr data-node-key="plan:${esc(i.key)}" class="${shortage?'plan-missing-row':''}"><td><div class="material-cell">${icon(i)}<span title="${esc(i.name)}">${presentationName(i)}${shortage?'<b class="plan-missing-label">缺料</b>':''}</span></div></td><td>${i.stored!=null?number(i.stored)+unit(i):'<span class="muted">未知</span>'}</td><td>${number(i.craft)}${unit(i)}</td><td class="plan-shortage-amount">${i.missingAmount!=null?number(i.missingAmount)+unit(i):'<span class="muted">未知</span>'}</td><td><button class="link" data-do="plan-chain" data-key="${esc(i.key)}">查看链 →</button></td></tr>`;}).join('') || `<tr><td colspan="5" class="muted">${planQuery?(planMissingOnly?'没有匹配的缺料，请修改搜索词或切换全部材料。':'没有匹配的材料，请修改搜索词。'):'没有可显示的材料'}</td></tr>`}</tbody></table></div></section>`;
+    const current=root.querySelector('.plan-materials');
+    if(current) morphdom(current,target.querySelector('.plan-materials'),{getNodeKey:node=>node.id || node.dataset?.nodeKey,onBeforeElUpdated:(from,to)=>{if(from===document.activeElement&&from.id==='plan-search'){to.value=from.value;to.setAttribute('value',from.value);}return !from.isEqualNode(to);}});
+    else root.replaceChildren(...target.childNodes);
+    root.querySelector('.plan-materials').setAttribute('aria-busy',String(planSearching));
+    window.webPresentations.scan();
+  }
+  async function searchPlanMaterials(stamp) {
+    const id=planId, query=planQuery, missingOnly=planMissingOnly;
+    if(!id || !$('modal').open || stamp!==planSearchEpoch)return;
+    try {
+      const data=await view('plan',{id,q:query,filter:missingOnly?'missing':'all'});
+      if(stamp!==planSearchEpoch || id!==planId || !$('modal').open)return;
+      remember(data.materials);remember([data.output]);planView=data;planSearching=false;renderPlan();
+    } catch(error) {
+      if(stamp!==planSearchEpoch || id!==planId || !$('modal').open)return;
+      planSearching=false;renderPlan();$('plan-search-status').textContent='搜索失败：'+error.message;toast(error.message);
+    }
+  }
+  function schedulePlanSearch(delay=250) {
+    clearTimeout(planSearchTimer);const stamp=++planSearchEpoch;planSearching=true;
+    if($('plan-search-status'))$('plan-search-status').textContent='正在搜索…';
+    const clear=$('modal-body').querySelector('[data-do="plan-search-clear"]');if(clear)clear.disabled=!planQuery;
+    $('modal-body').querySelector('.plan-materials')?.setAttribute('aria-busy','true');
+    planSearchTimer=setTimeout(()=>searchPlanMaterials(stamp),delay);
   }
   async function preview(key) {
     const amount=Number($('craft-amount')?.value || 1);if(!Number.isSafeInteger(amount)||amount<1||amount>1000000000)throw new Error("数量需为 1～10亿的整数。");
-    $('modal-title').textContent="合成预览";$('modal-body').innerHTML='<div class="loading">AE 正在计算合成计划…</div>';$('modal').showModal();requestId=crypto.randomUUID();planId="";
+    $('modal-title').textContent="合成预览";$('modal-body').innerHTML='<div class="loading">AE 正在计算合成计划…</div>';$('modal').showModal();requestId=crypto.randomUUID();planId="";planView=null;planQuery="";planSearching=false;clearTimeout(planSearchTimer);planSearchEpoch++;
     const initial=await action("plan",{key,amount});planId=initial.id;
     for(let tries=0;tries<150 && $('modal').open && planId===initial.id;tries++) {
       const data=await view("plan",{id:initial.id});if(data.status!=="ready"){await new Promise(resolve=>setTimeout(resolve,1000));continue;}
@@ -259,7 +284,8 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
         case 'recipe-clear':recipeItem="";search.recipes="";recipePage=0;await render();return;
         case 'recipe-prev':case 'recipe-next':recipePage=Math.max(0,recipePage+(command==='recipe-next'?1:-1));await render();return;
         case 'preview':await preview(button.dataset.key);return;
-        case 'plan-filter':{const cpu=$('plan-cpu')?.value;planMissingOnly=button.dataset.filter==='missing';renderPlan();if(cpu&&$('plan-cpu'))$('plan-cpu').value=cpu;return;}
+        case 'plan-filter':planMissingOnly=button.dataset.filter==='missing';schedulePlanSearch(0);return;
+        case 'plan-search-clear':planQuery='';$('plan-search').value='';$('plan-search').focus({preventScroll:true});schedulePlanSearch(0);return;
         case 'submit-plan':
           if(submitting)return;submitting=true;button.disabled=true;
           try {const cpu=$('plan-cpu').value;if(!cpu)throw new Error('没有可用的合成 CPU。');const result=await action('submit',{plan:planId,cpu,requestId});selectedTask=result.id;$('modal').close();navigate('crafting');await render();toast('订单已记录，等待 AE 接收。');}finally{submitting=false;button.disabled=false;}return;
@@ -305,7 +331,9 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
       }
     } catch(error){toast(error.message);if(button.isConnected)button.disabled=false;}
   });
+  document.addEventListener('compositionend',event=>{if(event.target.id==='plan-search'){planQuery=event.target.value;schedulePlanSearch();}});
   document.addEventListener('input',event=>{
+    if(event.target.id==='plan-search'){planQuery=event.target.value;if(event.isComposing){clearTimeout(planSearchTimer);planSearchEpoch++;}else schedulePlanSearch();return;}
     if(event.target.id==='craft-amount')amounts.set(selectedItem,event.target.value);
     if(event.target.id==='slot-count' && editor?.[selection.side]?.[selection.index])editor[selection.side][selection.index].count=event.target.value;
     if(event.target.dataset.search){const key=event.target.dataset.search;search[key]=event.target.value;offsets[key]=0;if(key==='recipes')recipePage=0;clearTimeout(debounce);invalidateReads();debounce=setTimeout(()=>render(),280);}
@@ -327,7 +355,7 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
   window.addEventListener('hashchange',()=>{const next=location.hash.slice(1);if(names[next])navigate(next);});
   document.addEventListener('toggle',event=>{const id=event.target.dataset?.provider;if(id){if(event.target.open)collapsedInterfaces.delete(id);else collapsedInterfaces.add(id);}},true);
   async function acceptSession(event) {
-    session=event.detail;window.webPresentations.reset(session);epoch++;if(!session.authenticated){invalidateReads();responses.clear();pageSnapshots.clear();amounts.clear();stockCounts.clear();device="";devices=[];diagnostics=[];schemas.clear();items.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
+    session=event.detail;planId="";clearTimeout(planSearchTimer);planSearchEpoch++;window.webPresentations.reset(session);epoch++;if(!session.authenticated){invalidateReads();responses.clear();pageSnapshots.clear();amounts.clear();stockCounts.clear();device="";devices=[];diagnostics=[];schemas.clear();items.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
     const initial=location.hash.slice(1);page=names[initial]?initial:'inventory';document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
     try{await directory();await render();}catch(error){toast(error.message);}
   }

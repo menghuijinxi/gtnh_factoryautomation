@@ -728,6 +728,8 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .plan-shortage-notice strong{font-size:18px}.plan-shortage-notice span{font-size:14px}
 .plan-material-toolbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px}
 .plan-material-toolbar h3{margin:0}.plan-material-table .material-cell span{overflow-wrap:anywhere}
+.plan-search{display:flex;align-items:center;gap:8px;margin:12px 0 6px}.plan-search input{min-width:0;background:#fff}.plan-search button{flex:none}
+.plan-search .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .plan-materials>p{margin:6px 0 10px;font-size:12px}.plan-material-table td:first-child{white-space:normal}
 .plan-material-table th:not(:first-child),.plan-material-table td:not(:first-child){white-space:nowrap}
 .plan-missing-row{background:#fff4f1}.plan-missing-row td{border-bottom-color:#edd5ce}

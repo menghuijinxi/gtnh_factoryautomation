@@ -33,6 +33,7 @@ import dev.gtnh.portprobe.api.web.WebCatalog;
 import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebJson;
 import dev.gtnh.portprobe.api.web.WebOrders;
+import dev.gtnh.portprobe.api.web.WebPresentation;
 import dev.gtnh.portprobe.api.web.WebSearch;
 import dev.gtnh.portprobe.api.web.WebUser;
 
@@ -216,13 +217,35 @@ final class AeWebOrders {
             plan.chain = AeWebChain.snapshot(plan.job);
             plan.data = data;
         }
-        JsonObject result = copy(plan.data);
+        String query = WebJson.text(parameters, "q", "")
+            .trim();
+        boolean missingOnly = WebJson.text(parameters, "filter", "all")
+            .equals("missing");
+        JsonObject result;
+        if (!query.isEmpty() || missingOnly) {
+            JsonObject summary = new JsonObject();
+            for (Map.Entry<String, com.google.gson.JsonElement> entry : plan.data.entrySet()) if (!entry.getKey()
+                .equals("materials")) summary.add(entry.getKey(), entry.getValue());
+            result = copy(summary);
+            // Search the immutable job before limiting rows; this never starts another calculation or takes stock.
+            populateMaterials(result, plan.job, query, missingOnly);
+        } else {
+            result = copy(plan.data);
+            for (com.google.gson.JsonElement element : result.getAsJsonArray("materials")) {
+                JsonObject row = element.getAsJsonObject();
+                WebPresentation.decorate(value(row, "presentationKey"), row);
+            }
+        }
         result.add("cpus", AeWebServer.cpuRows(tile));
         return result;
     }
 
-    @SuppressWarnings({ "rawtypes", "unchecked" })
     static void populateMaterials(JsonObject data, ICraftingJob<?> job) {
+        populateMaterials(data, job, "", false);
+    }
+
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    static void populateMaterials(JsonObject data, ICraftingJob<?> job, String query, boolean missingOnly) {
         IItemList<IAEStack<?>> list = AEApi.instance()
             .storage()
             .createAEStackList();
@@ -231,7 +254,7 @@ final class AeWebOrders {
         MECraftingInventory storage = simulation ? job.getStorageAtBeginning() : null;
         boolean known = !simulation || storage != null;
         List<JsonObject> missingRows = new ArrayList<>(), otherRows = new ArrayList<>();
-        int total = 0, missingTypes = 0;
+        int total = 0, missingTypes = 0, matched = 0, matchedMissing = 0;
         for (IAEStack<?> stack : list) {
             total++;
             long required = Math.max(0, stack.getStackSize()), stored = required;
@@ -246,9 +269,20 @@ final class AeWebOrders {
             }
             long missing = known ? required - stored : 0;
             if (missing > 0) missingTypes++;
+            if (missingOnly && missing <= 0) continue;
             List<JsonObject> rows = missing > 0 ? missingRows : otherRows;
-            if (rows.size() >= 2048) continue;
+            if (query.isEmpty()) {
+                matched++;
+                if (missing > 0) matchedMissing++;
+                if (rows.size() >= 2048) continue;
+            }
             JsonObject row = AeWebServer.describe(stack, required);
+            if (!query.isEmpty()) {
+                if (!WebCatalog.matches(row, query)) continue;
+                matched++;
+                if (missing > 0) matchedMissing++;
+                if (rows.size() >= 2048) continue;
+            }
             row.addProperty("required", Long.toString(required));
             if (known) row.addProperty("stored", Long.toString(stored));
             row.addProperty("craft", Long.toString(Math.max(0, stack.getCountRequestable())));
@@ -265,10 +299,11 @@ final class AeWebOrders {
         }
         data.add("materials", materials);
         data.addProperty("materialTypes", total);
+        data.addProperty("matchedMaterialTypes", matched);
         data.addProperty("missingTypes", missingTypes);
         data.addProperty("missingKnown", known);
-        data.addProperty("truncated", total > materials.size());
-        data.addProperty("missingTruncated", missingTypes > missingRows.size());
+        data.addProperty("truncated", matched > materials.size());
+        data.addProperty("missingTruncated", matchedMissing > missingRows.size());
     }
 
     static JsonObject submit(WebUser user, TileWebInterface tile, JsonObject input) throws Exception {

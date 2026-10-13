@@ -398,8 +398,135 @@ public class AeWebPlanTest {
             .setStackSize(count);
     }
 
-    @SuppressWarnings("unchecked")
+    @Test
+    public void previewSearchSupportsChinesePinyinInitialsAndRegistryWithMissingFilter() {
+        Item item = ToolBagTestItems.register(new Item() {
+
+            @Override
+            public String getItemStackDisplayName(ItemStack stack) {
+                return stack.getItemDamage() == 0 ? "高速钢锭" : "铜导线";
+            }
+        }.setHasSubtypes(true));
+        IAEItemStack steel = AEItemStack.create(new ItemStack(item, 20, 0));
+        IAEItemStack copper = AEItemStack.create(new ItemStack(item, 8, 1));
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(copper.copy(), Actionable.MODULATE);
+        for (String query : new String[] { "高速钢", "gaosugang", "gsg", "高速g" }) {
+            JsonObject result = materials(true, storage, query, false, steel, copper);
+            assertEquals(
+                1,
+                result.getAsJsonArray("materials")
+                    .size());
+            assertEquals(
+                "20",
+                row(result, steel).get("missingAmount")
+                    .getAsString());
+            assertEquals(
+                2,
+                result.get("materialTypes")
+                    .getAsInt());
+            assertEquals(
+                1,
+                result.get("missingTypes")
+                    .getAsInt());
+            assertEquals(
+                1,
+                result.get("matchedMaterialTypes")
+                    .getAsInt());
+        }
+        String registry = String.valueOf(Item.itemRegistry.getNameForObject(item));
+        assertEquals(
+            2,
+            materials(true, storage, registry, false, steel, copper).getAsJsonArray("materials")
+                .size());
+        JsonObject hidden = materials(true, storage, "铜导线", true, steel, copper);
+        assertEquals(
+            0,
+            hidden.getAsJsonArray("materials")
+                .size());
+        assertEquals(
+            1,
+            hidden.get("missingTypes")
+                .getAsInt());
+        assertEquals(
+            8,
+            storage.extractItems(copper, Actionable.SIMULATE)
+                .getStackSize());
+        assertEquals(20, steel.getStackSize());
+    }
+
+    @Test
+    public void previewSearchFindsMaterialsBeyondTheDisplayLimitWithoutHidingGlobalShortages() {
+        Item item = ToolBagTestItems.register(new Item() {
+
+            @Override
+            public String getItemStackDisplayName(ItemStack stack) {
+                return "材料" + String.format(java.util.Locale.ROOT, "%04d", stack.getItemDamage());
+            }
+        }.setHasSubtypes(true));
+        IAEStack<?>[] ingredients = new IAEStack<?>[2050];
+        for (int meta = 0; meta < ingredients.length; meta++)
+            ingredients[meta] = AEItemStack.create(new ItemStack(item, 10, meta));
+        MECraftingInventory storage = new MECraftingInventory();
+        JsonObject initial = materials(true, storage, ingredients);
+        java.util.Set<String> visible = new java.util.HashSet<>();
+        for (com.google.gson.JsonElement element : initial.getAsJsonArray("materials")) visible.add(
+            element.getAsJsonObject()
+                .get("key")
+                .getAsString());
+        IAEItemStack excluded = Arrays.stream(ingredients)
+            .map(stack -> (IAEItemStack) stack)
+            .filter(stack -> !visible.contains(WebCatalog.key(stack.getItemStack())))
+            .findFirst()
+            .get();
+        JsonObject result = materials(
+            true,
+            storage,
+            "cl" + String.format(
+                java.util.Locale.ROOT,
+                "%04d",
+                excluded.getItemStack()
+                    .getItemDamage()),
+            true,
+            ingredients);
+        assertEquals(
+            1,
+            result.getAsJsonArray("materials")
+                .size());
+        assertEquals(
+            "10",
+            row(result, excluded).get("missingAmount")
+                .getAsString());
+        assertEquals(
+            2050,
+            result.get("materialTypes")
+                .getAsInt());
+        assertEquals(
+            2050,
+            result.get("missingTypes")
+                .getAsInt());
+        assertEquals(
+            1,
+            result.get("matchedMaterialTypes")
+                .getAsInt());
+        assertFalse(
+            result.get("truncated")
+                .getAsBoolean());
+        assertFalse(
+            result.get("missingTruncated")
+                .getAsBoolean());
+        assertTrue(
+            initial.get("missingTruncated")
+                .getAsBoolean());
+    }
+
     private static JsonObject materials(boolean simulation, MECraftingInventory storage, IAEStack<?>... ingredients) {
+        return materials(simulation, storage, "", false, ingredients);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static JsonObject materials(boolean simulation, MECraftingInventory storage, String query,
+        boolean missingOnly, IAEStack<?>... ingredients) {
         ICraftingJob<?> job = (ICraftingJob<?>) Proxy.newProxyInstance(
             ICraftingJob.class.getClassLoader(),
             new Class<?>[] { ICraftingJob.class },
@@ -420,7 +547,7 @@ public class AeWebPlanTest {
                 }
             });
         JsonObject result = new JsonObject();
-        AeWebOrders.populateMaterials(result, job);
+        AeWebOrders.populateMaterials(result, job, query, missingOnly);
         return result;
     }
 
