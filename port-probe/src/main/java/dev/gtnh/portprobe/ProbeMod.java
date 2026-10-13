@@ -185,15 +185,11 @@ public final class ProbeMod {
             Object save = invoke(world, "getSaveHandler", "func_72860_G", new Class<?>[0]);
             File directory = (File) invoke(save, "getWorldDirectory", "func_75765_b", new Class<?>[0]);
             webAuth = WebAuth.configure(game, directory.toPath());
+            dev.gtnh.portprobe.api.web.WebPresentation.start(directory.toPath());
             dev.gtnh.portprobe.api.web.WebOrders.start(directory.toPath());
             dev.gtnh.portprobe.api.web.WebRecipes.start();
-            java.util.List<Path> resources = new java.util.ArrayList<>();
-            for (ModContainer container : Loader.instance()
-                .getActiveModList())
-                if (container.getSource() != null) resources.add(
-                    container.getSource()
-                        .toPath());
-            dev.gtnh.portprobe.api.web.WebResources.start(resources, game);
+            // Legacy resource adapters remain for comparison tests. The new path never starts their
+            // JAR scans/downloads and uses game-default names plus placeholders until a player provides data.
         } catch (Exception error) {
             ProbeSettings.LOG.error(
                 "Local web accounts could not start; check singleporthttpprobe-auth.cfg and the save's account file. Existing accounts were not replaced.",
@@ -256,6 +252,7 @@ public final class ProbeMod {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        dev.gtnh.portprobe.api.web.WebPresentation.stop();
         dev.gtnh.portprobe.api.web.WebOrders.close();
         dev.gtnh.portprobe.api.web.WebResources.close();
         if (webAuth != null) {

@@ -41,6 +41,7 @@ public final class WebCatalog {
     private static final List<NameResolver> nameResolvers = new ArrayList<>();
     private static final List<FluidNameResolver> fluidNameResolvers = new ArrayList<>();
     private static final Map<String, ItemStack> stacks = new LinkedHashMap<>();
+    private static final Map<String, net.minecraftforge.fluids.FluidStack> fluids = new LinkedHashMap<>();
     private static final Map<String, WebResources.Sprite> sprites = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Set<String> publicVariants = new java.util.HashSet<>();
     private static final Map<String, JsonObject> descriptions = new LinkedHashMap<>();
@@ -72,6 +73,15 @@ public final class WebCatalog {
                         ("fluid:" + fluid.getName() + ":" + canonical(stack.tag)).getBytes(StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
+        }
+        if (WebPresentation.available()) {
+            if (!fluids.containsKey(id)) {
+                if (fluids.size() >= MAX_ITEMS) throw new WebFailure(429, "item_limit");
+                fluids.put(id, stack.copy());
+            }
+            JsonObject row = nativeFluid(id, stack);
+            row.addProperty("count", Long.toString(count));
+            return WebPresentation.decorate(id, row);
         }
         String revision = WebResources.revision();
         if (!descriptionRevision.equals(revision)) {
@@ -191,6 +201,11 @@ public final class WebCatalog {
 
     public static JsonObject describe(ItemStack stack, long count) {
         String id = key(stack);
+        if (WebPresentation.available()) {
+            JsonObject item = nativeItem(id, stack);
+            item.addProperty("count", Long.toString(count));
+            return WebPresentation.decorate(id, item);
+        }
         String revision = WebResources.revision();
         if (!descriptionRevision.equals(revision)) {
             descriptions.clear();
@@ -256,6 +271,98 @@ public final class WebCatalog {
 
     public static JsonObject describe(String key) {
         return describe(stack(key), 1);
+    }
+
+    private static JsonObject nativeItem(String id, ItemStack stack) {
+        String registry = String.valueOf(Item.itemRegistry.getNameForObject(stack.getItem()));
+        String name;
+        try {
+            name = stack.getDisplayName();
+        } catch (RuntimeException | LinkageError unavailable) {
+            name = registry;
+        }
+        JsonObject item = new JsonObject();
+        item.addProperty("key", id);
+        item.addProperty("presentationKey", id);
+        item.addProperty("name", name == null || name.isEmpty() ? registry : name.replaceAll("§.", ""));
+        item.addProperty("registry", registry);
+        item.addProperty("meta", stack.getItemDamage());
+        item.addProperty("mod", registry.contains(":") ? registry.substring(0, registry.indexOf(':')) : "minecraft");
+        item.addProperty("tagged", stack.hasTagCompound());
+        item.addProperty("variant", stack.hasTagCompound() ? id.substring(0, 12) : "");
+        item.addProperty("icon", "");
+        item.add("description", new JsonArray());
+        item.addProperty(
+            "search",
+            item.get("name")
+                .getAsString() + " "
+                + registry
+                + " "
+                + stack.getItemDamage());
+        return item;
+    }
+
+    private static JsonObject nativeFluid(String id, net.minecraftforge.fluids.FluidStack stack) {
+        String registry = stack.getFluid()
+            .getName(), name;
+        try {
+            name = stack.getLocalizedName();
+        } catch (RuntimeException | LinkageError unavailable) {
+            name = registry;
+        }
+        JsonObject row = new JsonObject();
+        row.addProperty("key", "fluid:" + registry);
+        row.addProperty("presentationKey", id);
+        row.addProperty("registry", registry);
+        row.addProperty("name", name == null || name.isEmpty() ? registry : name.replaceAll("§.", ""));
+        row.addProperty("fluid", true);
+        row.addProperty("icon", "");
+        row.add("description", new JsonArray());
+        row.addProperty(
+            "search",
+            row.get("name")
+                .getAsString() + " "
+                + registry);
+        return row;
+    }
+
+    public static JsonObject presentationDefault(String key) {
+        if (fluids.containsKey(key)) return nativeFluid(key, fluids.get(key));
+        return nativeItem(key, stack(key));
+    }
+
+    public static boolean presentationPublic(String key) {
+        if (fluids.containsKey(key)) return fluids.get(key).tag == null;
+        ItemStack stack = stacks.get(key);
+        return stack != null && (!stack.hasTagCompound() || publicVariants.contains(key));
+    }
+
+    /** Descriptors carry registry names, never transient numeric item IDs. Called only on the tick thread. */
+    public static JsonObject presentationTask(String key) {
+        JsonObject task = new JsonObject();
+        net.minecraft.nbt.NBTTagCompound tag;
+        if (fluids.containsKey(key)) {
+            net.minecraftforge.fluids.FluidStack fluid = fluids.get(key);
+            task.addProperty(
+                "fluid",
+                fluid.getFluid()
+                    .getName());
+            tag = fluid.tag;
+        } else {
+            ItemStack item = stack(key);
+            task.addProperty("registry", String.valueOf(Item.itemRegistry.getNameForObject(item.getItem())));
+            task.addProperty("meta", item.getItemDamage());
+            tag = item.getTagCompound();
+        }
+        if (tag != null) try {
+            task.addProperty(
+                "nbt",
+                java.util.Base64.getEncoder()
+                    .encodeToString(net.minecraft.nbt.CompressedStreamTools.compress(tag)));
+        } catch (java.io.IOException invalid) {
+            throw new WebFailure(400, "invalid_item");
+        }
+        return task;
     }
 
     public static WebResources.Sprite sprite(String key) {
@@ -357,6 +464,7 @@ public final class WebCatalog {
 
     public static void clear() {
         stacks.clear();
+        fluids.clear();
         sprites.clear();
         publicVariants.clear();
         descriptions.clear();

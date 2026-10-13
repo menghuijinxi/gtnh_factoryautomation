@@ -1,0 +1,282 @@
+package dev.gtnh.portprobe.api.web;
+
+import static org.junit.Assert.*;
+
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
+
+import org.junit.After;
+import org.junit.BeforeClass;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import dev.gtnh.webaccount.PresentationData;
+
+public class WebPresentationTest {
+
+    @BeforeClass
+    public static void vanillaFluidFixture() throws Exception {
+        // Forge expects registered vanilla water/lava before initializing its fluid registry.
+        Class<?> type = Class.forName("sun.misc.Unsafe");
+        java.lang.reflect.Field field = type.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        Object unsafe = field.get(null);
+        java.lang.reflect.Field loader = cpw.mods.fml.common.Loader.class.getDeclaredField("instance");
+        loader.setAccessible(true);
+        if (loader.get(null) == null) loader.set(
+            null,
+            type.getMethod("allocateInstance", Class.class)
+                .invoke(unsafe, cpw.mods.fml.common.Loader.class));
+        for (String name : new String[] { "water", "lava" }) {
+            java.lang.reflect.Field target = net.minecraft.init.Blocks.class.getDeclaredField(name);
+            if (target.get(null) != null) continue;
+            Object base = type.getMethod("staticFieldBase", java.lang.reflect.Field.class)
+                .invoke(unsafe, target);
+            long offset = (Long) type.getMethod("staticFieldOffset", java.lang.reflect.Field.class)
+                .invoke(unsafe, target);
+            net.minecraft.block.Block block = new net.minecraft.block.Block(
+                net.minecraft.block.material.Material.water) {}.setBlockName(name);
+            type.getMethod("putObject", Object.class, long.class, Object.class)
+                .invoke(unsafe, base, offset, block);
+        }
+    }
+
+    @Rule
+    public TemporaryFolder temporary = new TemporaryFolder();
+
+    @After
+    public void stop() {
+        WebPresentation.stop();
+        WebCatalog.clear();
+    }
+
+    private static JsonObject game(UUID player, Object connection, JsonObject request, byte[] bytes) throws Exception {
+        CompletableFuture<String> reply = new CompletableFuture<>();
+        WebPresentation.gameRequest(player, connection, request.toString(), bytes, reply::complete);
+        return new JsonParser().parse(reply.get(5, TimeUnit.SECONDS))
+            .getAsJsonObject();
+    }
+
+    private static JsonObject command(String action) {
+        JsonObject request = new JsonObject();
+        request.addProperty("action", action);
+        return request;
+    }
+
+    private void start(UUID player, Object connection) throws Exception {
+        WebPresentation.start(
+            temporary.getRoot()
+                .toPath());
+        long until = System.currentTimeMillis() + 5000;
+        JsonObject hello;
+        do {
+            hello = game(player, connection, command("hello"), new byte[0]);
+            if (!hello.has("error")) return;
+            Thread.sleep(20);
+        } while (System.currentTimeMillis() < until);
+        fail("Cache failed to load: " + hello);
+    }
+
+    private static JsonObject lookup(UUID player, JsonObject item) {
+        WebPresentation.authorize(player, item);
+        JsonObject input = new JsonObject();
+        JsonArray keys = new JsonArray();
+        keys.add(item.get("presentationKey"));
+        input.add("keys", keys);
+        return WebPresentation.request(player, input)
+            .getAsJsonArray("items")
+            .get(0)
+            .getAsJsonObject();
+    }
+
+    private static void enable(UUID player, Object connection, boolean value) throws Exception {
+        JsonObject toggle = command("toggle");
+        toggle.addProperty("enabled", value);
+        assertEquals(
+            value,
+            game(player, connection, toggle, new byte[0]).get("enabled")
+                .getAsBoolean());
+    }
+
+    private static JsonObject begin(JsonObject task, byte[] png, String name) {
+        PresentationData data = new PresentationData(name, Arrays.asList("测试描述"));
+        JsonObject request = data.json();
+        request.addProperty("action", "begin");
+        request.add("token", task.get("token"));
+        request.addProperty("imageHash", PresentationData.hash(png));
+        request.addProperty("textHash", data.textHash);
+        request.addProperty("size", png.length);
+        return request;
+    }
+
+    @Test
+    public void demandDrivenUploadDeduplicatesUntilReconnectAndReusesPngOnTextChange() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        assertFalse(
+            game(player, connection, command("hello"), new byte[0]).get("enabled")
+                .getAsBoolean());
+        enable(player, connection, true);
+        Fluid fluid = new Fluid("webtest_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(fluid);
+        JsonObject item = WebCatalog.describe(new FluidStack(fluid, 1000), 9000);
+        JsonObject first = lookup(player, item);
+        assertEquals(
+            "",
+            first.get("icon")
+                .getAsString());
+        JsonObject task = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertEquals(
+            fluid.getName(),
+            task.get("fluid")
+                .getAsString());
+        byte[] png = PresentationCacheTest.png(0xff00ffff);
+        assertTrue(
+            game(player, connection, begin(task, png, "客户端中文流体"), new byte[0]).get("upload")
+                .getAsBoolean());
+        JsonObject chunk = command("chunk");
+        chunk.add("token", task.get("token"));
+        chunk.addProperty("offset", 0);
+        assertTrue(
+            game(player, connection, chunk, png).get("done")
+                .getAsBoolean());
+        for (int repeat = 0; repeat < 4; repeat++) {
+            JsonObject row = lookup(player, item);
+            assertEquals(
+                "客户端中文流体",
+                row.get("name")
+                    .getAsString());
+            assertFalse(game(player, connection, command("poll"), new byte[0]).has("task"));
+        }
+        assertArrayEquals(
+            png,
+            WebPresentation.image(player, PresentationData.hash(png))
+                .get(5, TimeUnit.SECONDS));
+        WebPresentation.disconnect(player, connection);
+        Object nextConnection = new Object();
+        assertFalse(
+            "No history scan on reconnect",
+            game(player, nextConnection, command("poll"), new byte[0]).has("task"));
+        lookup(player, item);
+        task = game(player, nextConnection, command("poll"), new byte[0]).getAsJsonObject("task");
+        JsonObject reused = game(player, nextConnection, begin(task, png, "名称已更新"), new byte[0]);
+        assertTrue(
+            reused.get("done")
+                .getAsBoolean());
+        assertFalse(reused.has("upload"));
+        assertEquals(
+            "名称已更新",
+            lookup(player, item).get("name")
+                .getAsString());
+    }
+
+    @Test
+    public void privateNbtIsNotDispatchedToStrangersAndOwnPresentationWinsOnlyWhenEnabled() throws Exception {
+        UUID owner = UUID.randomUUID(), other = UUID.randomUUID();
+        Object a = new Object(), b = new Object();
+        start(owner, a);
+        enable(owner, a, true);
+        enable(other, b, true);
+        Fluid fluid = new Fluid("webprivate_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(fluid);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("secret", "private");
+        JsonObject item = WebCatalog.describe(new FluidStack(fluid, 1000, tag), 1);
+        lookup(owner, item);
+        assertFalse(game(other, b, command("poll"), new byte[0]).has("task"));
+        JsonObject task = game(owner, a, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertTrue(task.has("nbt"));
+        byte[] png = PresentationCacheTest.png(0xffaaaa00);
+        game(owner, a, begin(task, png, "私人物品"), new byte[0]);
+        JsonObject chunk = command("chunk");
+        chunk.add("token", task.get("token"));
+        chunk.addProperty("offset", 0);
+        game(owner, a, chunk, png);
+        assertEquals(
+            "私人物品",
+            lookup(owner, item).get("name")
+                .getAsString());
+        enable(owner, a, false);
+        assertEquals(
+            "",
+            lookup(owner, item).get("icon")
+                .getAsString());
+        JsonObject unapproved = new JsonObject();
+        JsonArray keys = new JsonArray();
+        keys.add(item.get("presentationKey"));
+        unapproved.add("keys", keys);
+        assertEquals(
+            0,
+            WebPresentation.request(other, unapproved)
+                .getAsJsonArray("items")
+                .size());
+        assertTrue(
+            WebPresentation.image(other, PresentationData.hash(png))
+                .isCompletedExceptionally());
+        assertEquals(
+            "presentation_disabled",
+            game(owner, a, command("poll"), new byte[0]).get("error")
+                .getAsString());
+    }
+
+    @Test
+    public void disabledOwnSourceUsesAnotherProviderAndEnablingRestoresPersonalAppearance() throws Exception {
+        UUID owner = UUID.randomUUID(), other = UUID.randomUUID();
+        Object a = new Object(), b = new Object();
+        start(owner, a);
+        enable(owner, a, true);
+        enable(other, b, true);
+        Fluid fluid = new Fluid("websources_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(fluid);
+        JsonObject item = WebCatalog.describe(new FluidStack(fluid, 1000), 1);
+        lookup(owner, item);
+        JsonObject task = game(owner, a, command("poll"), new byte[0]).getAsJsonObject("task");
+        byte[] png = PresentationCacheTest.png(0xffeeee00);
+        game(owner, a, begin(task, png, "自己的材质"), new byte[0]);
+        JsonObject chunk = command("chunk");
+        chunk.add("token", task.get("token"));
+        chunk.addProperty("offset", 0);
+        game(owner, a, chunk, png);
+        assertFalse(game(other, b, command("poll"), new byte[0]).has("task"));
+        enable(owner, a, false);
+        assertEquals(
+            "",
+            lookup(owner, item).get("icon")
+                .getAsString());
+        task = game(other, b, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertNotNull(task);
+        assertTrue(
+            game(other, b, begin(task, png, "其他玩家的材质"), new byte[0]).get("done")
+                .getAsBoolean());
+        assertEquals(
+            "其他玩家的材质",
+            lookup(owner, item).get("name")
+                .getAsString());
+        enable(owner, a, true);
+        assertEquals(
+            "自己的材质",
+            lookup(owner, item).get("name")
+                .getAsString());
+        assertEquals(
+            "其他玩家的材质",
+            lookup(other, item).get("name")
+                .getAsString());
+        assertEquals(
+            "自己的材质",
+            lookup(UUID.randomUUID(), item).get("name")
+                .getAsString());
+    }
+}

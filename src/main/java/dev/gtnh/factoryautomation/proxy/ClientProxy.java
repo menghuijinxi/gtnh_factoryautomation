@@ -43,6 +43,11 @@ public final class ClientProxy extends CommonProxy {
     }
 
     @Override
+    public void receiveWebPresentation(dev.gtnh.factoryautomation.network.WebPresentationNetwork.Packet packet) {
+        dev.gtnh.factoryautomation.client.WebPresentationClient.receive(packet);
+    }
+
+    @Override
     public void receiveBlueprint(net.minecraft.nbt.NBTTagCompound tag) {
         pendingBlueprint.set(tag);
     }
@@ -73,6 +78,7 @@ public final class ClientProxy extends CommonProxy {
         if (cpw.mods.fml.common.Loader.isModLoaded("serverutilities"))
             MinecraftForge.EVENT_BUS.register(new dev.gtnh.factoryautomation.client.WebAccountSidebar());
         dev.gtnh.factoryautomation.client.WebAccountKey.init();
+        dev.gtnh.factoryautomation.client.WebPresentationClient.init();
         dev.gtnh.factoryautomation.client.WirelessDriveRenderer.register();
         dev.gtnh.factoryautomation.client.WirelessBusRenderer.register();
         toolBags = new dev.gtnh.factoryautomation.client.ToolBagClient();

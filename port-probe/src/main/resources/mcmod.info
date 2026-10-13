@@ -3,7 +3,7 @@
     "modid": "singleporthttpprobe",
     "name": "Single Port HTTP Probe",
     "description": "Server-side HTTP/HTTPS, game-bound local web accounts, automatic Alibaba DNS-01 certificates and common-mod synchronization on the Minecraft TCP port.",
-    "version": "0.6.10",
+    "version": "0.7.0",
     "mcversion": "1.7.10",
     "authorList": ["GTNH Mod Project"]
   }

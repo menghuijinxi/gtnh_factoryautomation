@@ -91,7 +91,7 @@ final class AeWebPatterns {
             ItemStack display = provider.getDisplayRep();
             JsonObject representation = display == null ? null : WebCatalog.describe(display, 1);
             String raw = provider.getRawName();
-            String name = WebResources.name(raw, raw);
+            String name = dev.gtnh.portprobe.api.web.WebPresentation.available() ? raw : WebResources.name(raw, raw);
             if (representation != null && raw.equals(display.getUnlocalizedName())) name = representation.get("name")
                 .getAsString();
             String suffix = WebResources.chat(provider.getNameSuffix());

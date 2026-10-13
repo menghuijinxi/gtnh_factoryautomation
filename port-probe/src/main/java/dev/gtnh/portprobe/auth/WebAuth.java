@@ -71,7 +71,8 @@ public final class WebAuth implements AutoCloseable {
     WebAuth(AuthService service) throws Exception {
         this.service = service;
         for (String name : new String[] { "index.html", "login.js", "crypto-worker.js", "sjcl.js", "app.js",
-            "style.css", "login-network.png", "morphdom.js", "d3.js", "dagre.js", "numbers.js", "chain-graph.js" }) {
+            "presentations.js", "style.css", "login-network.png", "morphdom.js", "d3.js", "dagre.js", "numbers.js",
+            "chain-graph.js" }) {
             try (InputStream input = WebAuth.class.getResourceAsStream("/webaccount/" + name)) {
                 if (input == null) throw new IllegalStateException("missing_web_resource");
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -199,6 +200,22 @@ public final class WebAuth implements AutoCloseable {
                     return true;
                 }
                 if (get && path.matches("/api/v1/icons/[a-f0-9]{64}")) {
+                    if (dev.gtnh.portprobe.api.web.WebPresentation.available()) {
+                        dev.gtnh.portprobe.api.web.WebPresentation
+                            .image(session.uuid, path.substring("/api/v1/icons/".length()))
+                            .whenComplete((bytes, failure) -> {
+                                if (failure == null && service.session(sessionToken) == session)
+                                    replyBytes(context, 200, "image/png", bytes, null, head);
+                                else reply(
+                                    context,
+                                    failure == null ? 401 : 404,
+                                    "application/json",
+                                    error("icon_unavailable"),
+                                    null,
+                                    head);
+                            });
+                        return true;
+                    }
                     WebResources
                         .render(dev.gtnh.portprobe.api.web.WebCatalog.sprite(path.substring("/api/v1/icons/".length())))
                         .whenComplete((bytes, failure) -> {

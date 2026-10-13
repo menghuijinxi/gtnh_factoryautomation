@@ -47,6 +47,7 @@ public final class GuiWebAccount extends GuiScreen {
     private PasswordField confirmation;
     private GuiButton save;
     private GuiButton website;
+    private GuiButton presentation;
     private JsonObject info;
     private boolean registered;
     private boolean waiting;
@@ -84,7 +85,7 @@ public final class GuiWebAccount extends GuiScreen {
     @Override
     public void initGui() {
         left = (width - 320) / 2;
-        top = Math.max(3, (height - 212) / 2);
+        top = Math.max(3, (height - 240) / 2);
         Keyboard.enableRepeatEvents(true);
         buttonList.clear();
         username = new GuiTextField(fontRendererObj, left + 10, top + 38, 300, 18);
@@ -100,6 +101,8 @@ public final class GuiWebAccount extends GuiScreen {
         buttonList.add(website);
         buttonList.add(new GuiButton(2, left + 10, top + 150, 145, 20, text("refresh")));
         buttonList.add(new GuiButton(3, left + 165, top + 150, 145, 20, text("back")));
+        presentation = new GuiButton(4, left + 10, top + 175, 300, 20, text("presentation.off"));
+        buttonList.add(presentation);
         updateButtons();
         if (info == null && !waiting) refresh();
     }
@@ -193,6 +196,10 @@ public final class GuiWebAccount extends GuiScreen {
 
     @Override
     protected void actionPerformed(GuiButton button) {
+        if (button.id == 4) {
+            dev.gtnh.factoryautomation.client.WebPresentationClient.toggle();
+            return;
+        }
         if (button.id == 3) {
             mc.displayGuiScreen(previous);
             return;
@@ -274,6 +281,10 @@ public final class GuiWebAccount extends GuiScreen {
 
     @Override
     public void updateScreen() {
+        presentation.enabled = dev.gtnh.factoryautomation.client.WebPresentationClient.known()
+            && !dev.gtnh.factoryautomation.client.WebPresentationClient.busy();
+        presentation.displayString = text(
+            "presentation." + (dev.gtnh.factoryautomation.client.WebPresentationClient.enabled() ? "on" : "off"));
         username.updateCursorCounter();
         password.updateCursorCounter();
         confirmation.updateCursorCounter();
@@ -304,7 +315,7 @@ public final class GuiWebAccount extends GuiScreen {
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         drawDefaultBackground();
-        drawRect(left, top, left + 320, top + 210, 0xE0182635);
+        drawRect(left, top, left + 320, top + 238, 0xE0182635);
         drawCenteredString(fontRendererObj, text("title"), width / 2, top + 10, 0xFFFFFF);
         String[] labels = { "username", "password", "confirm" };
         for (int i = 0; i < labels.length; i++)
@@ -312,7 +323,7 @@ public final class GuiWebAccount extends GuiScreen {
         username.drawTextBox();
         password.drawTextBox();
         confirmation.drawTextBox();
-        fontRendererObj.drawSplitString(status, left + 10, top + 177, 300, 0xEBD99C);
+        fontRendererObj.drawSplitString(status, left + 10, top + 202, 300, 0xEBD99C);
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
 

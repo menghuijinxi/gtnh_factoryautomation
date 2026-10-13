@@ -382,7 +382,9 @@ public final class AeWebServer implements WebDeviceProvider {
         result.add("items", items);
         result.addProperty("total", found.size());
         result.addProperty("types", types);
-        result.addProperty("resourcesReady", WebResources.ready());
+        result.addProperty(
+            "resourcesReady",
+            !dev.gtnh.portprobe.api.web.WebPresentation.available() && WebResources.ready());
         return result;
     }
 

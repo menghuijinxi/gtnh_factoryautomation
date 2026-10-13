@@ -68,7 +68,7 @@ tasks.named("reobfJar") {
 val portProbeDevJar = tasks.register<org.gradle.jvm.tasks.Jar>("portProbeDevJar") {
     description = "Build the standalone server-only HTTP probe without bundling Factory Automation."
     dependsOn(testPortProbe, portProbeConfig)
-    archiveFileName.set("singleport-http-probe-0.6.10-dev.jar")
+    archiveFileName.set("singleport-http-probe-0.7.0-dev.jar")
     from(portProbe.output)
     manifest.attributes(
         "FMLCorePlugin" to "dev.gtnh.portprobe.core.PortProbeLoadingPlugin",
@@ -79,7 +79,7 @@ val portProbeDevJar = tasks.register<org.gradle.jvm.tasks.Jar>("portProbeDevJar"
 tasks.register<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("portProbeJar") {
     val base = tasks.named<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("reobfJar")
     setInputJarFromTask(portProbeDevJar)
-    archiveFileName.set("singleport-http-probe-0.6.10.jar")
+    archiveFileName.set("singleport-http-probe-0.7.0.jar")
     mcVersion.set(base.flatMap { it.mcVersion })
     srg.set(base.flatMap { it.srg })
     fieldCsv.set(base.flatMap { it.fieldCsv })

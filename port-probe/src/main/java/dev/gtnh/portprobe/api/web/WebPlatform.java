@@ -103,7 +103,15 @@ public final class WebPlatform {
             try {
                 if (call.expires <= System.currentTimeMillis() || !call.valid.getAsBoolean())
                     throw new IllegalArgumentException("request_expired");
-                call.result.complete(dispatch(call));
+                WebPresentation.enter(call.user.uuid);
+                JsonObject result;
+                try {
+                    result = dispatch(call);
+                    WebPresentation.authorize(call.user.uuid, result);
+                } finally {
+                    WebPresentation.leave();
+                }
+                call.result.complete(result);
             } catch (Exception failure) {
                 call.result.completeExceptionally(failure);
             } catch (LinkageError unavailable) {
@@ -122,6 +130,10 @@ public final class WebPlatform {
 
     private static synchronized JsonObject dispatch(Call call) throws Exception {
         JsonObject result = new JsonObject();
+        if (call.path.equals("/api/v1/catalog/presentations")) {
+            if (!call.action) throw new WebFailure(405, "method_not_allowed");
+            return WebPresentation.request(call.user.uuid, call.input);
+        }
         if (!call.action && call.path.equals("/api/v1/catalog/items")) return WebCatalog.search(call.input);
         if (!call.action && call.path.equals("/api/v1/catalog/recipes")) return WebRecipes.query(call.input);
         if (!call.action && call.path.startsWith("/api/v1/icons/")) {

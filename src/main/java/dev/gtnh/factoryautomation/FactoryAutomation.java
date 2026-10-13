@@ -61,6 +61,7 @@ public final class FactoryAutomation {
     public void preInit(FMLPreInitializationEvent event) {
         PreviewNetwork.init();
         dev.gtnh.factoryautomation.network.WebAccountNetwork.init();
+        dev.gtnh.factoryautomation.network.WebPresentationNetwork.init();
         WirelessNetwork.init();
         ToolBagNetwork.init();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.init();
@@ -135,6 +136,7 @@ public final class FactoryAutomation {
     public void serverStarting(FMLServerStartingEvent event) {
         dev.gtnh.factoryautomation.ae.web.WebContent.call("start", null, null);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
+        dev.gtnh.factoryautomation.network.WebPresentationNetwork.clear();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
@@ -157,6 +159,7 @@ public final class FactoryAutomation {
     public void serverStopped(FMLServerStoppedEvent event) {
         dev.gtnh.factoryautomation.ae.web.WebContent.call("stop", null, null);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
+        dev.gtnh.factoryautomation.network.WebPresentationNetwork.clear();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
