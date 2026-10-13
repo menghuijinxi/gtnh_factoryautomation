@@ -38,7 +38,9 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
+import org.junit.ClassRule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
@@ -64,6 +66,9 @@ import gregtech.common.tileentities.render.RenderingTileEntityLaser;
 
 /** Exercise the actual placement transaction against a bounded in-memory world, including native inventories. */
 public class BlueprintPlacementTest {
+
+    @ClassRule
+    public static final TemporaryFolder NATIVE_HOME = new TemporaryFolder();
 
     private static Loader previousLoader;
     private static EventBus previousBus;
@@ -454,6 +459,48 @@ public class BlueprintPlacementTest {
     }
 
     @Test
+    public void failedPartialBuildKeepsItsDiagnosticAcrossRefreshesAndCanBeRetried() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(0, 64, 0);
+        CapturingHandler handler = allocate(CapturingHandler.class);
+        handler.packets = new ArrayList<>();
+        fixture.player.playerNetServerHandler = handler;
+        Field channel = field(dev.gtnh.factoryautomation.network.BlueprintNetwork.class, "channel");
+        Object previousChannel = channel.get(null);
+        channel.set(null, allocate(SilentBlueprintChannel.class));
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintTool.save(held.stack, data(cell(casing, 0), cell(other, 1)));
+            fixture.player.inventory.setInventorySlotContents(1, new ItemStack(Item.getItemFromBlock(casing)));
+            ContainerBlueprint confirmation = new ContainerBlueprint(false, fixture.player, origin);
+            confirmation.lockProjectionRotation(0);
+            fixture.player.openContainer = confirmation;
+            fixture.world.fail = origin;
+            fixture.world.failBlock = casing;
+            assertTrue(confirmation.enchantItem(fixture.player, 2));
+            NBTTagCompound failure = confirmation.summary.getCompoundTag("failure");
+            assertEquals("factoryautomation.blueprint.stage.blocks", failure.getString("stage"));
+            assertEquals(origin.toString(), failure.getString("position"));
+            assertNotNull(ItemStack.loadItemStackFromNBT(failure.getCompoundTag("item")));
+            assertFalse(handler.packets.isEmpty());
+            for (int tick = 0; tick < 100; tick++) confirmation.detectAndSendChanges();
+            assertEquals(failure, confirmation.summary.getCompoundTag("failure"));
+            assertEquals("factoryautomation.blueprint.placement", confirmation.summary.getString("status"));
+            assertTrue(confirmation.summary.getBoolean("ready"));
+            assertSame(Blocks.air, fixture.world.getBlock(origin.x, origin.y, origin.z));
+            assertEquals(1, count(fixture.player, Item.getItemFromBlock(casing)));
+            fixture.world.fail = null;
+            assertTrue(confirmation.enchantItem(fixture.player, 2));
+            assertEquals("", confirmation.summary.getString("status"));
+            assertFalse(confirmation.summary.hasKey("failure"));
+            assertSame(casing, fixture.world.getBlock(origin.x, origin.y, origin.z));
+            assertSame(Blocks.air, fixture.world.getBlock(origin.x + 1, origin.y, origin.z));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+        } finally {
+            channel.set(null, previousChannel);
+        }
+    }
+
+    @Test
     public void noAvailableBlockLeavesReplacementAndItsInventoryUntouched() throws Exception {
         Fixture fixture = new Fixture();
         fixture.world.setBlock(0, 64, 0, chest, 0, 2);
@@ -506,6 +553,104 @@ public class BlueprintPlacementTest {
         assertFalse(result.complete);
         assertSame(casing, fixture.world.getBlock(0, 64, 0));
         assertSame(Blocks.air, fixture.world.getBlock(1, 64, 0));
+    }
+
+    @Test
+    public void partialPlacementInitializesNativeGtHatchAndRestoresItsInventory() throws Exception {
+        nativeGtPlacement(false);
+    }
+
+    @Test
+    public void neiLayoutPlacesNativeGtHatchWithoutInventingInventoryRequirements() throws Exception {
+        nativeGtPlacement(true);
+    }
+
+    private static void nativeGtPlacement(boolean layoutOnly) throws Exception {
+        Fixture fixture = new Fixture();
+        field(EntityPlayer.class, "field_146106_i")
+            .set(fixture.player, new com.mojang.authlib.GameProfile(fixture.player.getUniqueID(), "BlueprintTest"));
+        net.minecraft.entity.DataWatcher watcher = new net.minecraft.entity.DataWatcher(fixture.player);
+        watcher.addObject(0, (byte) 0);
+        field(Entity.class, "dataWatcher").set(fixture.player, watcher);
+        int id = 29005;
+        IMetaTileEntity previous = GregTechAPI.METATILEENTITIES[id];
+        Block previousMachines = GregTechAPI.sBlockMachines;
+        Field minecraftHome = field(cpw.mods.fml.relauncher.FMLInjectionData.class, "minecraftHome");
+        Object previousHome = minecraftHome.get(null);
+        java.io.File temporaryHome = NATIVE_HOME.newFolder();
+        minecraftHome.set(null, temporaryHome);
+        Map<?, ?> mappings = (Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null);
+        boolean registerTile = !mappings.containsKey(BaseMetaTileEntity.class);
+        try {
+            if (registerTile) {
+                Method mapping = TileEntity.class.getDeclaredMethod("addMapping", Class.class, String.class);
+                mapping.setAccessible(true);
+                mapping.invoke(null, BaseMetaTileEntity.class, "blueprint_test:gt_hatch");
+            }
+            Block machines = new Block(Material.iron) {
+
+                @Override
+                public boolean hasTileEntity(int meta) {
+                    return true;
+                }
+
+                @Override
+                public TileEntity createTileEntity(World world, int meta) {
+                    return new BaseMetaTileEntity();
+                }
+            };
+            register("blueprint_test:native_machines", machines, nextId++);
+            Method raw = Item.itemRegistry.getClass()
+                .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+            raw.setAccessible(true);
+            raw.invoke(
+                Item.itemRegistry,
+                Block.getIdFromBlock(machines),
+                "blueprint_test:native_machines",
+                new gregtech.common.blocks.ItemMachines(machines));
+            GregTechAPI.sBlockMachines = machines;
+            GregTechAPI.METATILEENTITIES[id] = new NativeHatch();
+            BlockPos source = new BlockPos(8, 64, 0), target = new BlockPos(0, 64, 0);
+            ItemStack hatch = new ItemStack(Item.getItemFromBlock(machines), 1, id);
+            assertTrue(
+                ((ItemBlock) hatch.getItem()).placeBlockAt(
+                    hatch,
+                    fixture.player,
+                    fixture.world,
+                    source.x,
+                    source.y,
+                    source.z,
+                    1,
+                    0.5F,
+                    0.5F,
+                    0.5F,
+                    0));
+            BaseMetaTileEntity tile = (BaseMetaTileEntity) fixture.world.getTileEntity(source.x, source.y, source.z);
+            ItemStack lens = ToolBagTestItems.ordinary(4);
+            tile.setInventorySlotContents(0, lens);
+            BlueprintData.Cell captured = BlueprintState.capture(fixture.world, source, source, fixture.player);
+            if (layoutOnly) captured.settings.removeTag("inventories");
+            BlueprintData data = data(captured, cell(casing, 1));
+            fixture.player.inventory.setInventorySlotContents(0, hatch.copy());
+            fixture.player.inventory.setInventorySlotContents(1, lens.copy());
+            BlueprintPlacement.Result result = BlueprintPlacement
+                .execute(fixture.player, new BlueprintPlan(fixture.player, data, target, 0));
+            assertFalse(result.complete);
+            BaseMetaTileEntity placed = (BaseMetaTileEntity) fixture.world.getTileEntity(target.x, target.y, target.z);
+            assertEquals(id, placed.getMetaTileID());
+            if (layoutOnly) assertNull(placed.getStackInSlot(0));
+            else assertEquals(4, placed.getStackInSlot(0).stackSize);
+            assertEquals(0, count(fixture.player, hatch.getItem()));
+            assertEquals(layoutOnly ? 4 : 0, count(fixture.player, lens.getItem()));
+        } finally {
+            GregTechAPI.METATILEENTITIES[id] = previous;
+            GregTechAPI.sBlockMachines = previousMachines;
+            minecraftHome.set(null, previousHome);
+            if (registerTile) {
+                ((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null)).remove(BaseMetaTileEntity.class);
+                ((Map<?, ?>) field(TileEntity.class, "nameToClassMap").get(null)).remove("blueprint_test:gt_hatch");
+            }
+        }
     }
 
     @Test
@@ -1528,6 +1673,7 @@ public class BlueprintPlacementTest {
             world.blocks = new HashMap<>();
             world.metadata = new HashMap<>();
             world.tiles = new HashMap<>();
+            world.dirtyChunk = allocate(net.minecraft.world.chunk.Chunk.class);
             world.capturedBlockSnapshots = new ArrayList<>();
             field(World.class, "provider").set(world, new WorldProviderSurface());
             player = ToolBagTestItems.player();
@@ -1537,6 +1683,31 @@ public class BlueprintPlacementTest {
             player.posY = 64;
             player.eyeHeight = player.getDefaultEyeHeight();
         }
+    }
+
+    private static final class CapturingHandler extends net.minecraft.network.NetHandlerPlayServer {
+
+        java.util.List<net.minecraft.network.Packet> packets;
+
+        CapturingHandler() {
+            super(null, null, null);
+        }
+
+        @Override
+        public void sendPacket(net.minecraft.network.Packet packet) {
+            packets.add(packet);
+        }
+    }
+
+    private static final class SilentBlueprintChannel
+        extends cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper {
+
+        SilentBlueprintChannel() {
+            super("blueprint_test");
+        }
+
+        @Override
+        public void sendTo(cpw.mods.fml.common.network.simpleimpl.IMessage message, EntityPlayerMP player) {}
     }
 
     private static final class ClientEyePlayer extends EntityPlayerMP {
@@ -1627,6 +1798,21 @@ public class BlueprintPlacementTest {
         }
     }
 
+    private static final class NativeHatch extends gregtech.api.metatileentity.implementations.MTEHatchInputBus {
+
+        NativeHatch() {
+            super("blueprint_test_hatch", 1, new String[0], new ITexture[0][][]);
+        }
+
+        @Override
+        public NativeHatch newMetaEntity(IGregTechTileEntity base) {
+            return new NativeHatch();
+        }
+
+        @Override
+        public void initDefaultModes(NBTTagCompound itemTag) {}
+    }
+
     private static final class TestBlock extends Block {
 
         private final boolean inventory;
@@ -1683,6 +1869,7 @@ public class BlueprintPlacementTest {
         Map<BlockPos, Block> blocks;
         Map<BlockPos, Integer> metadata;
         Map<BlockPos, TileEntity> tiles;
+        net.minecraft.world.chunk.Chunk dirtyChunk;
         BlockPos fail;
         BlockPos denied;
         Block failBlock;
@@ -1744,6 +1931,11 @@ public class BlueprintPlacementTest {
         @Override
         public int getHeight() {
             return 256;
+        }
+
+        @Override
+        public net.minecraft.world.chunk.Chunk getChunkFromChunkCoords(int x, int z) {
+            return dirtyChunk;
         }
 
         @Override

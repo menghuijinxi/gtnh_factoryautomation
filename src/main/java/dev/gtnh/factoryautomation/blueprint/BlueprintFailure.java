@@ -27,6 +27,31 @@ public final class BlueprintFailure extends IllegalArgumentException {
         details.setTag("arguments", args);
     }
 
+    private BlueprintFailure(RuntimeException failure, String stage) {
+        super(failure.getMessage(), failure);
+        String[] parts = String.valueOf(failure.getMessage())
+            .split("\\|", 2);
+        String message = parts[0];
+        details.setString(
+            "reason",
+            message.startsWith("factoryautomation.blueprint.") ? message : "factoryautomation.blueprint.placement");
+        details.setString("stage", "factoryautomation.blueprint.stage." + stage);
+        if (parts.length == 2) details.setString("position", parts[1]);
+    }
+
+    static BlueprintFailure building(RuntimeException failure, String stage, World world, BlueprintPlan.Change change) {
+        BlueprintFailure result = failure instanceof BlueprintFailure rejected ? rejected
+            : new BlueprintFailure(failure, stage);
+        result.details.setString("stage", "factoryautomation.blueprint.stage." + stage);
+        if (change != null) {
+            result.subject(
+                change.target.air() ? change.old.material : change.target.material,
+                world.getTileEntity(change.position.x, change.position.y, change.position.z));
+            result.at(world, change.position);
+        }
+        return result;
+    }
+
     public static BlueprintFailure unsupported(String reason, Object... arguments) {
         return new BlueprintFailure(reason, arguments);
     }

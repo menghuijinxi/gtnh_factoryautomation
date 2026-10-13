@@ -472,6 +472,9 @@ public final class BlueprintState {
                 if (item(slots.getCompoundTagAt(j)) == null) slots.removeTag(j);
             if (slots.tagCount() == 0) groups.removeTag(i);
         }
+        // NBTTagList retains its element type after the last group is removed. An absent inventory in an NEI
+        // layout and a freshly placed machine's empty inventory represent the same physical state.
+        if (groups.tagCount() == 0) result.removeTag("inventories");
         NBTTagList parts = result.getTagList("parts", 10);
         for (int i = 0; i < parts.tagCount(); i++) {
             NBTTagCompound part = parts.getCompoundTagAt(i);

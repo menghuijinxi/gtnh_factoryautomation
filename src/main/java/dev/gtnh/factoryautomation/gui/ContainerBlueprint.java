@@ -33,6 +33,7 @@ public final class ContainerBlueprint extends Container {
     private int ticks;
     private Integer projectionRotation;
     private String craftFailure = "";
+    private NBTTagCompound buildFailure;
     private BlueprintSelection selection;
     private BlueprintData removalData;
     private BlueprintOperation operation = BlueprintOperation.COPY;
@@ -82,6 +83,7 @@ public final class ContainerBlueprint extends Container {
         if (group == -1) selection.setAll(category, checked);
         else if (!selection.set(group, checked)) return false;
         craftFailure = "";
+        buildFailure = null;
         refresh();
         return true;
     }
@@ -148,6 +150,13 @@ public final class ContainerBlueprint extends Container {
             }
         }
         if (!settings && removalData != null) summary.setString("operation", operation.key());
+        if (!settings && buildFailure != null) {
+            for (String key : new String[] { "status", "position", "failure" })
+                if (buildFailure.hasKey(key)) summary.setTag(
+                    key,
+                    buildFailure.getTag(key)
+                        .copy());
+        }
         if (!craftFailure.isEmpty()) summary.setString("craftStatus", craftFailure);
         BlueprintNetwork.send(owner, summary);
     }
@@ -207,6 +216,7 @@ public final class ContainerBlueprint extends Container {
                 }
             }
         } else if (action == 2 && approved != null && summary.getBoolean("ready")) {
+            buildFailure = null;
             try {
                 BlueprintPlacement.Result result = approved.removing()
                     ? BlueprintRemoval.execute(owner, owner.getHeldItem(), approved)
@@ -228,6 +238,9 @@ public final class ContainerBlueprint extends Container {
             } catch (RuntimeException failure) {
                 approved = null;
                 summary = BlueprintSummary.error(windowId, failure);
+                buildFailure = (NBTTagCompound) summary.copy();
+                for (net.minecraft.util.IChatComponent message : BlueprintSummary.chatMessages(failure))
+                    owner.addChatMessage(message);
                 if (removalData != null) summary.setString("operation", operation.key());
                 BlueprintNetwork.send(owner, summary);
                 ticks = 0;

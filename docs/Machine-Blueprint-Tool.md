@@ -264,3 +264,11 @@ Java 25 执行 `scripts/build.ps1 -Tasks @('spotlessApply', 'test', 'build', '--
 2026-10-12 运行中捕获：Java 25 执行 `scripts/build.ps1 -Tasks @('spotlessApply', 'test', 'build', '--offline')` 通过，463 项测试零失败、零错误、零跳过，Spotless 与 Checkstyle 通过。新增测试调用实际 `BlueprintCapture.machine`、GT 多方块原生 `saveNBTData` 和蓝图压缩保存／重载，验证加工中控制器可被捕获，批处理及配方锁定配置保存，进度、耗电、缓存产物和储能不进入蓝图，源控制器的进度、耗电及产物数量保持不变。测试替身通过与结构捕获 mixin 相同的回调记录结构，不启动完整 GTNH 游戏；JOML 和 ModularUI 仅用于测试依赖，不打包进发行 JAR。
 
 构建产物为 `build/libs/factoryautomation-0.8.15-dev.jar`，SHA-256：`D85452765FF07217BA580B9412A30FC6D9D40888FA03A0C19064E2F485CD1B74`。本次未替换游戏实例、未提交 Git；第三方机器运行时结构重检的行为仍需游戏内验证。
+
+2026-10-13 部分搭建回滚修复：NEI 导入的布局没有物理库存字段，新放下的 GT 方块会产生空的 `main` 库存分组。验收过滤空槽和空分组后，`NBTTagList` 仍保留元素类型，导致“未提供库存”与“库存为空”被判为不同，整批方块回滚并退还材料。现在把没有物品的库存统一为未提供库存；含物品的槽位、数量和 NBT 仍按原规则核对。既有蓝图可直接使用，无须重新捕获。
+
+执行失败会在确认页持续保留对象名称、坐标和执行阶段，并发送聊天提示、记录异常堆栈；每秒刷新材料统计不会清掉失败提示。调整勾选项或再次执行会清理上次提示，成功的部分搭建仍会刷新剩余材料需求。第三方显示名称或诊断读取失败不会阻止原方块回滚及材料退款。
+
+Java 25 执行 `scripts/build.ps1 -ModVersion '0.9.10-dev' -Tasks @('spotlessApply', 'test', 'build', '--offline')` 通过，567 项测试零失败、零错误、零跳过，Spotless 和 Checkstyle 通过。新增原生 GT 放置回归使用真实 `ItemMachines.placeBlockAt`、`BaseMetaTileEntity` 和输入总线库存／保存加载路径；世界、网络发送与区块偏好初始化使用测试替身。NEI 布局空库存用例在修复前触发放置验收异常，修复后成功保留缺料时的输入总线；复制库存用例验证已支付物品被装入新方块。确认页用例验证失败后连续 100 tick 刷新仍保留具体诊断、材料退款一次、修复失败条件后再次执行成功。未启动完整 GTNH 游戏。
+
+构建产物为 `build/libs/factoryautomation-0.9.10-dev.jar`，发行字节码为 52，SHA-256：`437C5552BDCAC6DFE75400D7278C9C2ECCB7F15F5D244390B081ED46C1A7CDEC`。ChunkAPI 仅用于测试运行，不进入发行 JAR。本次未替换游戏实例。

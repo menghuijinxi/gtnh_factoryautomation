@@ -46,6 +46,8 @@ dependencies {
     testRuntimeOnly("net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev") { transitive = false }
     // Exercise the native pattern input hatch variants as well as GT state adapters.
     testImplementation("com.github.GTNewHorizons:GT5-Unofficial:5.09.54.183:dev") { transitive = false }
+    // GT's native input bus save/load path links the ChunkAPI interface from its pinned development dependencies.
+    testRuntimeOnly("com.falsepattern:chunkapi-mc1.7.10:0.8.3:dev") { transitive = false }
     // Native multiblock capture uses GT's alignment vectors, without initializing a game renderer.
     testRuntimeOnly("org.joml:joml:1.10.8") { transitive = false }
     // Load the native muffler hierarchy and its GUI interfaces for state-adapter regression tests.

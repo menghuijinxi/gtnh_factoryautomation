@@ -61,10 +61,13 @@ public final class BlueprintPlacement {
         List<ItemStack> payments = new ArrayList<>();
         List<ItemStack> unused = new ArrayList<>();
         List<BlockPos> touched = new ArrayList<>();
+        String stage = "prepare";
+        BlueprintPlan.Change current = null;
         ACTIVE.set(true);
         BUILD.set(build);
         try {
             for (BlueprintPlan.Change change : build.changes) {
+                current = change;
                 BlockPos p = change.position;
                 if (!change.same && !change.old.air()
                     && MinecraftForge.EVENT_BUS.post(
@@ -79,6 +82,7 @@ public final class BlueprintPlacement {
                     throw BlueprintState.error("permission", p);
                 backups.put(p, new Backup(world, p));
             }
+            current = null;
             BlueprintPlan afterEvents = new BlueprintPlan(
                 player,
                 plan.data,
@@ -89,6 +93,8 @@ public final class BlueprintPlacement {
             if (!plan.equivalent(afterEvents))
                 throw new IllegalArgumentException("factoryautomation.blueprint.changed");
             if (!player.capabilities.isCreativeMode) {
+                stage = "materials";
+                current = null;
                 IItemSource source = IItemSource.fromPlayer(player);
                 for (BlueprintBill.Entry entry : build.bill.entries) {
                     Map<ItemStack, Integer> supplied = source
@@ -104,12 +110,15 @@ public final class BlueprintPlacement {
                         throw new IllegalArgumentException("factoryautomation.blueprint.missing");
                 }
             }
+            stage = "prepare";
             if (!plan.equivalent(
                 new BlueprintPlan(player, plan.data, plan.origin, plan.rotation, plan.selection, plan.operation)))
                 throw new IllegalArgumentException("factoryautomation.blueprint.changed");
             world.captureBlockSnapshots = true;
+            stage = "blocks";
             // Establish the entire structure before configuring inventories and notifying its neighbors.
             for (BlueprintPlan.Change change : build.changes) {
+                current = change;
                 BlockPos p = change.position;
                 touched.add(p);
                 BlueprintState.clearContents(world.getTileEntity(p.x, p.y, p.z));
@@ -134,15 +143,20 @@ public final class BlueprintPlacement {
             }
             List<BlockSnapshot> snapshots = new ArrayList<>();
             for (BlueprintPlan.Change change : build.changes) {
+                current = change;
                 BlockPos p = change.position;
                 if (!change.target.air()) {
                     TileEntity tile = world.getTileEntity(p.x, p.y, p.z);
+                    stage = "configuration";
                     BlueprintState.apply(tile, change.target.settings, player, plan.rotation);
+                    stage = "inventory";
                     BlueprintState.restoreContents(tile, change.target.settings);
+                    stage = "configuration";
                     if (!BlueprintParts.isMultipart(change.target.settings))
                         BlueprintState.applyAeSettings(tile, change.target.settings);
                 }
                 if (!plan.removing()) {
+                    stage = "permission";
                     BlockSnapshot snapshot = backups.get(p)
                         .snapshot(world, p);
                     snapshots.add(snapshot);
@@ -155,17 +169,26 @@ public final class BlueprintPlacement {
                 new BlockEvent.MultiPlaceEvent(snapshots, backups.get(build.changes.get(0).position).block, player)))
                 throw new IllegalArgumentException("factoryautomation.blueprint.permission");
             // All masters must finish configuration before mirrors cache their new MetaTileEntity instances.
+            stage = "configuration";
             for (BlueprintPlan.Change change : build.changes) {
+                current = change;
                 BlockPos p = change.position;
                 BlueprintInputMirror.finish(world.getTileEntity(p.x, p.y, p.z), change.target.settings);
             }
             for (BlueprintPlan.Change change : build.changes) {
+                current = change;
+                stage = "verification";
                 BlueprintData.Cell actual = BlueprintState.capture(world, change.position, change.position, player);
                 if (!BlueprintState.restored(change.target, actual))
                     throw BlueprintState.error("placement", change.position);
             }
             if (!plan.removing() && plan.data.machineCapture && build.complete && plan.selection.allSelected()) {
+                stage = "structure";
                 BlockPos p = plan.data.place(new BlockPos(0, 0, 0), plan.origin, plan.rotation);
+                current = build.changes.stream()
+                    .filter(change -> change.position.equals(p))
+                    .findFirst()
+                    .orElse(null);
                 TileEntity controller = world.getTileEntity(p.x, p.y, p.z);
                 if (!(controller instanceof BaseMetaTileEntity base)
                     || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine))
@@ -173,10 +196,26 @@ public final class BlueprintPlacement {
                 if (!machine.checkStructure(true, base)) throw BlueprintState.error("unformed", p);
             }
             // Missing expansion cards can leave some paid inventory slots inaccessible. Return those items.
+            stage = "materials";
+            current = null;
             build.recount();
             if (!player.capabilities.isCreativeMode) unused.addAll(unusedPayments(payments, build.bill));
             payments.clear();
         } catch (RuntimeException failure) {
+            RuntimeException reported = failure;
+            try {
+                BlueprintFailure detailed = BlueprintFailure.building(failure, stage, world, current);
+                reported = detailed;
+                FactoryAutomation.LOG.warn("Blueprint build failed: {}", detailed.details(), failure);
+            } catch (RuntimeException diagnosticFailure) {
+                // A third-party display-name or tile accessor must never prevent rollback or the material refund.
+                FactoryAutomation.LOG.warn(
+                    "Blueprint build failed during {} at {}",
+                    stage,
+                    current == null ? plan.origin : current.position,
+                    failure);
+                FactoryAutomation.LOG.warn("Blueprint failure details could not be read", diagnosticFailure);
+            }
             boolean restored = true;
             Collections.reverse(touched);
             for (BlockPos p : touched) {
@@ -191,7 +230,7 @@ public final class BlueprintPlacement {
             // Do not refund paid materials while a failed rollback may still retain them in the world.
             if (restored) for (ItemStack item : payments) give(player, item);
             else throw new IllegalArgumentException("factoryautomation.blueprint.rollback", failure);
-            throw failure;
+            throw reported;
         } finally {
             try {
                 world.captureBlockSnapshots = false;

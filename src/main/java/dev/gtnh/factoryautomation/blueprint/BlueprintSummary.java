@@ -215,9 +215,11 @@ public final class BlueprintSummary {
 
     public static String failureReason(NBTTagCompound summary) {
         NBTTagCompound details = summary.getCompoundTag("failure");
-        return details.hasKey("reason")
+        String reason = details.hasKey("reason")
             ? StatCollector.translateToLocalFormatted(details.getString("reason"), reasonArguments(details))
             : StatCollector.translateToLocal(summary.getString("status"));
+        return details.hasKey("stage") ? StatCollector.translateToLocal(details.getString("stage")) + " · " + reason
+            : reason;
     }
 
     public static String failureTitle(NBTTagCompound summary) {
@@ -250,6 +252,7 @@ public final class BlueprintSummary {
                     "factoryautomation.blueprint.failure_object",
                     subject,
                     summary.getString("position")));
+            if (details.hasKey("stage")) lines.add(new ChatComponentTranslation(details.getString("stage")));
             lines.add(new ChatComponentTranslation(details.getString("reason"), reasonArguments(details)));
         } else {
             lines.add(new ChatComponentTranslation(summary.getString("status")));
