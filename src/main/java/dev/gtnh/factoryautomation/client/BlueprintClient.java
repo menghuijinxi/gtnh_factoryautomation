@@ -162,7 +162,7 @@ public final class BlueprintClient {
 
     private void rebuild(int rotation) {
         glyphs.clear();
-        for (BlueprintData.Cell cell : data.cells)
+        for (BlueprintData.Cell cell : data.cells) if (!cell.air())
             glyphs.add(new Glyph(cell, rotation, data.rotatedPosition(cell.relative, rotation), textures));
         cachedRotation = rotation;
         inspected = null;

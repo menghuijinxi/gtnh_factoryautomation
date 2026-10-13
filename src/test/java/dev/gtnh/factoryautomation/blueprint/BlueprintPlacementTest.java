@@ -255,9 +255,8 @@ public class BlueprintPlacementTest {
         assertTrue(placed.shouldRender);
         assertEquals(1, count(fixture.player, plateItem));
 
-        BlueprintData empty = data(
-            new BlueprintData.Cell(new BlockPos(0, 0, 0), "minecraft:air", 0, null, new NBTTagCompound()));
-        BlueprintPlan removal = new BlueprintPlan(fixture.player, empty, target, 0);
+        BlueprintData selected = BlueprintCapture.region(fixture.player, target, target);
+        BlueprintPlan removal = removal(fixture, selected, target, BlueprintOperation.DELETE);
         assertEquals(1, removal.removed);
         assertEquals(1, removal.returns.entries.size());
         BlueprintPlacement.execute(fixture.player, removal);
@@ -591,6 +590,140 @@ public class BlueprintPlacementTest {
         } finally {
             items.set(airId, previousAirItem);
         }
+    }
+
+    @Test
+    public void savedRegionAndNeiAirPreserveNeighboringBuildingsAcrossRotations() throws Exception {
+        for (boolean nei : new boolean[] { false, true })
+            for (boolean creative : new boolean[] { false, true }) for (int rotation = 0; rotation < 4; rotation++) {
+                Fixture fixture = new Fixture();
+                BlockPos source = new BlockPos(20, 64, 0), origin = new BlockPos(-12, 70, 8);
+                fixture.world.setBlock(source.x, source.y, source.z, casing, 0, 2);
+                fixture.world.setBlock(source.x + 2, source.y, source.z, other, 0, 2);
+                BlueprintData captured = nei
+                    ? BlueprintPreview.capture(
+                        fixture.world,
+                        Arrays.asList(
+                            CoordinatePacker.pack(source.x, source.y, source.z),
+                            CoordinatePacker.pack(source.x + 2, source.y, source.z)),
+                        "NEI machine")
+                    : BlueprintCapture.region(fixture.player, source, new BlockPos(source.x + 2, source.y, source.z));
+                // Existing serialized blueprints keep their air and rotation bounds, but must not clear them.
+                BlueprintData blueprint = BlueprintData.decode(captured.encode());
+                BlockPos empty = blueprint.cells.stream()
+                    .filter(BlueprintData.Cell::air)
+                    .findFirst()
+                    .get().relative;
+                java.util.List<BlueprintData.Cell> solids = blueprint.cells.stream()
+                    .filter(cell -> !cell.air())
+                    .collect(java.util.stream.Collectors.toList());
+                BlockPos replacing = blueprint.place(solids.get(0).relative, origin, rotation);
+                BlockPos adding = blueprint.place(solids.get(1).relative, origin, rotation);
+                BlockPos neighbor = blueprint.place(empty, origin, rotation);
+                fixture.world.setBlock(replacing.x, replacing.y, replacing.z, other, 0, 2);
+                fixture.world.setBlock(neighbor.x, neighbor.y, neighbor.z, chest, 3, 2);
+                TileEntityChest inventory = (TileEntityChest) fixture.world
+                    .getTileEntity(neighbor.x, neighbor.y, neighbor.z);
+                inventory.setInventorySlotContents(2, ToolBagTestItems.ordinary(5));
+                NBTTagCompound named = BlueprintState.full(inventory);
+                named.setString("CustomName", "旁边的化学反应机");
+                inventory.readFromNBT(named);
+                fixture.player.capabilities.isCreativeMode = creative;
+                if (!creative) {
+                    fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(casing)));
+                    fixture.player.inventory.setInventorySlotContents(1, new ItemStack(Item.getItemFromBlock(other)));
+                }
+                BlueprintPlan plan = new BlueprintPlan(fixture.player, blueprint, origin, rotation);
+                plan.query(fixture.player);
+                assertEquals(2, plan.selection.groups.size());
+                assertFalse(plan.selection.includes(empty));
+                assertEquals(2, plan.changes.size());
+                assertEquals(0, plan.removed);
+                assertEquals(1, plan.replaced);
+                assertEquals(1, plan.added);
+                assertEquals(1, plan.returns.entries.size());
+                NBTTagCompound summary = BlueprintSummary.create(plan, 1, "");
+                assertTrue(summary.getBoolean("ready"));
+                assertEquals(0, summary.getInteger("removed"));
+                net.minecraft.nbt.NBTTagList rows = summary.getTagList("rows", 10);
+                for (int i = 0; i < rows.tagCount(); i++) {
+                    ItemStack item = BlueprintState.readItem(
+                        rows.getCompoundTagAt(i)
+                            .getCompoundTag("item"));
+                    assertTrue(item == null || item.getItem() != Item.getItemFromBlock(chest));
+                }
+                // The unrelated building can keep changing after confirmation without invalidating this build.
+                inventory.setInventorySlotContents(2, ToolBagTestItems.ordinary(7));
+                NBTTagCompound before = BlueprintState.full(inventory);
+                BlueprintPlacement.Result result = BlueprintPlacement.execute(fixture.player, plan);
+                assertTrue(result.complete);
+                assertEquals(2, result.placed);
+                assertSame(casing, fixture.world.getBlock(replacing.x, replacing.y, replacing.z));
+                assertSame(other, fixture.world.getBlock(adding.x, adding.y, adding.z));
+                assertSame(chest, fixture.world.getBlock(neighbor.x, neighbor.y, neighbor.z));
+                assertEquals(3, fixture.world.getBlockMetadata(neighbor.x, neighbor.y, neighbor.z));
+                assertSame(inventory, fixture.world.getTileEntity(neighbor.x, neighbor.y, neighbor.z));
+                assertEquals(before, BlueprintState.full(inventory));
+                assertEquals(0, count(fixture.player, Item.getItemFromBlock(chest)));
+                assertEquals(
+                    0,
+                    count(
+                        fixture.player,
+                        inventory.getStackInSlot(2)
+                            .getItem()));
+                assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+                assertEquals(1, count(fixture.player, Item.getItemFromBlock(other)));
+            }
+    }
+
+    @Test
+    public void ignoredAirDoesNotValidateUnrelatedUnsupportedTilesOrProtectedPositions() throws Exception {
+        for (boolean protectedPosition : new boolean[] { false, true }) {
+            Fixture fixture = new Fixture();
+            fixture.player.capabilities.isCreativeMode = true;
+            BlockPos neighbor = new BlockPos(1, 64, 0);
+            fixture.world.setBlock(neighbor.x, neighbor.y, neighbor.z, other, 0, 2);
+            TileEntity unrelated = new TileEntity();
+            fixture.world.setTileEntity(neighbor.x, neighbor.y, neighbor.z, unrelated);
+            if (protectedPosition) fixture.world.denied = neighbor;
+            BlueprintData blueprint = data(
+                cell(casing, 0),
+                new BlueprintData.Cell(new BlockPos(1, 0, 0), "minecraft:air", 0, null, new NBTTagCompound()),
+                new BlueprintData.Cell(new BlockPos(0, 300, 0), "minecraft:air", 0, null, new NBTTagCompound()));
+            BlueprintPlan plan = new BlueprintPlan(fixture.player, blueprint, new BlockPos(0, 64, 0), 0);
+            assertEquals(1, plan.changes.size());
+            assertEquals(0, plan.excluded);
+            assertTrue(BlueprintPlacement.execute(fixture.player, plan).complete);
+            assertSame(casing, fixture.world.getBlock(0, 64, 0));
+            assertSame(other, fixture.world.getBlock(neighbor.x, neighbor.y, neighbor.z));
+            assertSame(unrelated, fixture.world.getTileEntity(neighbor.x, neighbor.y, neighbor.z));
+        }
+    }
+
+    @Test
+    public void airOnlyBlueprintNeverOffersOrExecutesDemolition() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.world.setBlock(0, 64, 0, chest, 2, 2);
+        TileEntityChest inventory = (TileEntityChest) fixture.world.getTileEntity(0, 64, 0);
+        inventory.setInventorySlotContents(1, ToolBagTestItems.ordinary(4));
+        NBTTagCompound before = BlueprintState.full(inventory);
+        BlueprintData blueprint = data(
+            new BlueprintData.Cell(new BlockPos(0, 0, 0), "minecraft:air", 0, null, new NBTTagCompound()));
+        BlueprintPlan plan = new BlueprintPlan(fixture.player, blueprint, new BlockPos(0, 64, 0), 0);
+        assertTrue(plan.changes.isEmpty());
+        assertTrue(plan.selection.groups.isEmpty());
+        assertTrue(plan.bill.entries.isEmpty());
+        assertTrue(plan.returns.entries.isEmpty());
+        NBTTagCompound summary = BlueprintSummary.create(plan, 1, "");
+        assertFalse(summary.getBoolean("ready"));
+        assertEquals(
+            0,
+            summary.getTagList("rows", 10)
+                .tagCount());
+        assertEquals(0, BlueprintPlacement.execute(fixture.player, plan).placed);
+        assertSame(chest, fixture.world.getBlock(0, 64, 0));
+        assertSame(inventory, fixture.world.getTileEntity(0, 64, 0));
+        assertEquals(before, BlueprintState.full(inventory));
     }
 
     @Test
@@ -1271,10 +1404,86 @@ public class BlueprintPlacementTest {
             assertEquals(7, summary.getInteger("kept"));
             choices.setAll(1, true);
             assertTrue(choices.allSelected());
+            choices.invert(1);
+            for (int i = 0; i < 7; i++) assertFalse(choices.selected(i));
+            assertTrue(choices.selected(7));
+            choices.invert(1);
+            assertTrue(choices.allSelected());
+            choices.set(3, false);
+            BlueprintSelection beforeInversion = choices.copy();
+            choices.invert(1);
+            for (int i = 0; i < 7; i++) assertEquals(i == 3, choices.selected(i));
+            assertTrue(choices.selected(7));
+            plan = new BlueprintPlan(fixture.player, data, new BlockPos(0, 64, 0), 0, choices);
+            assertEquals(2, plan.changes.size());
+            choices.invert(1);
+            assertTrue(choices.equivalent(beforeInversion));
             assertFalse(choices.set(-2, true));
             assertFalse(choices.set(8, true));
         } finally {
             System.arraycopy(previous, 0, GregTechAPI.METATILEENTITIES, firstId, previous.length);
+        }
+    }
+
+    @Test
+    public void confirmationInversionRefreshesMaterialsAndOnlyReplacesPreviouslyUncheckedKind() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos origin = new BlockPos(0, 64, 0);
+        BlueprintData data = data(cell(casing, 0), cell(other, 1), cell(chest, 2));
+        fixture.world.setBlock(0, 64, 0, other, 0, 2);
+        fixture.world.setBlock(1, 64, 0, chest, 0, 2);
+        fixture.world.setBlock(2, 64, 0, casing, 0, 2);
+        ItemStack lens = ToolBagTestItems.ordinary(5);
+        ((TileEntityChest) fixture.world.getTileEntity(1, 64, 0)).setInventorySlotContents(2, lens.copy());
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintTool.save(held.stack, data);
+            fixture.player.inventory.setInventorySlotContents(1, new ItemStack(Item.getItemFromBlock(other)));
+            ContainerBlueprint confirmation = new ContainerBlueprint(false, fixture.player, origin);
+            fixture.player.openContainer = confirmation;
+            confirmation.lockProjectionRotation(0);
+            net.minecraft.nbt.NBTTagList initial = confirmation.summary.getTagList("rows", 10);
+            for (int i = 0; i < initial.tagCount(); i++) if (initial.getCompoundTagAt(i)
+                .getBoolean("selectable"))
+                assertTrue(
+                    initial.getCompoundTagAt(i)
+                        .getBoolean("checked"));
+            assertTrue(confirmation.select(fixture.player, BlueprintSelection.INVERT_CATEGORY, 0, false));
+            assertFalse(confirmation.summary.getBoolean("ready"));
+            assertEquals(0, confirmation.summary.getInteger("missing"));
+            assertEquals(0, confirmation.summary.getInteger("replaced"));
+            assertTrue(confirmation.select(fixture.player, BlueprintSelection.INVERT_CATEGORY, 0, false));
+            assertTrue(confirmation.select(fixture.player, 1, -1, false));
+            assertTrue(confirmation.select(fixture.player, BlueprintSelection.INVERT_CATEGORY, 0, false));
+            assertTrue(confirmation.summary.getBoolean("ready"));
+            assertEquals(0, confirmation.summary.getInteger("missing"));
+            assertEquals(1, confirmation.summary.getInteger("replaced"));
+            assertEquals(2, confirmation.summary.getInteger("kept"));
+            net.minecraft.nbt.NBTTagList inverted = confirmation.summary.getTagList("rows", 10);
+            for (int i = 0; i < inverted.tagCount(); i++) {
+                NBTTagCompound row = inverted.getCompoundTagAt(i);
+                if (row.getInteger("kind") == 0)
+                    assertEquals(row.getInteger("selection") == 1, row.getBoolean("checked"));
+            }
+            NBTTagCompound approvedSummary = (NBTTagCompound) confirmation.summary.copy();
+            assertFalse(confirmation.select(fixture.player, BlueprintSelection.INVERT_CATEGORY, 4, false));
+            assertFalse(confirmation.select(fixture.player, BlueprintSelection.INVERT_CATEGORY - 1, 0, false));
+            fixture.player.openContainer = fixture.player.inventoryContainer;
+            assertFalse(confirmation.select(fixture.player, BlueprintSelection.INVERT_CATEGORY, 0, false));
+            assertEquals(approvedSummary, confirmation.summary);
+            fixture.player.openContainer = confirmation;
+            BlueprintPlan approved = (BlueprintPlan) field(ContainerBlueprint.class, "approved").get(confirmation);
+            assertEquals(1, approved.bill.entries.size());
+            assertEquals(1, approved.bill.entries.get(0).required);
+            BlueprintPlacement.Result result = BlueprintPlacement.execute(fixture.player, approved);
+            assertTrue(result.complete);
+            assertEquals(1, result.placed);
+            assertSame(other, fixture.world.getBlock(0, 64, 0));
+            assertSame(other, fixture.world.getBlock(1, 64, 0));
+            assertSame(casing, fixture.world.getBlock(2, 64, 0));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(other)));
+            assertEquals(0, count(fixture.player, Item.getItemFromBlock(casing)));
+            assertEquals(1, count(fixture.player, Item.getItemFromBlock(chest)));
+            assertEquals(5, count(fixture.player, lens.getItem()));
         }
     }
 

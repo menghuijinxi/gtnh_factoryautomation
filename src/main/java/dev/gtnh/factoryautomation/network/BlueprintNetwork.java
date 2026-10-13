@@ -25,6 +25,7 @@ import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
 import dev.gtnh.factoryautomation.blueprint.BlueprintImport;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlan;
+import dev.gtnh.factoryautomation.blueprint.BlueprintSelection;
 import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
 import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
@@ -196,7 +197,8 @@ public final class BlueprintNetwork {
                 group = buffer.readInt();
                 category = buffer.readByte();
                 checked = buffer.readBoolean();
-                if (group < -1 || group >= dev.gtnh.factoryautomation.blueprint.BlueprintGeometry.MAX_CELLS
+                if (group < BlueprintSelection.INVERT_CATEGORY
+                    || group >= dev.gtnh.factoryautomation.blueprint.BlueprintGeometry.MAX_CELLS
                     || category < -1
                     || category > 3) throw new IllegalArgumentException("Invalid blueprint selection");
             } else if (action == 11) {

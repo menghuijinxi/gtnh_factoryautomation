@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import org.junit.Test;
 
+import dev.gtnh.factoryautomation.blueprint.BlueprintSelection;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
@@ -37,6 +38,14 @@ public class BlueprintNetworkTest {
         assertEquals(-1, result.group);
         assertEquals(-1, result.category);
         assertTrue(result.checked);
+        input.group = BlueprintSelection.INVERT_CATEGORY;
+        for (int category = -1; category <= 3; category++) {
+            input.category = category;
+            result = roundTrip(input);
+            assertEquals(BlueprintSelection.INVERT_CATEGORY, result.group);
+            assertEquals(category, result.category);
+            assertEquals(201, result.window);
+        }
     }
 
     @Test
@@ -63,7 +72,7 @@ public class BlueprintNetworkTest {
         input.category = 4;
         assertThrows(IllegalArgumentException.class, () -> roundTrip(input));
         input.category = 0;
-        input.group = -2;
+        input.group = BlueprintSelection.INVERT_CATEGORY - 1;
         assertThrows(IllegalArgumentException.class, () -> roundTrip(input));
     }
 

@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
@@ -22,6 +21,7 @@ import gregtech.api.metatileentity.implementations.MTEHatch;
 /** Session-local choices cover whole positions, including their configuration and inventory. */
 public final class BlueprintSelection {
 
+    public static final int INVERT_CATEGORY = -2;
     public final List<Group> groups;
     private final Map<BlockPos, Integer> positions;
     private final Set<Integer> excluded;
@@ -35,19 +35,13 @@ public final class BlueprintSelection {
         positions = new HashMap<>();
         excluded = new HashSet<>();
         for (BlueprintData.Cell cell : data.cells) {
-            if (removal && cell.air()) continue;
+            if (cell.air()) continue;
             BlockPos p = data.place(cell.relative, origin, rotation);
             TileEntity old = world.blockExists(p.x, p.y, p.z) ? world.getTileEntity(p.x, p.y, p.z) : null;
             boolean peripheral = peripheral(cell)
                 || old instanceof BaseMetaTileEntity base && base.getMetaTileEntity() instanceof MTEHatch;
             ItemStack item = cell.material;
-            if (cell.air() && old instanceof BaseMetaTileEntity base)
-                item = new ItemStack(GregTechAPI.sBlockMachines, 1, base.getMetaTileID());
-            else if (cell.air() && world.blockExists(p.x, p.y, p.z)
-                && Item.getItemFromBlock(world.getBlock(p.x, p.y, p.z)) != null)
-                item = new ItemStack(world.getBlock(p.x, p.y, p.z), 1, world.getBlockMetadata(p.x, p.y, p.z));
             String key = cell.block + ":" + cell.meta + ":" + cell.settings.getInteger("machine") + ":" + peripheral;
-            if (cell.air()) key += ":" + BlueprintState.writeItem(item);
             Group group = kinds.get(key);
             if (group == null) {
                 group = new Group(kinds.size(), item, peripheral, cell.air());
@@ -56,8 +50,7 @@ public final class BlueprintSelection {
             group.count++;
             group.removal |= removal;
             boolean oldAir = !world.blockExists(p.x, p.y, p.z) || world.isAirBlock(p.x, p.y, p.z);
-            if (cell.air()) group.removal |= !oldAir;
-            else if (!oldAir) group.replacement |= !cell.block
+            if (!oldAir) group.replacement |= !cell.block
                 .equals(net.minecraft.block.Block.blockRegistry.getNameForObject(world.getBlock(p.x, p.y, p.z)))
                 || cell.meta != world.getBlockMetadata(p.x, p.y, p.z)
                 || old instanceof BaseMetaTileEntity base
@@ -78,7 +71,8 @@ public final class BlueprintSelection {
     }
 
     public boolean includes(BlockPos relative) {
-        return !excluded.contains(positions.get(relative));
+        Integer group = positions.get(relative);
+        return group != null && !excluded.contains(group);
     }
 
     public int group(BlockPos relative) {
@@ -97,9 +91,17 @@ public final class BlueprintSelection {
     }
 
     public void setAll(int category, boolean selected) {
-        for (Group group : groups) if (category == -1 || category == 2 && group.removal
+        for (Group group : groups) if (inCategory(group, category)) set(group.id, selected);
+    }
+
+    public void invert(int category) {
+        for (Group group : groups) if (inCategory(group, category)) set(group.id, !selected(group.id));
+    }
+
+    private static boolean inCategory(Group group, int category) {
+        return category == -1 || category == 2 && group.removal
             || category == 3 && group.replacement
-            || (category == 0 || category == 1) && group.peripheral == (category == 1)) set(group.id, selected);
+            || (category == 0 || category == 1) && group.peripheral == (category == 1);
     }
 
     public boolean allSelected() {

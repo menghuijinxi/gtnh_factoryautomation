@@ -80,7 +80,8 @@ public final class ContainerBlueprint extends Container {
             || selection == null
             || category < -1
             || category > 3) return false;
-        if (group == -1) selection.setAll(category, checked);
+        if (group == BlueprintSelection.INVERT_CATEGORY) selection.invert(category);
+        else if (group == -1) selection.setAll(category, checked);
         else if (!selection.set(group, checked)) return false;
         craftFailure = "";
         buildFailure = null;

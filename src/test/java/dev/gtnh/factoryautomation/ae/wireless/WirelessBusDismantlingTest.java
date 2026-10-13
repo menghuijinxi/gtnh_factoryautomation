@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
+import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
@@ -33,6 +34,7 @@ import org.objectweb.asm.Opcodes;
 
 import appeng.api.parts.IPart;
 import appeng.api.parts.PartItemStack;
+import appeng.container.ContainerNull;
 import appeng.parts.AEBasePart;
 import appeng.parts.CableBusStorage;
 import appeng.util.SettingsFrom;
@@ -110,6 +112,19 @@ public class WirelessBusDismantlingTest {
             assertFalse(
                 returned.getTagCompound()
                     .hasKey("upgrades"));
+            // Feed the actual dismantled device into the new recycling recipe.
+            InventoryCrafting grid = new InventoryCrafting(new ContainerNull(), 2, 2);
+            grid.setInventorySlotContents(2, returned);
+            WirelessResetRecipe resetRecipe = new WirelessResetRecipe(new ItemStack(block), false);
+            assertTrue(resetRecipe.matches(grid, null));
+            ItemStack reset = resetRecipe.getCraftingResult(grid);
+            assertSame(item, reset.getItem());
+            assertFalse(reset.hasTagCompound());
+            assertEquals(
+                91,
+                returned.getTagCompound()
+                    .getInteger("priority"));
+            assertSame(part.upgrade, upgrades.get(0));
         }
     }
 

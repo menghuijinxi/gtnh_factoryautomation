@@ -5,6 +5,7 @@ import java.io.File;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.config.Configuration;
+import net.minecraftforge.oredict.RecipeSorter;
 
 import appeng.api.AEApi;
 import cpw.mods.fml.common.registry.GameRegistry;
@@ -47,6 +48,11 @@ public final class WirelessContent {
     }
 
     public static void init() {
+        RecipeSorter.register(
+            "factoryautomation:wireless_reset",
+            WirelessResetRecipe.class,
+            RecipeSorter.Category.SHAPELESS,
+            "after:minecraft:shapeless");
         for (int i = 0; i < HATCH_COUNT; i++) {
             if (GregTechAPI.METATILEENTITIES[firstId + i] != null) {
                 throw new IllegalStateException(
@@ -95,7 +101,9 @@ public final class WirelessContent {
         // Provisional recipes preserve the original hatch's progression requirements.
         for (int i = 0; i < wireless.length; i++) {
             GameRegistry.addShapelessRecipe(wireless[i], originals[i], Items.ender_pearl, Items.redstone);
+            GameRegistry.addRecipe(new WirelessResetRecipe(wireless[i], true));
         }
+        GameRegistry.addRecipe(new WirelessResetRecipe(new ItemStack(accessPoint), false));
         GameRegistry.addShapedRecipe(
             new ItemStack(accessPoint),
             "IRI",
@@ -110,7 +118,9 @@ public final class WirelessContent {
             'E',
             Items.comparator);
         for (WirelessAEType type : WirelessAEType.values()) {
-            if (type.enabled() && type.original() != null)
+            if (!type.enabled()) continue;
+            GameRegistry.addRecipe(new WirelessResetRecipe(type.stack(), false));
+            if (type.original() != null)
                 GameRegistry.addShapelessRecipe(type.stack(), type.original(), Items.ender_pearl, Items.redstone);
         }
     }

@@ -14,6 +14,7 @@ import org.lwjgl.opengl.GL11;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import dev.gtnh.factoryautomation.blueprint.BlueprintSelection;
 import dev.gtnh.factoryautomation.blueprint.BlueprintState;
 import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.network.BlueprintNetwork;
@@ -21,8 +22,9 @@ import dev.gtnh.factoryautomation.network.BlueprintNetwork;
 @SideOnly(Side.CLIENT)
 public final class GuiBlueprint extends GuiContainer {
 
+    private static final int ALL_SECTION = 5;
     private final ContainerBlueprint container;
-    private int section;
+    private int section = ALL_SECTION;
     private int page;
     private GuiButton confirm;
     private GuiButton mode;
@@ -59,19 +61,21 @@ public final class GuiBlueprint extends GuiContainer {
             place = new GuiButton(4, guiLeft + 15, guiTop + 245, xSize - 30, 20, tr("place"));
             buttonList.add(place);
         } else {
-            for (int i = 0; i < 5; i++)
-                buttonList.add(new GuiButton(10 + i, guiLeft + 12 + i * 72, guiTop + 60, 68, 20, tr("section_" + i)));
+            buttonList.add(new GuiButton(10 + ALL_SECTION, guiLeft + 12, guiTop + 60, 36, 20, tr("section_5")));
+            for (int i = 0; i < 5; i++) buttonList.add(
+                new GuiButton(10 + i, guiLeft + 52 + i * 60, guiTop + 60, i == 4 ? 76 : 56, 20, tr("section_" + i)));
             for (int i = 0; i < choices.length; i++) {
                 choices[i] = new GuiButton(30 + i, guiLeft + xSize - 32, guiTop + 87 + i * 22, 16, 16, "");
                 buttonList.add(choices[i]);
             }
-            buttonList.add(new GuiButton(22, guiLeft + 198, guiTop + 229, 82, 20, tr("select_all")));
-            buttonList.add(new GuiButton(23, guiLeft + 286, guiTop + 229, 82, 20, tr("select_none")));
+            buttonList.add(new GuiButton(22, guiLeft + 158, guiTop + 229, 66, 20, tr("select_all")));
+            buttonList.add(new GuiButton(23, guiLeft + 230, guiTop + 229, 66, 20, tr("select_none")));
+            buttonList.add(new GuiButton(24, guiLeft + 302, guiTop + 229, 66, 20, tr("select_invert")));
             buttonList.add(new GuiButton(20, guiLeft + 12, guiTop + 202, 32, 20, "<"));
             buttonList.add(new GuiButton(21, guiLeft + xSize - 44, guiTop + 202, 32, 20, ">"));
             confirm = new GuiButton(2, guiLeft + 12, guiTop + ySize - 28, 170, 20, tr("confirm"));
             buttonList.add(confirm);
-            craft = new GuiButton(6, guiLeft + 12, guiTop + 229, 170, 20, tr("craft"));
+            craft = new GuiButton(6, guiLeft + 12, guiTop + 229, 138, 20, tr("craft"));
             buttonList.add(craft);
         }
         buttonList.add(
@@ -108,17 +112,17 @@ public final class GuiBlueprint extends GuiContainer {
 
     @Override
     protected void actionPerformed(GuiButton button) {
-        if (button.id >= 10 && button.id < 15) {
+        if (button.id >= 10 && button.id <= 10 + ALL_SECTION) {
             section = button.id - 10;
             page = 0;
         } else if (button.id == 20 || button.id == 21) {
             int pages = Math.max(1, (rows().size() + 4) / 5);
             page = Math.floorMod(page + (button.id == 20 ? -1 : 1), pages);
-        } else if (button.id == 22 || button.id == 23) {
+        } else if (button.id >= 22 && button.id <= 24) {
             if (section != 3) BlueprintNetwork.select(
                 container.windowId,
-                -1,
-                section == 4 ? 1 : section == 0 ? 0 : section == 1 ? 2 : 3,
+                button.id == 24 ? BlueprintSelection.INVERT_CATEGORY : -1,
+                section == ALL_SECTION ? -1 : section == 4 ? 1 : section == 0 ? 0 : section == 1 ? 2 : 3,
                 button.id == 22);
         } else if (button.id >= 30 && button.id < 35) {
             List<NBTTagCompound> rows = rows();
@@ -164,9 +168,8 @@ public final class GuiBlueprint extends GuiContainer {
                 if (choices[i].visible) choices[i].displayString = rows.get(index)
                     .getBoolean("checked") ? "✓" : "";
             }
-            for (Object entry : buttonList)
-                if (entry instanceof GuiButton button && (button.id == 22 || button.id == 23))
-                    button.enabled = section != 3;
+            for (Object entry : buttonList) if (entry instanceof GuiButton button && button.id >= 22 && button.id <= 24)
+                button.enabled = section != 3;
         }
     }
 
@@ -221,15 +224,13 @@ public final class GuiBlueprint extends GuiContainer {
             fontRendererObj.drawString(fontRendererObj.trimStringToWidth(name, xSize - 140), 36, y + 4, 0xE6F4FF);
             String amount = row.getBoolean("selectable") && !row.getBoolean("checked") ? tr("excluded")
                 : row.getBoolean("air") ? "×" + row.getInteger("positions")
-                    : !removing() && (section == 0 || section == 4)
-                        ? row.getInteger("available") + "/" + row.getInteger("count")
+                    : !removing() && materialsSection() ? row.getInteger("available") + "/" + row.getInteger("count")
                         : "×" + row.getInteger("count");
             fontRendererObj.drawString(
                 amount,
                 xSize - 100,
                 y + 4,
-                !removing() && (section == 0 || section == 4) && row.getInteger("available") < row.getInteger("count")
-                    ? 0xFF8888
+                !removing() && materialsSection() && row.getInteger("available") < row.getInteger("count") ? 0xFF8888
                     : 0x65D8BE);
         }
         String status = summary.getString("status");
@@ -245,7 +246,7 @@ public final class GuiBlueprint extends GuiContainer {
         fontRendererObj.drawString((page + 1) + "/" + pages, xSize - 82, 207, 0xBCD7E6);
         String craftStatus = summary.getString("craftStatus");
         int localX = mouseX - guiLeft, localY = mouseY - guiTop;
-        if (!removing() && localX >= 12 && localX < 182 && localY >= 229 && localY < 249) {
+        if (!removing() && localX >= 12 && localX < 150 && localY >= 229 && localY < 249) {
             List<String> details = new ArrayList<>(
                 fontRendererObj.listFormattedStringToWidth(tr("craft_hint"), xSize - 40));
             if (!craftStatus.isEmpty()) details.add(tr("craft_" + craftStatus));
@@ -289,9 +290,14 @@ public final class GuiBlueprint extends GuiContainer {
         NBTTagList list = container.summary.getTagList("rows", 10);
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound row = list.getCompoundTagAt(i);
-            if (row.getInteger("kind") == section) rows.add(row);
+            int kind = row.getInteger("kind");
+            if (kind == section || section == ALL_SECTION && (kind == 0 || kind == 4)) rows.add(row);
         }
         return rows;
+    }
+
+    private boolean materialsSection() {
+        return section == ALL_SECTION || section == 0 || section == 4;
     }
 
     private static String tr(String key) {

@@ -54,7 +54,9 @@ public final class BlueprintPlan {
         this.operation = operation;
         World world = player.worldObj;
         for (BlueprintData.Cell source : data.cells) {
-            if (removing() && source.air()) continue;
+            // Saved air defines capture/rotation bounds, never a request to clear the destination.
+            // CUT/DELETE still turn explicitly selected solid source cells into air below.
+            if (source.air()) continue;
             if (!this.selection.includes(source.relative)) {
                 excluded++;
                 continue;
