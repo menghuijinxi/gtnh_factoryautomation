@@ -7,8 +7,10 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -30,19 +32,25 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 
 import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.crafting.ICraftingCPU;
+import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.pathing.IPathingGrid;
 import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.ISecurityProvider;
+import appeng.api.storage.data.IAEStack;
 import appeng.core.worlddata.IWorldData;
 import appeng.core.worlddata.IWorldPlayerData;
 import appeng.core.worlddata.WorldData;
+import appeng.crafting.CraftingLink;
 import appeng.me.cache.SecurityCache;
+import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.helpers.AENetworkProxy;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 import dev.gtnh.portprobe.api.web.WebFailure;
@@ -66,6 +74,7 @@ public class AeWebAccessTest {
     private List<ISecurityProvider> providers;
     private IGrid grid;
     private TileWebInterface tile;
+    private final Set<ICraftingCPU> cpus = new LinkedHashSet<>();
     private boolean active = true, booting, securityEnabled = true, powered = true, channel = true;
 
     @BeforeClass
@@ -80,6 +89,8 @@ public class AeWebAccessTest {
         previousData = (IWorldData) field(WorldData.class, "instance").get(null);
         previousTeams = (WebPlatform.TeamProvider) field(WebPlatform.class, "teams").get(null);
         AeWebServer.tiles.clear();
+        AeWebOrders.clear();
+        cpus.clear();
         WebPlayers.clear();
         WebPlatform.registerTeams(null);
         world = allocate(TestWorld.class);
@@ -117,11 +128,16 @@ public class AeWebAccessTest {
             if (method.equals("isNetworkPowered")) return powered;
             throw new AssertionError(method);
         });
+        ICraftingGrid crafting = proxy(ICraftingGrid.class, (method, args) -> {
+            if (method.equals("getCpus")) return com.google.common.collect.ImmutableSet.copyOf(cpus);
+            throw new AssertionError(method);
+        });
         grid = proxy(IGrid.class, (method, args) -> {
             if (method.equals("getCache")) {
                 if (args[0] == ISecurityGrid.class) return security;
                 if (args[0] == IPathingGrid.class) return pathing;
                 if (args[0] == IEnergyGrid.class) return energy;
+                if (args[0] == ICraftingGrid.class) return crafting;
             }
             throw new AssertionError(method);
         });
@@ -131,6 +147,7 @@ public class AeWebAccessTest {
     @After
     public void cleanup() throws Exception {
         AeWebServer.tiles.clear();
+        AeWebOrders.clear();
         WebPlayers.clear();
         WebPlatform.registerTeams(previousTeams);
         field(WorldData.class, "instance").set(null, previousData);
@@ -352,6 +369,258 @@ public class AeWebAccessTest {
                 .size());
     }
 
+    @Test
+    public void gameStartedOrderCanBeCancelledWithCraftPermissionRegardlessOfSubmittingPlayer() throws Exception {
+        ControlCpu cpu = runningCpu("game-craft");
+        secure();
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT, SecurityPermissions.CRAFT));
+        JsonObject task = task();
+        assertTrue(
+            task.get("canControl")
+                .getAsBoolean());
+        assertEquals(
+            "teammate",
+            task.get("player")
+                .getAsString());
+        assertEquals(
+            "game-craft",
+            task.get("craftingId")
+                .getAsString());
+        JsonObject result = web.action(user, tile.id.toString(), "cancel", controlInput(task));
+        assertEquals(
+            "cancelled",
+            result.get("status")
+                .getAsString());
+        assertEquals(1, cpu.cancellations);
+        assertEquals(
+            0,
+            web.view(user, tile.id.toString(), "tasks", new JsonObject())
+                .getAsJsonArray("tasks")
+                .size());
+    }
+
+    @Test
+    public void gameStartedOrderCanBePausedAndResumed() throws Exception {
+        ControlCpu cpu = runningCpu("game-craft");
+        JsonObject input = controlInput(task());
+        assertEquals(
+            "paused",
+            web.action(user, tile.id.toString(), "pause", input)
+                .get("status")
+                .getAsString());
+        assertTrue(cpu.isSuspended());
+        assertEquals(
+            "running",
+            web.action(user, tile.id.toString(), "pause", input)
+                .get("status")
+                .getAsString());
+        assertFalse(cpu.isSuspended());
+        assertEquals(0, cpu.cancellations);
+    }
+
+    @Test
+    public void readOnlyAePermissionDisablesControlAndRejectsDirectRequests() throws Exception {
+        ControlCpu cpu = runningCpu("game-craft");
+        secure();
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT));
+        JsonObject task = task();
+        assertFalse(
+            task.get("canControl")
+                .getAsBoolean());
+        assertRejected(controlInput(task), "cancel", "forbidden");
+        assertRejected(controlInput(task), "pause", "forbidden");
+        assertEquals(0, cpu.cancellations);
+        assertFalse(cpu.isSuspended());
+    }
+
+    @Test
+    public void craftPermissionIsRecheckedAfterTaskWasDisplayed() throws Exception {
+        ControlCpu cpu = runningCpu("game-craft");
+        secure();
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT, SecurityPermissions.CRAFT));
+        JsonObject input = controlInput(task());
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT));
+        assertRejected(input, "cancel", "forbidden");
+        assertEquals(0, cpu.cancellations);
+    }
+
+    @Test
+    public void teamAccessIsRecheckedBeforeCancellingGameOrder() throws Exception {
+        ControlCpu cpu = runningCpu("game-craft");
+        JsonObject input = controlInput(task());
+        tile.team = "different-team";
+        assertRejected(input, "cancel", "forbidden");
+        assertEquals(0, cpu.cancellations);
+    }
+
+    @Test
+    public void reusedCpuRejectsStaleCancelAndPauseInsteadOfControllingNewTask() throws Exception {
+        ControlCpu cpu = runningCpu("old-game-craft");
+        JsonObject stale = controlInput(task());
+        cpu.begin("new-game-craft");
+        assertRejected(stale, "cancel", "task_changed");
+        assertRejected(stale, "pause", "task_changed");
+        assertEquals(0, cpu.cancellations);
+        assertFalse(cpu.isSuspended());
+        web.action(user, tile.id.toString(), "cancel", controlInput(task()));
+        assertEquals(1, cpu.cancellations);
+    }
+
+    @Test
+    public void finishedOrForeignCpuCannotBeControlledByOldTaskId() throws Exception {
+        ControlCpu cpu = runningCpu("game-craft");
+        JsonObject input = controlInput(task());
+        cpu.busy = false;
+        assertRejected(input, "cancel", "task_changed");
+        cpu.busy = true;
+        cpus.remove(cpu);
+        assertRejected(input, "cancel", "cpu_unavailable");
+        assertEquals(0, cpu.cancellations);
+    }
+
+    @Test
+    public void missingOrForgedCraftIdDoesNotCancelCurrentTask() throws Exception {
+        ControlCpu cpu = runningCpu("game-craft");
+        JsonObject input = controlInput(task());
+        input.remove("craftingId");
+        assertRejected(input, "cancel", "task_changed");
+        input.addProperty("craftingId", "different-craft");
+        assertRejected(input, "cancel", "task_changed");
+        assertEquals(0, cpu.cancellations);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void webOrderUsesSameNetworkControlPermissionAndStillUpdatesItsHistory() throws Exception {
+        ControlCpu cpu = runningCpu("web-craft");
+        AeWebOrders.Order order = new AeWebOrders.Order();
+        order.data = new JsonObject();
+        order.data.addProperty("id", "web-order");
+        order.data.addProperty("owner", other.uuid.toString());
+        order.data.addProperty("device", tile.id.toString());
+        order.data.addProperty("status", "running");
+        order.data.addProperty("link", "web-craft");
+        order.plan = new AeWebOrders.Plan();
+        order.plan.grid = grid;
+        order.cpu = cpu;
+        order.link = cpu.getLastCraftingLink();
+        ((Map<String, AeWebOrders.Order>) field(AeWebOrders.class, "orders").get(null)).put("web-order", order);
+        JsonObject row = task();
+        assertEquals(
+            "web-order",
+            row.get("id")
+                .getAsString());
+        assertTrue(
+            row.get("canControl")
+                .getAsBoolean());
+        web.action(user, tile.id.toString(), "cancel", controlInput(row));
+        assertEquals("cancelled", AeWebOrders.value(order.data, "status"));
+        assertNull(order.cpu);
+        assertEquals(1, cpu.cancellations);
+    }
+
+    private JsonObject task() throws Exception {
+        return web.view(user, tile.id.toString(), "tasks", new JsonObject())
+            .getAsJsonArray("tasks")
+            .get(0)
+            .getAsJsonObject();
+    }
+
+    private JsonObject controlInput(JsonObject task) {
+        JsonObject input = new JsonObject();
+        input.add("id", task.get("id"));
+        input.add("craftingId", task.get("craftingId"));
+        return input;
+    }
+
+    private void assertRejected(JsonObject input, String action, String error) throws Exception {
+        try {
+            web.action(user, tile.id.toString(), action, input);
+            fail("Unexpected control of current CPU task");
+        } catch (WebFailure expected) {
+            assertEquals(error, expected.getMessage());
+        }
+    }
+
+    private ControlCpu runningCpu(String craftId) throws Exception {
+        ControlCpu cpu = allocate(ControlCpu.class);
+        cpu.begin(craftId);
+        cpus.add(cpu);
+        return cpu;
+    }
+
+    private static final class ControlCpu extends CraftingCPUCluster {
+
+        private boolean busy;
+        private int cancellations;
+
+        private ControlCpu() {
+            super(null, null);
+        }
+
+        void begin(String craftId) {
+            net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+            tag.setString("CraftID", craftId);
+            tag.setBoolean("standalone", true);
+            tag.setBoolean("req", false);
+            myLastLink = new CraftingLink(tag, this);
+            busy = true;
+        }
+
+        @Override
+        public boolean isBusy() {
+            return busy;
+        }
+
+        @Override
+        public String getName() {
+            return "CPU 测试";
+        }
+
+        @Override
+        public long getAvailableStorage() {
+            return 1024;
+        }
+
+        @Override
+        public int getCoProcessors() {
+            return 1;
+        }
+
+        @Override
+        public long getRemainingItemCount() {
+            return 10;
+        }
+
+        @Override
+        public long getStartItemCount() {
+            return 20;
+        }
+
+        @Override
+        public long getElapsedTime() {
+            return 1;
+        }
+
+        @Override
+        public String getSourcePlayer() {
+            return "teammate";
+        }
+
+        @Override
+        public IAEStack<?> getFinalMultiOutput() {
+            return null;
+        }
+
+        @Override
+        public void cancel() {
+            myLastLink.cancel();
+            myLastLink = null;
+            busy = false;
+            cancellations++;
+        }
+    }
+
     private void secure() {
         providers.add(proxy(ISecurityProvider.class, (method, args) -> {
             if (method.equals("isSecurityEnabled")) return securityEnabled;
@@ -400,6 +669,11 @@ public class AeWebAccessTest {
             @Override
             public IGrid getGrid() {
                 return grid;
+            }
+
+            @Override
+            public ICraftingGrid getCrafting() {
+                return grid.getCache(ICraftingGrid.class);
             }
         });
         world.tiles.put(x, result);

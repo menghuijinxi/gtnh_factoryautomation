@@ -1,0 +1,438 @@
+package dev.gtnh.factoryautomation.ae.web;
+
+import static org.junit.Assert.*;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
+
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+
+import appeng.api.config.Actionable;
+import appeng.api.networking.crafting.ICraftingJob;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IItemList;
+import appeng.crafting.MECraftingInventory;
+import appeng.util.item.AEFluidStack;
+import appeng.util.item.AEItemStack;
+import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
+import dev.gtnh.portprobe.api.web.WebCatalog;
+
+/** Exercise AE's actual starting inventory and stack lists, without consuming items or submitting a job. */
+public class AeWebPlanTest {
+
+    private static final Map<String, Object> seededBlocks = new LinkedHashMap<>();
+    private static final Map<String, Object> seededItems = new LinkedHashMap<>();
+    private static Object previousLoader, previousSide;
+
+    @BeforeClass
+    public static void initializeVanilla() throws Exception {
+        ToolBagTestItems.initializeVanillaHelper();
+        previousSide = field(cpw.mods.fml.relauncher.FMLRelaunchLog.class, "side").get(null);
+        field(cpw.mods.fml.relauncher.FMLRelaunchLog.class, "side").set(null, cpw.mods.fml.relauncher.Side.SERVER);
+        previousLoader = field(cpw.mods.fml.common.Loader.class, "instance").get(null);
+        if (previousLoader == null) {
+            Object loader = allocate(cpw.mods.fml.common.Loader.class);
+            Object controller = allocate(cpw.mods.fml.common.LoadController.class);
+            cpw.mods.fml.common.ModMetadata metadata = new cpw.mods.fml.common.ModMetadata();
+            metadata.modId = "web_plan_test";
+            metadata.name = "Web plan test";
+            field(cpw.mods.fml.common.LoadController.class, "activeContainer")
+                .set(controller, new cpw.mods.fml.common.DummyModContainer(metadata));
+            field(cpw.mods.fml.common.LoadController.class, "activeModList")
+                .set(controller, java.util.Collections.emptyList());
+            field(cpw.mods.fml.common.Loader.class, "namedMods").set(loader, java.util.Collections.emptyMap());
+            field(cpw.mods.fml.common.Loader.class, "modController").set(loader, controller);
+            field(cpw.mods.fml.common.Loader.class, "instance").set(null, loader);
+        }
+        // Native AE test stacks and Forge's ore/fluid registries require vanilla bootstrap fixtures.
+        // Restore every seeded static field after this class, as the existing native crafting tests do.
+        for (String name : new String[] { "fire", "water", "lava" }) {
+            if (Blocks.class.getDeclaredField(name)
+                .get(null) != null) continue;
+            Block block = name.equals("fire") ? new net.minecraft.block.BlockFire() {}.setBlockName(name)
+                : new Block(name.equals("water") ? Material.water : Material.lava) {}.setBlockName(name);
+            int id = 3870 + seededBlocks.size();
+            java.lang.reflect.Method register = Block.blockRegistry.getClass()
+                .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+            register.setAccessible(true);
+            register.invoke(Block.blockRegistry, id, "web_plan_test:" + name, block);
+            register = Item.itemRegistry.getClass()
+                .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+            register.setAccessible(true);
+            register.invoke(Item.itemRegistry, id, "web_plan_test:" + name, new ItemBlock(block));
+            seededBlocks.put(name, null);
+            setBlock(name, block);
+        }
+        Item dummy = ToolBagTestItems.register(new Item());
+        for (java.lang.reflect.Field target : Items.class.getDeclaredFields()) {
+            if (!Item.class.isAssignableFrom(target.getType()) || target.get(null) != null) continue;
+            seededItems.put(target.getName(), null);
+            setStatic(Items.class, target.getName(), dummy);
+        }
+        for (java.lang.reflect.Field target : Blocks.class.getDeclaredFields()) {
+            if (!Block.class.isAssignableFrom(target.getType()) || target.get(null) != null) continue;
+            seededBlocks.put(target.getName(), null);
+            setBlock(target.getName(), Blocks.fire);
+        }
+    }
+
+    @AfterClass
+    public static void restoreVanilla() throws Exception {
+        for (Map.Entry<String, Object> entry : seededBlocks.entrySet()) setBlock(entry.getKey(), entry.getValue());
+        for (Map.Entry<String, Object> entry : seededItems.entrySet())
+            setStatic(Items.class, entry.getKey(), entry.getValue());
+        field(cpw.mods.fml.common.Loader.class, "instance").set(null, previousLoader);
+        field(cpw.mods.fml.relauncher.FMLRelaunchLog.class, "side").set(null, previousSide);
+    }
+
+    private static void setBlock(String name, Object value) throws Exception {
+        setStatic(Blocks.class, name, value);
+    }
+
+    private static java.lang.reflect.Field field(Class<?> type, String name) throws Exception {
+        java.lang.reflect.Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    private static Object allocate(Class<?> type) throws Exception {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        return unsafe.getMethod("allocateInstance", Class.class)
+            .invoke(field(unsafe, "theUnsafe").get(null), type);
+    }
+
+    private static void setStatic(Class<?> type, String name, Object value) throws Exception {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        java.lang.reflect.Field field = unsafe.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        Object instance = field.get(null);
+        java.lang.reflect.Field target = type.getDeclaredField(name);
+        Object base = unsafe.getMethod("staticFieldBase", java.lang.reflect.Field.class)
+            .invoke(instance, target);
+        long offset = (Long) unsafe.getMethod("staticFieldOffset", java.lang.reflect.Field.class)
+            .invoke(instance, target);
+        unsafe.getMethod("putObject", Object.class, long.class, Object.class)
+            .invoke(instance, base, offset, value);
+    }
+
+    @Test
+    public void simulationSeparatesPartialAndAbsentStockFromCraftableIntermediates() {
+        IAEItemStack partial = item(64), absent = item(8), intermediate = item(0);
+        intermediate.setCraftable(true)
+            .setCountRequestable(16);
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(
+            partial.copy()
+                .setStackSize(12),
+            Actionable.MODULATE);
+        JsonObject result = materials(true, storage, partial, absent, intermediate);
+        JsonObject partialRow = row(result, partial), absentRow = row(result, absent),
+            craftRow = row(result, intermediate);
+        assertEquals(
+            "64",
+            partialRow.get("required")
+                .getAsString());
+        assertEquals(
+            "12",
+            partialRow.get("stored")
+                .getAsString());
+        assertEquals(
+            "52",
+            partialRow.get("missingAmount")
+                .getAsString());
+        assertTrue(
+            partialRow.get("missing")
+                .getAsBoolean());
+        assertEquals(
+            "0",
+            absentRow.get("stored")
+                .getAsString());
+        assertEquals(
+            "8",
+            absentRow.get("missingAmount")
+                .getAsString());
+        assertEquals(
+            "16",
+            craftRow.get("craft")
+                .getAsString());
+        assertEquals(
+            "0",
+            craftRow.get("missingAmount")
+                .getAsString());
+        assertFalse(
+            craftRow.get("missing")
+                .getAsBoolean());
+        assertEquals(
+            2,
+            result.get("missingTypes")
+                .getAsInt());
+        assertTrue(
+            result.get("missingKnown")
+                .getAsBoolean());
+        JsonArray rows = result.getAsJsonArray("materials");
+        assertTrue(
+            rows.get(0)
+                .getAsJsonObject()
+                .get("missing")
+                .getAsBoolean());
+        assertTrue(
+            rows.get(1)
+                .getAsJsonObject()
+                .get("missing")
+                .getAsBoolean());
+        assertFalse(
+            rows.get(2)
+                .getAsJsonObject()
+                .get("missing")
+                .getAsBoolean());
+    }
+
+    @Test
+    public void repeatedPreviewDoesNotConsumeSnapshotOrMutateThePlan() {
+        IAEItemStack ingredient = item(100);
+        ingredient.setCraftable(true)
+            .setCountRequestable(24);
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(
+            ingredient.copy()
+                .setStackSize(40),
+            Actionable.MODULATE);
+        JsonObject first = materials(true, storage, ingredient), second = materials(true, storage, ingredient);
+        assertEquals(first, second);
+        assertEquals(
+            40,
+            storage.extractItems(ingredient, Actionable.SIMULATE)
+                .getStackSize());
+        assertEquals(100, ingredient.getStackSize());
+        assertEquals(24, ingredient.getCountRequestable());
+        assertTrue(ingredient.isCraftable());
+    }
+
+    @Test
+    public void successfulPlanDoesNotReportEveryPlannedCraftAsMissing() {
+        IAEItemStack ingredient = item(8), intermediate = item(0);
+        intermediate.setCraftable(true)
+            .setCountRequestable(16);
+        JsonObject result = materials(false, null, ingredient, intermediate);
+        assertEquals(
+            "8",
+            row(result, ingredient).get("stored")
+                .getAsString());
+        assertEquals(
+            "0",
+            row(result, ingredient).get("missingAmount")
+                .getAsString());
+        assertEquals(
+            "16",
+            row(result, intermediate).get("craft")
+                .getAsString());
+        assertEquals(
+            0,
+            result.get("missingTypes")
+                .getAsInt());
+        assertTrue(
+            result.get("missingKnown")
+                .getAsBoolean());
+    }
+
+    @Test
+    public void shortageNumbersRetainLongPrecision() {
+        IAEItemStack ingredient = item(Long.MAX_VALUE);
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(
+            ingredient.copy()
+                .setStackSize(1),
+            Actionable.MODULATE);
+        JsonObject result = materials(true, storage, ingredient);
+        JsonObject row = row(result, ingredient);
+        assertEquals(
+            "9223372036854775807",
+            row.get("required")
+                .getAsString());
+        assertEquals(
+            "1",
+            row.get("stored")
+                .getAsString());
+        assertEquals(
+            "9223372036854775806",
+            row.get("missingAmount")
+                .getAsString());
+    }
+
+    @Test
+    public void fluidShortageIsComputedInMillibuckets() {
+        Fluid fluid = new Fluid("web_plan_shortage_test");
+        FluidRegistry.registerFluid(fluid);
+        IAEStack<?> ingredient = AEFluidStack.create(new FluidStack(fluid, 1440));
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(
+            ingredient.copy()
+                .setStackSize(1000),
+            Actionable.MODULATE);
+        JsonObject result = materials(true, storage, ingredient);
+        JsonObject row = result.getAsJsonArray("materials")
+            .get(0)
+            .getAsJsonObject();
+        assertTrue(
+            row.get("fluid")
+                .getAsBoolean());
+        assertEquals(
+            "1000",
+            row.get("stored")
+                .getAsString());
+        assertEquals(
+            "440",
+            row.get("missingAmount")
+                .getAsString());
+    }
+
+    @Test
+    public void stockOfAnotherNbtVariantCannotSatisfyARequirement() {
+        ItemStack requested = ToolBagTestItems.ordinary(8), other = requested.copy();
+        requested.setTagCompound(new NBTTagCompound());
+        requested.getTagCompound()
+            .setString("material", "first");
+        other.setTagCompound(new NBTTagCompound());
+        other.getTagCompound()
+            .setString("material", "second");
+        IAEItemStack ingredient = AEItemStack.create(requested);
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(AEItemStack.create(other), Actionable.MODULATE);
+        JsonObject result = materials(true, storage, ingredient);
+        assertEquals(
+            "0",
+            row(result, ingredient).get("stored")
+                .getAsString());
+        assertEquals(
+            "8",
+            row(result, ingredient).get("missingAmount")
+                .getAsString());
+    }
+
+    @Test
+    public void unavailableSnapshotDoesNotInventStockOrShortages() {
+        JsonObject result = materials(true, null, item(8));
+        JsonObject row = result.getAsJsonArray("materials")
+            .get(0)
+            .getAsJsonObject();
+        assertFalse(
+            result.get("missingKnown")
+                .getAsBoolean());
+        assertFalse(row.has("stored"));
+        assertFalse(row.has("missingAmount"));
+        assertEquals(
+            "8",
+            row.get("required")
+                .getAsString());
+    }
+
+    @Test
+    public void boundedMaterialResponseKeepsShortagesAheadOfStockedItems() {
+        Item item = ToolBagTestItems.register(new Item().setHasSubtypes(true));
+        List<IAEStack<?>> ingredients = new ArrayList<>();
+        MECraftingInventory storage = new MECraftingInventory();
+        for (int meta = 0; meta < 2050; meta++) {
+            IAEItemStack ingredient = AEItemStack.create(new ItemStack(item, 10, meta));
+            ingredients.add(ingredient);
+            if (meta != 2049) storage.injectItems(ingredient.copy(), Actionable.MODULATE);
+        }
+        JsonObject result = materials(true, storage, ingredients.toArray(new IAEStack<?>[0]));
+        assertEquals(
+            2050,
+            result.get("materialTypes")
+                .getAsInt());
+        assertEquals(
+            2048,
+            result.getAsJsonArray("materials")
+                .size());
+        assertEquals(
+            1,
+            result.get("missingTypes")
+                .getAsInt());
+        assertTrue(
+            result.get("truncated")
+                .getAsBoolean());
+        assertFalse(
+            result.get("missingTruncated")
+                .getAsBoolean());
+        assertEquals(
+            "10",
+            result.getAsJsonArray("materials")
+                .get(0)
+                .getAsJsonObject()
+                .get("missingAmount")
+                .getAsString());
+        assertEquals(
+            2049,
+            result.getAsJsonArray("materials")
+                .get(0)
+                .getAsJsonObject()
+                .get("meta")
+                .getAsInt());
+    }
+
+    private static IAEItemStack item(long count) {
+        return AEItemStack.create(ToolBagTestItems.ordinary(1))
+            .setStackSize(count);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static JsonObject materials(boolean simulation, MECraftingInventory storage, IAEStack<?>... ingredients) {
+        ICraftingJob<?> job = (ICraftingJob<?>) Proxy.newProxyInstance(
+            ICraftingJob.class.getClassLoader(),
+            new Class<?>[] { ICraftingJob.class },
+            (proxy, method, args) -> {
+                switch (method.getName()) {
+                    case "isSimulation":
+                        return simulation;
+                    case "getStorageAtBeginning":
+                        assertTrue("Successful plans should not query starting stock", simulation);
+                        return storage;
+                    case "populatePlan":
+                        IItemList<IAEStack<?>> list = (IItemList<IAEStack<?>>) args[0];
+                        Arrays.stream(ingredients)
+                            .forEach(stack -> list.add(stack.copy()));
+                        return null;
+                    default:
+                        throw new AssertionError(method.getName());
+                }
+            });
+        JsonObject result = new JsonObject();
+        AeWebOrders.populateMaterials(result, job);
+        return result;
+    }
+
+    private static JsonObject row(JsonObject result, IAEItemStack ingredient) {
+        String key = WebCatalog.key(ingredient.getItemStack());
+        for (com.google.gson.JsonElement element : result.getAsJsonArray("materials")) {
+            JsonObject row = element.getAsJsonObject();
+            if (key.equals(
+                row.get("key")
+                    .getAsString()))
+                return row;
+        }
+        throw new AssertionError("Missing ingredient " + key);
+    }
+}

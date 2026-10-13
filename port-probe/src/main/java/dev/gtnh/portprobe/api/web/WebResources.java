@@ -38,6 +38,9 @@ public final class WebResources {
         public final boolean cube;
         public final int overlayColor;
         public final double thickness;
+        public final boolean pipe;
+        public final String side;
+        public final int sideColor;
 
         public Sprite(String base, String fallback, String overlay, int color, boolean cube) {
             this(base, fallback, overlay, color, cube, 0xffffff, 1);
@@ -45,6 +48,11 @@ public final class WebResources {
 
         public Sprite(String base, String fallback, String overlay, int color, boolean cube, int overlayColor,
             double thickness) {
+            this(base, fallback, overlay, color, cube, overlayColor, thickness, false, null, 0xffffff);
+        }
+
+        private Sprite(String base, String fallback, String overlay, int color, boolean cube, int overlayColor,
+            double thickness, boolean pipe, String side, int sideColor) {
             this.base = base;
             this.fallback = fallback;
             this.overlay = overlay;
@@ -52,6 +60,24 @@ public final class WebResources {
             this.cube = cube;
             this.overlayColor = overlayColor;
             this.thickness = Math.max(.125, Math.min(1, thickness));
+            this.pipe = pipe;
+            this.side = side;
+            this.sideColor = sideColor;
+        }
+
+        /** Horizontal inventory pipe; null side reuses the end texture for bare wires. */
+        public static Sprite pipe(Sprite end, String side, int sideColor, double thickness) {
+            return new Sprite(
+                end.base,
+                end.fallback,
+                end.overlay,
+                end.color,
+                true,
+                end.overlayColor,
+                thickness,
+                true,
+                side,
+                sideColor);
         }
 
         String key() {
@@ -66,7 +92,13 @@ public final class WebResources {
                 + "|"
                 + overlayColor
                 + "|"
-                + thickness;
+                + thickness
+                + "|"
+                + pipe
+                + "|"
+                + side
+                + "|"
+                + sideColor;
         }
     }
 
@@ -220,6 +252,8 @@ public final class WebResources {
             }
         }
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        // Invalidate browser PNG caches even if all installed resource JARs are unchanged.
+        digest.update("web-icons-horizontal-pipe-aa128-v1".getBytes(StandardCharsets.UTF_8));
         for (Path source : new java.util.LinkedHashSet<>(sources)) {
             synchronized (WebResources.class) {
                 if (capturedGeneration != generation) return "starting";
@@ -435,8 +469,12 @@ public final class WebResources {
     }
 
     private static byte[] png(Sprite sprite) throws Exception {
-        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        // Render at 4x the delivered 128px resolution, keeping the original texels sharp.
+        // Area averaging in premultiplied alpha smooths silhouettes without dark transparent fringes.
+        BufferedImage image = new BufferedImage(512, 512, BufferedImage.TYPE_INT_ARGB_PRE);
         Graphics2D g = image.createGraphics();
+        g.scale(8, 8);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         BufferedImage base = sprite == null ? null : load(sprite.base);
         if (base == null && sprite != null) base = load(sprite.fallback);
@@ -455,7 +493,12 @@ public final class WebResources {
                 layers.drawImage(tint(overlay, sprite.overlayColor), 0, 0, base.getWidth(), base.getHeight(), null);
                 layers.dispose();
             }
-            if (sprite.cube) {
+            if (sprite.pipe) {
+                BufferedImage side = load(sprite.side);
+                if (side == null) side = base;
+                else side = tint(side, sprite.sideColor);
+                pipe(g, base, side, sprite.thickness);
+            } else if (sprite.cube) {
                 // Equal projected edge lengths; fit the entire cube inside the transparent canvas.
                 double d = 48.0 / Math.sqrt(3), w = sprite.thickness, top = (64 - d * (1 + w)) / 2,
                     s = 24.0 * w / base.getWidth(), v = d * w / 2 / base.getWidth(), h = d / base.getWidth();
@@ -466,8 +509,70 @@ public final class WebResources {
         }
         g.dispose();
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        ImageIO.write(image, "png", output);
+        ImageIO.write(downsample(image), "png", output);
         return output.toByteArray();
+    }
+
+    private static void pipe(Graphics2D g, BufferedImage end, BufferedImage side, double thickness) {
+        // MetaPipeEntity.renderInInventory bounds: full X, centered Y/Z of getThickness().
+        // RenderItem's 45deg Y / 210deg X puts the long axis upwards to the right, with a 1:2 slope.
+        Graphics2D faces = (Graphics2D) g.create();
+        faces.translate(64, 0);
+        faces.scale(-1, 1);
+        double w = thickness, a = 24, v = 12, h = a * Math.sqrt(1.5);
+        double x = 32 - a * (1 - w) / 2, y = 32 - v * (1 + w) / 2 - h * w / 2;
+        double min = (1 - w) / 2, max = (1 + w) / 2;
+        face(faces, side, 0, min, 1, max, a, v, -a * w, v * w, x, y);
+        face(faces, tint(side, 0xbebebe), 0, min, 1, max, a, v, 0, h * w, x - a * w, y + v * w);
+        face(faces, tint(end, 0x969696), min, min, max, max, a * w, -v * w, 0, h * w, x + a * (1 - w), y + v * (1 + w));
+        faces.dispose();
+    }
+
+    private static void face(Graphics2D g, BufferedImage texture, double u0, double v0, double u1, double v1, double ux,
+        double uy, double vx, double vy, double x, double y) {
+        // Crop the same UV range as RenderBlocks; do not stretch the entire insulation end onto a thin pipe.
+        double width = texture.getWidth(), height = texture.getHeight();
+        AffineTransform transform = new AffineTransform(
+            ux / ((u1 - u0) * width),
+            uy / ((u1 - u0) * width),
+            vx / ((v1 - v0) * height),
+            vy / ((v1 - v0) * height),
+            x,
+            y);
+        java.awt.geom.Path2D outline = new java.awt.geom.Path2D.Double();
+        outline.moveTo(x, y);
+        outline.lineTo(x + ux, y + uy);
+        outline.lineTo(x + ux + vx, y + uy + vy);
+        outline.lineTo(x + vx, y + vy);
+        outline.closePath();
+        java.awt.Shape previous = g.getClip();
+        g.clip(outline);
+        transform.translate(-u0 * width, -v0 * height);
+        g.drawImage(texture, transform, null);
+        g.setClip(previous);
+    }
+
+    private static BufferedImage downsample(BufferedImage source) {
+        int scale = 4, size = source.getWidth() / scale, samples = scale * scale;
+        BufferedImage out = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB_PRE);
+        int[] input = ((java.awt.image.DataBufferInt) source.getRaster()
+            .getDataBuffer()).getData();
+        int[] output = ((java.awt.image.DataBufferInt) out.getRaster()
+            .getDataBuffer()).getData();
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
+            int a = 0, r = 0, green = 0, b = 0;
+            for (int dy = 0; dy < scale; dy++) for (int dx = 0; dx < scale; dx++) {
+                int p = input[(y * scale + dy) * source.getWidth() + x * scale + dx];
+                a += p >>> 24;
+                r += p >> 16 & 255;
+                green += p >> 8 & 255;
+                b += p & 255;
+            }
+            output[y * size + x] = ((a + samples / 2) / samples << 24) | ((r + samples / 2) / samples << 16)
+                | ((green + samples / 2) / samples << 8)
+                | (b + samples / 2) / samples;
+        }
+        return out;
     }
 
     public static synchronized void close() {

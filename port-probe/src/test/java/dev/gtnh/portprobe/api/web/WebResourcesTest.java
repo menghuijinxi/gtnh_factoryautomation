@@ -80,7 +80,7 @@ public class WebResourcesTest {
                             null,
                             0xffffff,
                             false))));
-            assertEquals(0xff00ff00, rendered.getRGB(32, 32));
+            assertEquals(0xff00ff00, rendered.getRGB(64, 64));
         } finally {
             WebResources.close();
         }
@@ -125,22 +125,56 @@ public class WebResourcesTest {
                             "assets/example/textures/items/overlay.png",
                             0x804020,
                             false))));
-            assertEquals(0xff804020, flat.getRGB(12, 12));
-            assertEquals(0xff0000ff, flat.getRGB(32, 32));
+            assertEquals(0xff804020, flat.getRGB(24, 24));
+            assertEquals(0xff0000ff, flat.getRGB(64, 64));
             assertEquals(0, flat.getRGB(0, 0));
             BufferedImage cube = ImageIO.read(
                 new ByteArrayInputStream(
                     (byte[]) render.invoke(null, new WebResources.Sprite(path, null, null, 0xffffff, true))));
-            int minX = 64, maxX = 0, minY = 64, maxY = 0;
-            for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) if ((cube.getRGB(x, y) >>> 24) > 0) {
+            assertEquals(128, cube.getWidth());
+            int minX = 128, maxX = 0, minY = 128, maxY = 0;
+            for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) if ((cube.getRGB(x, y) >>> 24) > 0) {
                 minX = Math.min(minX, x);
                 maxX = Math.max(maxX, x);
                 minY = Math.min(minY, y);
                 maxY = Math.max(maxY, y);
             }
-            assertTrue(minX > 0 && minY > 0 && maxX < 63 && maxY < 63);
-            assertEquals(48, maxX - minX + 1, 1);
-            assertEquals(48 * 2 / Math.sqrt(3), maxY - minY + 1, 1.5);
+            assertTrue(minX > 0 && minY > 0 && maxX < 127 && maxY < 127);
+            assertEquals(96, maxX - minX + 1, 1);
+            assertEquals(96 * 2 / Math.sqrt(3), maxY - minY + 1, 1.5);
+            assertTrue("Cube silhouette must contain antialiased coverage", fractionalAlpha(cube) > 100);
+            BufferedImage cable = ImageIO.read(
+                new ByteArrayInputStream(
+                    (byte[]) render.invoke(
+                        null,
+                        WebResources.Sprite.pipe(
+                            new WebResources.Sprite(path, null, null, 0xff0000, true),
+                            "assets/example/textures/items/overlay.png",
+                            0xffffff,
+                            .25))));
+            // Transparent side textures deliberately isolate the end: its dimensions must both follow thickness.
+            assertEquals("Only the end is red", 0xff960000, cable.getRGB(39, 76));
+            BufferedImage wire = ImageIO.read(
+                new ByteArrayInputStream(
+                    (byte[]) render.invoke(
+                        null,
+                        WebResources.Sprite
+                            .pipe(new WebResources.Sprite(path, null, null, 0xffffff, true), null, 0xffffff, .25))));
+            int[] bounds = bounds(wire);
+            assertEquals(60, bounds[2] - bounds[0] + 1, 1);
+            assertTrue(
+                "Wire extends horizontally instead of standing upright",
+                bounds[2] - bounds[0] > bounds[3] - bounds[1]);
+            assertTrue("Inventory wire rises towards the right", alphaCenterY(wire, 42) > alphaCenterY(wire, 86));
+            assertTrue("Wire silhouette must contain antialiased coverage", fractionalAlpha(wire) > 100);
+            // UV clipping must preserve the centered end, rather than scaling outer insulation onto the pipe.
+            BufferedImage clipped = ImageIO.read(
+                new ByteArrayInputStream(
+                    (byte[]) render.invoke(
+                        null,
+                        WebResources.Sprite
+                            .pipe(new WebResources.Sprite(path, null, null, 0xffffff, true), path, 0xffffff, .25))));
+            assertArrayEquals(bounds, bounds(clipped));
             Path out = java.nio.file.Paths.get("build/verification");
             Files.createDirectories(out);
             ImageIO.write(
@@ -157,5 +191,36 @@ public class WebResourcesTest {
             WebResources.close();
             Files.deleteIfExists(jar);
         }
+    }
+
+    private static int fractionalAlpha(BufferedImage image) {
+        int n = 0;
+        for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) {
+            int alpha = image.getRGB(x, y) >>> 24;
+            if (alpha > 0 && alpha < 255) n++;
+        }
+        return n;
+    }
+
+    private static double alphaCenterY(BufferedImage image, int x) {
+        double coverage = 0, weightedY = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            int alpha = image.getRGB(x, y) >>> 24;
+            coverage += alpha;
+            weightedY += alpha * y;
+        }
+        return weightedY / coverage;
+    }
+
+    private static int[] bounds(BufferedImage image) {
+        int[] result = { image.getWidth(), image.getHeight(), 0, 0 };
+        for (int y = 0; y < image.getHeight(); y++)
+            for (int x = 0; x < image.getWidth(); x++) if ((image.getRGB(x, y) >>> 24) > 0) {
+                result[0] = Math.min(result[0], x);
+                result[1] = Math.min(result[1], y);
+                result[2] = Math.max(result[2], x);
+                result[3] = Math.max(result[3], y);
+            }
+        return result;
     }
 }

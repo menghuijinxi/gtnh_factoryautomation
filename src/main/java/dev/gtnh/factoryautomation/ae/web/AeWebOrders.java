@@ -14,6 +14,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import appeng.api.AEApi;
+import appeng.api.config.Actionable;
 import appeng.api.config.CraftingAllow;
 import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGrid;
@@ -25,6 +26,7 @@ import appeng.api.storage.data.IAEStack;
 import appeng.api.storage.data.IItemList;
 import appeng.api.util.CraftCancelListener;
 import appeng.api.util.CraftCompleteListener;
+import appeng.crafting.MECraftingInventory;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.util.item.AEItemStack;
 import dev.gtnh.portprobe.api.web.WebCatalog;
@@ -210,29 +212,63 @@ final class AeWebOrders {
                     plan.job.getOutput()
                         .getStackSize()));
             data.addProperty("error", plan.job.getErrorMessage());
-            IItemList<IAEStack<?>> list = AEApi.instance()
-                .storage()
-                .createAEStackList();
-            plan.job.populatePlan(list);
-            JsonArray materials = new JsonArray();
-            for (IAEStack<?> stack : list) {
-                if (materials.size() >= 2048) {
-                    data.addProperty("truncated", true);
-                    break;
-                }
-                JsonObject row = AeWebServer.describe(stack, stack.getStackSize());
-                row.addProperty("stored", Long.toString(stack.getStackSize()));
-                row.addProperty("craft", Long.toString(stack.getCountRequestable()));
-                row.addProperty("missing", stack.isCraftable());
-                materials.add(row);
-            }
-            data.add("materials", materials);
+            populateMaterials(data, plan.job);
             plan.chain = AeWebChain.snapshot(plan.job);
             plan.data = data;
         }
         JsonObject result = copy(plan.data);
         result.add("cpus", AeWebServer.cpuRows(tile));
         return result;
+    }
+
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    static void populateMaterials(JsonObject data, ICraftingJob<?> job) {
+        IItemList<IAEStack<?>> list = AEApi.instance()
+            .storage()
+            .createAEStackList();
+        job.populatePlan(list);
+        boolean simulation = job.isSimulation();
+        MECraftingInventory storage = simulation ? job.getStorageAtBeginning() : null;
+        boolean known = !simulation || storage != null;
+        List<JsonObject> missingRows = new ArrayList<>(), otherRows = new ArrayList<>();
+        int total = 0, missingTypes = 0;
+        for (IAEStack<?> stack : list) {
+            total++;
+            long required = Math.max(0, stack.getStackSize()), stored = required;
+            if (simulation && storage != null && required > 0) {
+                // Match ContainerCraftConfirm: consult the job's immutable starting snapshot, never live stock.
+                // SIMULATE and a reset copy preserve both the snapshot and populated plan for CPU submission.
+                IAEStack request = stack.copy();
+                request.reset();
+                request.setStackSize(required);
+                IAEStack<?> available = storage.extractItems(request, Actionable.SIMULATE);
+                stored = available == null ? 0 : Math.max(0, Math.min(required, available.getStackSize()));
+            }
+            long missing = known ? required - stored : 0;
+            if (missing > 0) missingTypes++;
+            List<JsonObject> rows = missing > 0 ? missingRows : otherRows;
+            if (rows.size() >= 2048) continue;
+            JsonObject row = AeWebServer.describe(stack, required);
+            row.addProperty("required", Long.toString(required));
+            if (known) row.addProperty("stored", Long.toString(stored));
+            row.addProperty("craft", Long.toString(Math.max(0, stack.getCountRequestable())));
+            row.addProperty("missing", missing > 0);
+            if (known) row.addProperty("missingAmount", Long.toString(missing));
+            rows.add(row);
+        }
+        JsonArray materials = new JsonArray();
+        // Bound the response while reserving all visible slots for shortages before other ingredients.
+        for (JsonObject row : missingRows) materials.add(row);
+        for (JsonObject row : otherRows) {
+            if (materials.size() >= 2048) break;
+            materials.add(row);
+        }
+        data.add("materials", materials);
+        data.addProperty("materialTypes", total);
+        data.addProperty("missingTypes", missingTypes);
+        data.addProperty("missingKnown", known);
+        data.addProperty("truncated", total > materials.size());
+        data.addProperty("missingTruncated", missingTypes > missingRows.size());
     }
 
     static JsonObject submit(WebUser user, TileWebInterface tile, JsonObject input) throws Exception {
@@ -396,24 +432,49 @@ final class AeWebOrders {
     }
 
     static JsonObject control(WebUser user, TileWebInterface tile, String action, JsonObject input) throws Exception {
-        Order order = orders.get(WebJson.text(input, "id", ""));
+        if (!AeWebServer.allowed(tile, user, SecurityPermissions.CRAFT)) throw new WebFailure(403, "forbidden");
+        String id = WebJson.text(input, "id", "");
+        Order order = orders.get(id);
         if (order != null) observe(order);
-        if (order == null || !value(order.data, "owner").equals(user.uuid.toString())
-            || !sameNetwork(order, tile)
-            || !tracksCpu(order)
-            || !AeWebServer.crafting(tile)
-                .getCpus()
-                .contains(order.cpu))
-            throw new WebFailure(403, "forbidden");
-        CraftingCPUCluster cpu = (CraftingCPUCluster) order.cpu;
+        ICraftingCPU target;
+        if (order != null) {
+            if (!sameNetwork(order, tile) || !tracksCpu(order)
+                || !AeWebServer.crafting(tile)
+                    .getCpus()
+                    .contains(order.cpu))
+                throw new WebFailure(409, "task_changed");
+            target = order.cpu;
+        } else {
+            target = AeWebServer.cpu(tile, id);
+        }
+        ICraftingLink link = activeLink(target);
+        // A CPU ID identifies the machine, not its current task. Reject stale page actions after reuse.
+        if (link == null || !link.getCraftingID()
+            .equals(WebJson.text(input, "craftingId", ""))) throw new WebFailure(409, "task_changed");
+        CraftingCPUCluster cpu = (CraftingCPUCluster) target;
+        JsonObject result = order == null ? new JsonObject() : copy(order.data);
+        result.addProperty("id", id);
+        result.addProperty("cpu", AeWebServer.cpuId(cpu));
+        result.addProperty("craftingId", link.getCraftingID());
         if (action.equals("cancel")) {
             cpu.cancel();
-            finish(order, "cancelled");
+            if (order != null) finish(order, "cancelled");
+            result.addProperty("status", "cancelled");
         } else {
             cpu.setSuspended(!cpu.isSuspended());
-            state(order, cpu.isSuspended() ? "paused" : "running");
+            String status = cpu.isSuspended() ? "paused" : "running";
+            if (order != null) state(order, status);
+            result.addProperty("status", status);
         }
-        return copy(order.data);
+        return order == null ? result : copy(order.data);
+    }
+
+    private static ICraftingLink activeLink(ICraftingCPU cpu) {
+        if (!(cpu instanceof CraftingCPUCluster) || !cpu.isBusy()) return null;
+        CraftingCPUCluster cluster = (CraftingCPUCluster) cpu;
+        if (cluster.isDestroyed()) return null;
+        ICraftingLink link = cluster.getLastCraftingLink();
+        return link == null || link.isDone() || link.isCanceled() ? null : link;
     }
 
     static JsonObject chain(WebUser user, TileWebInterface tile, String id) throws Exception {
@@ -435,13 +496,14 @@ final class AeWebOrders {
         String selected = WebJson.text(parameters, "selected", "");
         String taskFilter = WebJson.text(parameters, "taskFilter", "active");
         String materialFilter = WebJson.text(parameters, "materialFilter", "all");
+        boolean canControl = AeWebServer.allowed(tile, user, SecurityPermissions.CRAFT);
         Map<ICraftingCPU, Order> tracked = new java.util.IdentityHashMap<>();
         for (Order order : orders.values()) if (sameNetwork(order, tile)) {
             observe(order);
             JsonObject row = copy(order.data);
             row.remove("chain");
             boolean attached = tracksCpu(order);
-            row.addProperty("canControl", attached && value(row, "owner").equals(user.uuid.toString()));
+            row.addProperty("canControl", attached && canControl && activeLink(order.cpu) != null);
             if (attached) tracked.put(order.cpu, order);
             rows.add(row);
         }
@@ -462,7 +524,9 @@ final class AeWebOrders {
                 row.addProperty("total", Long.toString(cpu.getStartItemCount()));
                 row.addProperty("elapsed", Long.toString(cpu.getElapsedTime()));
                 row.addProperty("player", cpu.getSourcePlayer());
-                row.addProperty("canControl", order != null && value(order.data, "owner").equals(user.uuid.toString()));
+                ICraftingLink link = activeLink(cpu);
+                row.addProperty("canControl", canControl && link != null);
+                if (link != null) row.addProperty("craftingId", link.getCraftingID());
                 if (cpu.getFinalMultiOutput() != null) row.add(
                     "output",
                     AeWebServer.describe(

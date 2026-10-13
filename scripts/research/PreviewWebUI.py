@@ -46,7 +46,7 @@ ITEMS = [item(*row) for row in [
 ]]
 INTERFACES = [dict(id='interface-1', name='搅拌机 · 网页验证示例', location='16, 64, -8', priority=0, rows=1, rowSize=9,
                    slots=[dict(slot=i, **({'item': ITEMS[9], 'outputs': [ITEMS[i % 5]]} if i < 5 else {})) for i in range(9)])]
-TASK = dict(id='task-1', cpu='cpu-1', cpuName='CPU #1', status='running', output=ITEMS[4], player='本地测试玩家', canControl=True,
+TASK = dict(id='task-1', cpu='cpu-1', craftingId='preview-game-craft-1', cpuName='CPU #1 · 游戏内订单示例', status='running', output=ITEMS[4], player='本地测试玩家', canControl=True,
             total='1000', remaining='600', created=0, materials=[dict(i, stored='128', active='16', pending='96', unfinished=True) for i in ITEMS[:5]])
 
 class Handler(BaseHTTPRequestHandler):
@@ -83,8 +83,8 @@ class Handler(BaseHTTPRequestHandler):
             providers=[dict(INTERFACES[0],id='interface-'+str(i+1),name=name,location=str(16+i*4)+', 64, -8') for i,name in enumerate(['巨型化学反应釜 ['+str(i+1)+']' for i in range(20)])]
             return self.send(dict(interfaces=providers, total=len(providers)))
         if path.endswith('/views/tasks'):
-            rows=list(self.server.preview_orders)+[TASK,dict(TASK,id='task-2',cpuName='CPU #2',output=ITEMS[1],status='paused'),dict(TASK,id='completed-web-example',cpuName='网页订单 · 已完成示例',status='completed',canControl=False,remaining='0',materials=[])]
-            if args.get('taskFilter') == 'active': rows=[r for r in rows if r['status']!='completed']
+            rows=list(self.server.preview_orders)+self.server.preview_tasks+[dict(TASK,id='completed-web-example',cpuName='网页订单 · 已完成示例',status='completed',canControl=False,remaining='0',materials=[])]
+            if args.get('taskFilter') == 'active': rows=[r for r in rows if r['status'] not in ('completed','cancelled')]
             if args.get('q') and args['q'] not in ('luojichuliqi','ljclq'): rows=[r for r in rows if args['q'] in r['output']['name']]
             if args.get('materialFilter') == 'completed': rows=[dict(r,materials=[]) for r in rows]
             return self.send(dict(tasks=rows,total=len(rows),cpus=[]))
@@ -94,8 +94,12 @@ class Handler(BaseHTTPRequestHandler):
                 result.update(interface=args['interface'],slot=int(args.get('slot',0)),expectedKey=ITEMS[9]['key'],inputs=[dict(i,count='1') for i in ITEMS[:4]],outputs=[dict(ITEMS[4],count='4')],crafting=False,substitute=True,beSubstitute=True)
             return self.send(result)
         if path.endswith('/views/plan'):
-            return self.send(dict(status='ready',output=self.server.preview_plans.get(args.get('id'),dict(ITEMS[1],count='64')),bytes='4096',simulation=False,
-                materials=[dict(i,stored='16',craft='48') for i in ITEMS[:3]],
+            materials=[dict(i,required='16',stored='16',craft='48',missing=False,missingAmount='0') for i in ITEMS[:8]]
+            if self.server.preview_missing:
+                materials[0].update(required='64',stored='12',craft='0',missing=True,missingAmount='52')
+                materials[1].update(required='120000000',stored='0',craft='0',missing=True,missingAmount='120000000')
+            return self.send(dict(status='ready',output=self.server.preview_plans.get(args.get('id'),dict(ITEMS[1],count='64')),bytes='23552',simulation=self.server.preview_missing,
+                materials=materials,missingKnown=True,missingTypes=2 if self.server.preview_missing else 0,materialTypes=len(materials),truncated=False,missingTruncated=False,
                 cpus=[dict(id='cpu-1',name='CPU #1 · 本地模拟',bytes='67108864',coprocessors=4,busy=False,playerAllowed=True),
                       dict(id='cpu-busy',name='忙碌 CPU',bytes='67108864',coprocessors=4,busy=True,playerAllowed=True),
                       dict(id='cpu-machine',name='仅机器 CPU',bytes='67108864',coprocessors=4,busy=False,playerAllowed=False)]))
@@ -112,6 +116,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         parameters=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
         # UI simulation only. There is no game connection, account write or real order in this fixture.
+        if self.path.endswith('/actions/cancel') or self.path.endswith('/actions/pause'):
+            row=next((r for r in self.server.preview_tasks if r['id']==parameters.get('id')),None)
+            if not row or not row['canControl'] or row['craftingId']!=parameters.get('craftingId'):
+                self.send_response(409)
+                self.send_header('Content-Type','application/json')
+                self.end_headers()
+                self.wfile.write(b'{"error":"task_changed"}')
+                return
+            if self.path.endswith('/actions/cancel'):
+                row.update(status='cancelled',canControl=False,remaining='0',materials=[])
+            else:
+                row['status']='running' if row['status']=='paused' else 'paused'
+            return self.send(dict(row,preview=True))
         if self.path.endswith('/actions/plan'):
             plan_id='preview-plan-'+str(len(self.server.preview_plans)+1)
             output=next((i for i in ITEMS if i['key']==parameters.get('key')),ITEMS[1])
@@ -125,7 +142,28 @@ class Handler(BaseHTTPRequestHandler):
         self.send(dict(error='preview_read_only'))
 
 if __name__ == '__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--login',action='store_true');parser.add_argument('--port',type=int,default=0);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--login',action='store_true');parser.add_argument('--port',type=int,default=0)
+    parser.add_argument('--rendered-icons',action='store_true',help='Preview headless PNGs generated by the real baseline resource test')
+    parser.add_argument('--missing-materials',action='store_true',help='Preview a simulated craft with partial and entirely missing ingredients')
+    args=parser.parse_args()
+    if args.rendered_icons:
+        icons=[]
+        for name,filename,count,registry,meta in [
+            ('12xLuV超导导线','wire-12x-luv.png',0,'gregtech:gt.blockmachines',0),
+            ('12x硅岩导线','wire-12x-naquadah.png',54,'gregtech:gt.blockmachines',1),
+            ('2x铜绝缘线缆','cable-2x-copper.png',128,'gregtech:gt.blockmachines',2),
+            ('1阶火箭引擎','compat-icon-0.png',16,'GalacticraftCore:item.engine',0),
+            ('16k-ME流体存储元件','compat-icon-1.png',7,'ae2fc:fluid_storage16',0),
+            ('LuV机械方块','compat-icon-2.png',59,'gregtech:gt.blockcasings',6),
+            ('流体纹理示例','compat-icon-4.png',120000000,'example:fluid',0),
+        ]:
+            key=hashlib.sha256(name.encode()).hexdigest()
+            pngs[key]=(ROOT/'build/verification'/filename).read_bytes()
+            icons.append(dict(key=key,name=name,registry=registry,meta=meta,count=str(count),mod=registry.split(':')[0],
+                              icon='/api/v1/icons/'+key,craftable=True,tagged=False,variant='',search=name))
+        ITEMS[:0]=icons
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler);server.login=args.login;server.preview_plans={};server.preview_orders=[]
+    server.preview_missing=args.missing_materials
+    server.preview_tasks=[dict(TASK),dict(TASK,id='task-2',craftingId='preview-game-craft-2',cpuName='CPU #2 · 游戏内订单示例',output=ITEMS[1],status='paused')]
     print('WEB_UI_PREVIEW=http://127.0.0.1:'+str(server.server_port)+'/',flush=True)
     server.serve_forever()

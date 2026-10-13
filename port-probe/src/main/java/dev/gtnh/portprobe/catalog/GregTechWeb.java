@@ -104,24 +104,7 @@ public final class GregTechWeb {
                     .getMetaTileEntity(stack);
                 if (meta == null) return null;
                 if (meta instanceof gregtech.api.metatileentity.implementations.MTECable) {
-                    gregtech.api.metatileentity.implementations.MTECable cable = (gregtech.api.metatileentity.implementations.MTECable) meta;
-                    WebResources.Sprite wire = sprite(
-                        cable.mMaterial.mIconSet.mTextures[gregtech.api.enums.MaterialIconRegistry.IconType.WIRE
-                            .ordinal()],
-                        cable.mMaterial.mRGBa,
-                        true);
-                    if (wire == null) return null;
-                    String insulation = cable.mInsulated
-                        ? "assets/gregtech/textures/blocks/iconsets/INSULATION_" + insulation(cable.mThickNess) + ".png"
-                        : wire.overlay;
-                    return new WebResources.Sprite(
-                        wire.base,
-                        wire.fallback,
-                        insulation,
-                        wire.color,
-                        true,
-                        cable.mInsulated ? 0x404040 : 0xffffff,
-                        cable.mThickNess);
+                    return cableSprite((gregtech.api.metatileentity.implementations.MTECable) meta);
                 }
                 gregtech.api.interfaces.ITexture[][] sides = meta.getInventoryTextures();
                 if (sides == null || sides.length == 0)
@@ -241,6 +224,27 @@ public final class GregTechWeb {
             path(WebCatalog.field(icon, "iconOverlayResource", "overlayResource")),
             rgb == null ? 0xffffff : ((rgb[0] & 255) << 16) | ((rgb[1] & 255) << 8) | (rgb[2] & 255),
             cube);
+    }
+
+    public static WebResources.Sprite cableSprite(gregtech.api.metatileentity.implementations.MTECable cable) {
+        WebResources.Sprite wire = sprite(
+            cable.mMaterial.mIconSet.mTextures[gregtech.api.enums.MaterialIconRegistry.IconType.WIRE.ordinal()],
+            cable.mMaterial.mRGBa,
+            true);
+        if (wire == null) return null;
+        if (!cable.mInsulated) return WebResources.Sprite.pipe(wire, null, 0xffffff, cable.mThickNess);
+        short[] rgba = gregtech.api.enums.Dyes.CABLE_INSULATION.getRGBA();
+        int color = (rgba[0] & 255) << 16 | (rgba[1] & 255) << 8 | rgba[2] & 255;
+        String full = "assets/gregtech/textures/blocks/iconsets/INSULATION_FULL.png";
+        WebResources.Sprite end = new WebResources.Sprite(
+            wire.base,
+            wire.fallback,
+            "assets/gregtech/textures/blocks/iconsets/INSULATION_" + insulation(cable.mThickNess) + ".png",
+            wire.color,
+            true,
+            color,
+            1);
+        return WebResources.Sprite.pipe(end, full, color, cable.mThickNess);
     }
 
     static String insulation(float thickness) {

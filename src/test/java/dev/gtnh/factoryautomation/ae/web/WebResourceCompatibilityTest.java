@@ -148,6 +148,24 @@ public class WebResourceCompatibilityTest {
             png.setAccessible(true);
             Path output = Paths.get("build/verification");
             Files.createDirectories(output);
+            WebResources.Sprite luv = cable(gregtech.api.enums.TextureSet.SET_SHINY, 0x994c00, .625F, false);
+            WebResources.Sprite naquadah = cable(gregtech.api.enums.TextureSet.SET_METALLIC, 0x323232, .625F, false);
+            WebResources.Sprite insulated = cable(gregtech.api.enums.TextureSet.SET_METALLIC, 0xb87333, .375F, true);
+            assertTrue(luv.pipe);
+            assertEquals(.625, luv.thickness, 0);
+            assertNull(luv.side);
+            assertTrue(insulated.side.endsWith("INSULATION_FULL.png"));
+            assertTrue(insulated.overlay.endsWith("INSULATION_SMALL.png"));
+            for (WebResources.Sprite sprite : Arrays.asList(luv, naquadah, insulated)) {
+                assertTrue(WebResources.contains(sprite.base) || WebResources.contains(sprite.fallback));
+                java.awt.image.BufferedImage icon = javax.imageio.ImageIO
+                    .read(new java.io.ByteArrayInputStream((byte[]) png.invoke(null, sprite)));
+                assertEquals(128, icon.getWidth());
+                assertEquals(128, icon.getHeight());
+            }
+            Files.write(output.resolve("wire-12x-luv.png"), (byte[]) png.invoke(null, luv));
+            Files.write(output.resolve("wire-12x-naquadah.png"), (byte[]) png.invoke(null, naquadah));
+            Files.write(output.resolve("cable-2x-copper.png"), (byte[]) png.invoke(null, insulated));
             int n = 0;
             for (WebResources.Sprite sprite : Arrays.asList(engineSprite, cellSprite, casing, wire, fluidSprite)) {
                 byte[] bytes = (byte[]) png.invoke(null, sprite);
@@ -161,6 +179,40 @@ public class WebResourceCompatibilityTest {
             setBlock("water", oldWater);
             setBlock("lava", oldLava);
         }
+    }
+
+    private static WebResources.Sprite cable(gregtech.api.enums.TextureSet texture, int color, float thickness,
+        boolean insulated) throws Exception {
+        // Native MTECable fields, using the material texture/color definitions from the target GT version.
+        gregtech.api.enums.Materials material = (gregtech.api.enums.Materials) allocate(
+            gregtech.api.enums.Materials.class);
+        java.lang.reflect.Field rgba = gregtech.api.enums.Materials.class.getField("mRGBa");
+        rgba.setAccessible(true);
+        rgba.set(
+            material,
+            new short[] { (short) (color >> 16 & 255), (short) (color >> 8 & 255), (short) (color & 255), 0 });
+        material.mIconSet = texture;
+        Class<?> type = gregtech.api.metatileentity.implementations.MTECable.class;
+        gregtech.api.metatileentity.implementations.MTECable cable = (gregtech.api.metatileentity.implementations.MTECable) allocate(
+            type);
+        setField(type, cable, "mMaterial", material);
+        setField(type, cable, "mThickNess", thickness);
+        setField(type, cable, "mInsulated", insulated);
+        short[] insulation = gregtech.api.enums.Dyes.CABLE_INSULATION.getRGBA();
+        short[] previous = insulation.clone();
+        try {
+            // Simulate the native default client color config in this headless fixture.
+            if (insulated) insulation[0] = insulation[1] = insulation[2] = 64;
+            return GregTechWeb.cableSprite(cable);
+        } finally {
+            System.arraycopy(previous, 0, insulation, 0, insulation.length);
+        }
+    }
+
+    private static void setField(Class<?> type, Object target, String name, Object value) throws Exception {
+        java.lang.reflect.Field field = type.getField(name);
+        field.setAccessible(true);
+        field.set(target, value);
     }
 
     private static Object allocate(Class<?> type) throws Exception {
