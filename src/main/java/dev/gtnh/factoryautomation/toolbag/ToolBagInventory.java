@@ -16,6 +16,8 @@ public final class ToolBagInventory implements IInventory {
         this.owner = owner;
         this.playerSlot = playerSlot;
         ItemStack bag = owner.inventory.getStackInSlot(playerSlot);
+        // All opening paths must bind the server container before the first edit can generate an ID.
+        if (!owner.worldObj.isRemote && ToolBagContents.isBag(bag)) ToolBagContents.ensureIdentity(bag);
         identity = ToolBagContents.identity(bag);
         contents = ToolBagContents.read(bag);
     }
@@ -77,7 +79,10 @@ public final class ToolBagInventory implements IInventory {
     @Override
     public boolean isUseableByPlayer(EntityPlayer player) {
         ItemStack bag = owner.inventory.getStackInSlot(playerSlot);
-        return player == owner && ToolBagContents.isBag(bag) && identity.equals(ToolBagContents.identity(bag));
+        // The opening packet precedes the window's inventory snapshot. The client may initially see the old ID;
+        // enforce identity on the server, which owns the actual bag and authorizes every edit.
+        return player == owner && ToolBagContents.isBag(bag)
+            && (owner.worldObj.isRemote || identity.equals(ToolBagContents.identity(bag)));
     }
 
     @Override

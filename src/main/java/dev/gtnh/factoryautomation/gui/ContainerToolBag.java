@@ -7,6 +7,7 @@ import net.minecraft.item.ItemStack;
 
 import dev.gtnh.factoryautomation.toolbag.ToolBagContents;
 import dev.gtnh.factoryautomation.toolbag.ToolBagInventory;
+import dev.gtnh.factoryautomation.toolbag.ToolBagRuntime;
 
 public final class ContainerToolBag extends Container {
 
@@ -14,6 +15,7 @@ public final class ContainerToolBag extends Container {
     private final int bagSlot;
 
     public ContainerToolBag(EntityPlayer player, int bagSlot) {
+        ToolBagRuntime.prepareStorage(player);
         this.bagSlot = bagSlot;
         storage = new ToolBagInventory(player, bagSlot);
         for (int row = 0; row < 6; row++) {

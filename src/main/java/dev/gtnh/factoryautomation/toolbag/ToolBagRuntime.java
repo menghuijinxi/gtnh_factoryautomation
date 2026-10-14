@@ -76,6 +76,21 @@ public final class ToolBagRuntime {
         synchronize(player);
     }
 
+    /** External tools can transfer a tagged copy into a machine without calling Container.slotClick. */
+    public static void prepareStorage(EntityPlayer player) {
+        if (player.worldObj.isRemote) return;
+        ToolBagSession active = session(player);
+        boolean changed = false;
+        for (ItemStack stack : player.inventory.mainInventory) changed |= clearInactiveMarker(active, stack);
+        changed |= clearInactiveMarker(active, player.inventory.getItemStack());
+        if (changed) player.inventory.markDirty();
+    }
+
+    private static boolean clearInactiveMarker(ToolBagSession active, ItemStack stack) {
+        return ToolBagSession.isEquipped(stack) && (active == null || !active.owns(stack))
+            && ToolBagSession.clearMarker(stack);
+    }
+
     private static void forget(EntityPlayer player) {
         sessions.remove(player);
         persisted(player).removeTag(SAVED_SESSION);

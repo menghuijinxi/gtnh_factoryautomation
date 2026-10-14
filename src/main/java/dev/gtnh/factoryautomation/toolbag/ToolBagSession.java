@@ -45,13 +45,19 @@ public final class ToolBagSession {
     public static ItemStack plain(ItemStack stack) {
         if (stack == null || stack.stackSize <= 0) return null;
         ItemStack copy = stack.copy();
-        if (copy.hasTagCompound()) {
-            copy.getTagCompound()
-                .removeTag(EQUIPPED);
-            if (copy.getTagCompound()
-                .hasNoTags()) copy.setTagCompound(null);
-        }
+        clearMarker(copy);
         return copy;
+    }
+
+    /** Call only after checking custody, or on a copy that is being returned to storage. */
+    static boolean clearMarker(ItemStack stack) {
+        if (stack == null || !stack.hasTagCompound()) return false;
+        boolean changed = isEquipped(stack);
+        stack.getTagCompound()
+            .removeTag(EQUIPPED);
+        if (stack.getTagCompound()
+            .hasNoTags()) stack.setTagCompound(null);
+        return changed;
     }
 
     /** Empty targets are rejected before returning the current item, so a stale wheel cannot lose or move it. */
