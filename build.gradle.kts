@@ -3,6 +3,8 @@ plugins {
     id("com.gtnewhorizons.gtnhconvention")
 }
 
+apply(from = "ae-chinese-numbers/build.gradle")
+
 // Pure Java protocol code is identical in both existing mods; it has no game-side dependencies.
 sourceSets.main.get().java.srcDir("web-account-common/src/main/java")
 
@@ -93,6 +95,6 @@ tasks.register<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("portPro
 
 extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
     java {
-        target("src/*/java/**/*.java", "port-probe/src/*/java/**/*.java", "web-account-common/src/*/java/**/*.java")
+        target("src/*/java/**/*.java", "port-probe/src/*/java/**/*.java", "web-account-common/src/*/java/**/*.java", "ae-chinese-numbers/src/*/java/**/*.java")
     }
 }

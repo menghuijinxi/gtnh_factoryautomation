@@ -1,0 +1,48 @@
+// Independent client artifact. Reuse the pinned toolchain/APIs, never Factory Automation classes.
+def numbersVersion = '0.1.0'
+def numbers = sourceSets.create('aeChineseNumbers') {
+    java.setSrcDirs(['ae-chinese-numbers/src/main/java'])
+    resources.setSrcDirs(['ae-chinese-numbers/src/main/resources'])
+    compileClasspath += sourceSets.main.compileClasspath
+}
+def numbersTest = sourceSets.create('aeChineseNumbersTest') {
+    java.setSrcDirs(['ae-chinese-numbers/src/test/java'])
+    compileClasspath += numbers.output + numbers.compileClasspath + configurations.testCompileClasspath
+    runtimeClasspath += numbers.output + numbers.compileClasspath + configurations.testRuntimeClasspath
+}
+configurations[numbers.annotationProcessorConfigurationName].extendsFrom(configurations.annotationProcessor)
+configurations[numbersTest.annotationProcessorConfigurationName].extendsFrom(configurations.testAnnotationProcessor)
+tasks.named(numbers.compileJavaTaskName, JavaCompile) {
+    options.release.set(8)
+    // Every injection targets unobfuscated mod methods; no Minecraft refmap is necessary.
+    options.compilerArgs.add('-proc:none')
+}
+def verifyNumbers = tasks.register('testAeChineseNumbers', Test) {
+    description = 'Verify Chinese quantity units, truncation, long boundaries and slot fitting.'
+    testClassesDirs = numbersTest.output.classesDirs
+    classpath = numbersTest.runtimeClasspath
+}
+def numbersDevJar = tasks.register('aeChineseNumbersDevJar', Jar) {
+    dependsOn(verifyNumbers)
+    archiveFileName.set("ae-chinese-numbers-${numbersVersion}-dev.jar")
+    from(numbers.output)
+    manifest.attributes(
+        'FMLCorePluginContainsFMLMod': 'true',
+        'ForceLoadAsMod': 'true',
+        'TweakClass': 'org.spongepowered.asm.launch.MixinTweaker',
+        'MixinConfigs': 'mixins.aechinesenumbers.json'
+    )
+}
+tasks.register('aeChineseNumbersJar', com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar) {
+    def base = tasks.named('reobfJar', com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar)
+    setInputJarFromTask(numbersDevJar)
+    archiveFileName.set("ae-chinese-numbers-${numbersVersion}.jar")
+    // Read shared mapping inputs directly, without a dependency on the main mod's reobfJar.
+    mcVersion.set(base.get().mcVersion)
+    srg.set(base.get().srg)
+    fieldCsv.set(base.get().fieldCsv)
+    methodCsv.set(base.get().methodCsv)
+    exceptorCfg.set(base.get().exceptorCfg)
+    recompMcJar.set(base.get().recompMcJar)
+    referenceClasspath.from(numbers.compileClasspath, numbers.output)
+}

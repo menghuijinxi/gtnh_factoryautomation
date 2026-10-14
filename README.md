@@ -49,6 +49,10 @@
 
 文档涵盖技术路线选择、Windows 开发环境、官方 starter、Java 与构建工具、依赖固定、物品和机器配方示例、GT 机器与多方块、兼容性测试、发布和常见问题，并附官方来源。
 
+## AE 中文数量显示（独立客户端 mod）
+
+`AE Chinese Numbers 0.1.0` 将 AE 数量显示为万、亿、兆、京，例如 `111000 → 11.1万`，支持到 `long` 最大值 `922.3京`，按实际字体宽度缩放物品格数字。仅客户端安装，无需替换 AE 或安装 Factory Automation。构建：`./scripts/build-ae-chinese-numbers.ps1`；成品：`build/libs/ae-chinese-numbers-0.1.0.jar`。适用于当前固定的 GTNH / AE2 基线，详见[安装、范围与验证记录](docs/AE-Chinese-Numbers.md)。
+
 ## 默认 Java 环境
 
 开发 JDK、Gradle 运行 JVM 和游戏验证默认使用 **Java 25**。2026-10-02 重新核对的安装目录为 `D:/Game/PrismLauncher/java/java-runtime-epsilon`，`java.exe` 和 `javac.exe` 均为 Microsoft OpenJDK **25.0.1**；游戏入口为该目录下的 `bin/javaw.exe`。
