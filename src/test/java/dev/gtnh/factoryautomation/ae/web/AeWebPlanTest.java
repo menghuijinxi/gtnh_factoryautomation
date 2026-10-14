@@ -23,7 +23,9 @@ import net.minecraftforge.fluids.FluidStack;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -37,10 +39,16 @@ import appeng.crafting.MECraftingInventory;
 import appeng.util.item.AEFluidStack;
 import appeng.util.item.AEItemStack;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
+import dev.gtnh.portprobe.api.web.PresentationCache;
 import dev.gtnh.portprobe.api.web.WebCatalog;
+import dev.gtnh.portprobe.api.web.WebPresentation;
+import dev.gtnh.webaccount.PresentationData;
 
 /** Exercise AE's actual starting inventory and stack lists, without consuming items or submitting a job. */
 public class AeWebPlanTest {
+
+    @Rule
+    public TemporaryFolder temporary = new TemporaryFolder();
 
     private static final Map<String, Object> seededBlocks = new LinkedHashMap<>();
     private static final Map<String, Object> seededItems = new LinkedHashMap<>();
@@ -453,6 +461,90 @@ public class AeWebPlanTest {
             storage.extractItems(copper, Actionable.SIMULATE)
                 .getStackSize());
         assertEquals(20, steel.getStackSize());
+    }
+
+    @Test
+    public void previewSearchUsesPersistedNativeTooltipWithoutChangingPlanQuantities() throws Exception {
+        Item item = ToolBagTestItems.register(new Item() {
+
+            @Override
+            public String getItemStackDisplayName(ItemStack stack) {
+                return "Server default";
+            }
+        }.setHasSubtypes(true));
+        IAEItemStack machine = AEItemStack.create(new ItemStack(item, 20, 0));
+        IAEItemStack other = AEItemStack.create(new ItemStack(item, 8, 1));
+        String key = WebCatalog.describe(machine.getItemStack(), 20)
+            .get("presentationKey")
+            .getAsString();
+        java.util.UUID player = java.util.UUID.randomUUID();
+        PresentationCache cache = new PresentationCache(
+            temporary.getRoot()
+                .toPath(),
+            134217728);
+        cache.enabled(player, true);
+        cache.putTexts(
+            player,
+            Arrays.asList(
+                new PresentationCache.Text(
+                    key,
+                    new PresentationData("Advanced Circuit Assembly Line", Arrays.asList("机器类型：电路装配线")),
+                    true)));
+        WebPresentation.start(
+            temporary.getRoot()
+                .toPath());
+        try {
+            Object connection = new Object();
+            long until = System.currentTimeMillis() + 5000;
+            while (true) {
+                java.util.concurrent.CompletableFuture<String> reply = new java.util.concurrent.CompletableFuture<>();
+                WebPresentation.gameRequest(player, connection, "{\"action\":\"hello\"}", new byte[0], reply::complete);
+                JsonObject hello = new com.google.gson.JsonParser()
+                    .parse(reply.get(5, java.util.concurrent.TimeUnit.SECONDS))
+                    .getAsJsonObject();
+                if (!hello.has("error")) break;
+                assertTrue("Native cache did not load", System.currentTimeMillis() < until);
+                Thread.sleep(20);
+            }
+            WebPresentation.enter(player);
+            MECraftingInventory storage = new MECraftingInventory();
+            storage.injectItems(
+                machine.copy()
+                    .setStackSize(7),
+                Actionable.MODULATE);
+            for (String query : new String[] { "电路装配", "dianluzhuangp", "dlzpx", "电路zhuangpei" }) {
+                JsonObject result = materials(true, storage, query, true, machine, other);
+                assertEquals(
+                    query,
+                    1,
+                    result.getAsJsonArray("materials")
+                        .size());
+                assertEquals(
+                    "Advanced Circuit Assembly Line",
+                    row(result, machine).get("name")
+                        .getAsString());
+                assertEquals(
+                    "13",
+                    row(result, machine).get("missingAmount")
+                        .getAsString());
+                assertEquals(
+                    "7",
+                    row(result, machine).get("stored")
+                        .getAsString());
+                assertEquals(
+                    2,
+                    result.get("missingTypes")
+                        .getAsInt());
+            }
+            assertEquals(20, machine.getStackSize());
+            assertEquals(
+                7,
+                storage.extractItems(machine, Actionable.SIMULATE)
+                    .getStackSize());
+        } finally {
+            WebPresentation.leave();
+            WebPresentation.stop();
+        }
     }
 
     @Test

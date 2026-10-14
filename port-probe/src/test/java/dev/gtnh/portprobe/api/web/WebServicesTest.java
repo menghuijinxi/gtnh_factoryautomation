@@ -34,6 +34,29 @@ public class WebServicesTest {
     }
 
     @Test
+    public void nativeTooltipMakesEnglishNamedMachinesSearchableByChineseAndPinyin() {
+        JsonObject item = new JsonObject();
+        item.addProperty("name", "Advanced Circuit Assembly Line");
+        item.addProperty("registry", "fixture:machines");
+        item.addProperty("mod", "fixturemod");
+        item.addProperty("meta", 123);
+        item.addProperty("search", "Advanced Circuit Assembly Line fixture:machines 123");
+        JsonArray description = new JsonArray();
+        description.add(new com.google.gson.JsonPrimitive("机器类型：§e电路装配线§r"));
+        description.add(new com.google.gson.JsonPrimitive("允许使用样板输入合成"));
+        item.add("description", description);
+        String unchanged = item.toString();
+        for (String query : new String[] { "电路装配", "dianluzhuangp", "dlzpx", "电路zhuangpei", "ADVANCED",
+            "fixture:machines", "fixturemod", "123", "样板输入", "" }) assertTrue(query, WebCatalog.matches(item, query));
+        assertFalse(WebCatalog.matches(item, "化学反应釜"));
+        assertEquals(unchanged, item.toString());
+        item.remove("description");
+        assertFalse(WebCatalog.matches(item, "电路装配"));
+        assertTrue(WebCatalog.matches(item, "advanced"));
+        assertTrue(WebCatalog.matches(new JsonObject(), ""));
+    }
+
+    @Test
     public void nbtOrderDoesNotChangeIdentityButListsAndTypesDo() throws Exception {
         java.lang.reflect.Method canonical = WebCatalog.class
             .getDeclaredMethod("canonical", net.minecraft.nbt.NBTBase.class);

@@ -27,7 +27,6 @@ import appeng.util.item.AEItemStack;
 import dev.gtnh.portprobe.api.web.WebCatalog;
 import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebJson;
-import dev.gtnh.portprobe.api.web.WebResources;
 import dev.gtnh.portprobe.api.web.WebSearch;
 import dev.gtnh.portprobe.api.web.WebUser;
 
@@ -91,10 +90,11 @@ final class AeWebPatterns {
             ItemStack display = provider.getDisplayRep();
             JsonObject representation = display == null ? null : WebCatalog.describe(display, 1);
             String raw = provider.getRawName();
-            String name = dev.gtnh.portprobe.api.web.WebPresentation.available() ? raw : WebResources.name(raw, raw);
+            String name = raw;
             if (representation != null && raw.equals(display.getUnlocalizedName())) name = representation.get("name")
                 .getAsString();
-            String suffix = WebResources.chat(provider.getNameSuffix());
+            net.minecraft.util.IChatComponent suffixText = provider.getNameSuffix();
+            String suffix = suffixText == null ? "" : suffixText.getUnformattedText();
             if (!suffix.isEmpty()) name += " " + suffix;
             row.addProperty("name", name);
             if (representation != null) row.add("display", representation);
@@ -104,7 +104,8 @@ final class AeWebPatterns {
             row.addProperty(
                 "location",
                 provider.getLocation().x + ", " + provider.getLocation().y + ", " + provider.getLocation().z);
-            StringBuilder search = new StringBuilder(name);
+            boolean matches = WebSearch.matches(name, query)
+                || representation != null && WebCatalog.matches(representation, query);
             JsonArray slots = new JsonArray();
             int count = Math.min(256, Math.min(provider.numSlots(), inventory.getSizeInventory()));
             for (int i = 0; i < count; i++) {
@@ -117,16 +118,14 @@ final class AeWebPatterns {
                     if (details != null) {
                         JsonArray outputs = array(details.getCondensedAEOutputs());
                         slot.add("outputs", outputs);
-                        for (JsonElement item : outputs) search.append(' ')
-                            .append(
-                                item.getAsJsonObject()
-                                    .get("name")
-                                    .getAsString());
+                        for (JsonElement item : outputs)
+                            if (item.isJsonObject() && WebCatalog.matches(item.getAsJsonObject(), query))
+                                matches = true;
                     }
                 }
                 slots.add(slot);
             }
-            if (!WebSearch.matches(search.toString(), query)) continue;
+            if (!matches) continue;
             row.add("slots", slots);
             if (total >= offset && rows.size() < limit) rows.add(row);
             total++;

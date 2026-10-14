@@ -20,9 +20,7 @@ import com.google.gson.JsonParser;
 
 import dev.gtnh.portprobe.ProbeSettings;
 import dev.gtnh.portprobe.api.web.WebFailure;
-import dev.gtnh.portprobe.api.web.WebJson;
 import dev.gtnh.portprobe.api.web.WebPlatform;
-import dev.gtnh.portprobe.api.web.WebResources;
 import dev.gtnh.portprobe.api.web.WebUser;
 import dev.gtnh.webaccount.WebAddress;
 import io.netty.buffer.Unpooled;
@@ -200,30 +198,14 @@ public final class WebAuth implements AutoCloseable {
                     return true;
                 }
                 if (get && path.matches("/api/v1/icons/[a-f0-9]{64}")) {
-                    if (dev.gtnh.portprobe.api.web.WebPresentation.available()) {
-                        dev.gtnh.portprobe.api.web.WebPresentation
-                            .image(session.uuid, path.substring("/api/v1/icons/".length()))
-                            .whenComplete((bytes, failure) -> {
-                                if (failure == null && service.session(sessionToken) == session)
-                                    replyBytes(context, 200, "image/png", bytes, null, head);
-                                else reply(
-                                    context,
-                                    failure == null ? 401 : 404,
-                                    "application/json",
-                                    error("icon_unavailable"),
-                                    null,
-                                    head);
-                            });
-                        return true;
-                    }
-                    WebResources
-                        .render(dev.gtnh.portprobe.api.web.WebCatalog.sprite(path.substring("/api/v1/icons/".length())))
+                    dev.gtnh.portprobe.api.web.WebPresentation
+                        .image(session.uuid, path.substring("/api/v1/icons/".length()))
                         .whenComplete((bytes, failure) -> {
                             if (failure == null && service.session(sessionToken) == session)
                                 replyBytes(context, 200, "image/png", bytes, null, head);
                             else reply(
                                 context,
-                                failure == null ? 401 : 503,
+                                failure == null ? 401 : 404,
                                 "application/json",
                                 error("icon_unavailable"),
                                 null,
@@ -284,31 +266,7 @@ public final class WebAuth implements AutoCloseable {
                         () -> context.channel()
                             .isActive() && service.session(sessionToken) == session)
                     .whenComplete((data, failure) -> {
-                        if (failure == null && path.startsWith("/api/v1/icons/")) {
-                            WebResources.Sprite sprite = data.has("base")
-                                ? new WebResources.Sprite(
-                                    WebJson.text(data, "base", null),
-                                    WebJson.text(data, "fallback", null),
-                                    WebJson.text(data, "overlay", null),
-                                    data.get("color")
-                                        .getAsInt(),
-                                    data.get("cube")
-                                        .getAsBoolean())
-                                : null;
-                            WebResources.render(sprite)
-                                .whenComplete((bytes, error) -> {
-                                    if (error == null && service.session(sessionToken) == session)
-                                        replyBytes(context, 200, "image/png", bytes, null, head);
-                                    else reply(
-                                        context,
-                                        error == null ? 401 : 503,
-                                        "application/json",
-                                        error("icon_unavailable"),
-                                        null,
-                                        head);
-                                });
-                        } else
-                            if (failure == null) reply(context, 200, "application/json", data.toString(), null, head);
+                        if (failure == null) reply(context, 200, "application/json", data.toString(), null, head);
                         else {
                             Throwable cause = failure instanceof java.util.concurrent.CompletionException
                                 ? failure.getCause()

@@ -47,8 +47,7 @@ public final class ProbeMod {
             .isServer()) return;
         dev.gtnh.portprobe.api.web.WebPlatform.attach();
         dev.gtnh.portprobe.api.web.WebRecipes.vanilla();
-        if (Loader.isModLoaded("gregtech")) dev.gtnh.portprobe.catalog.GregTechWeb.register();
-        if (Loader.isModLoaded("appliedenergistics2")) dev.gtnh.portprobe.catalog.AppliedEnergisticsWeb.register();
+        if (Loader.isModLoaded("gregtech")) dev.gtnh.portprobe.catalog.GregTechRecipes.register();
         if (Loader.isModLoaded("serverutilities")) {
             dev.gtnh.portprobe.teams.ServerUtilitiesTeams provider = new dev.gtnh.portprobe.teams.ServerUtilitiesTeams();
             net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(provider);
@@ -254,7 +253,6 @@ public final class ProbeMod {
     public void serverStopped(FMLServerStoppedEvent event) {
         dev.gtnh.portprobe.api.web.WebPresentation.stop();
         dev.gtnh.portprobe.api.web.WebOrders.close();
-        dev.gtnh.portprobe.api.web.WebResources.close();
         if (webAuth != null) {
             webAuth.close();
             webAuth = null;

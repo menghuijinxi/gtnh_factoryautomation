@@ -4,7 +4,7 @@
 
 **2026-10-13 路线修正**：本文件保留资源读取和现有实现的历史核对。PNG 可读取不等于能通用复现 mod 的客户端显示逻辑；逐 mod 手写解析器不再作为通用方案的推荐方向。最新原生渲染调研、现成实现及 Forge 字节码实验见 [复用 mod 原生客户端逻辑](Web-Icons-Native-Rendering-Research.md)。
 
-**2026-10-13 客户端上传实现**：当前通路改为玩家自愿客户端按网页需求原生绘制并上传，网页优先显示本人缓存。未命中仅使用服务端默认名称与占位图；下面的逐 mod 资源解析作为历史对照保留。见 [客户端提供网页资料](Web-Client-Presentation-Upload-Design.md)。
+**2026-10-13 客户端上传实现**：当前通路改为玩家自愿客户端按网页需求原生绘制并上传，网页优先显示本人缓存。未命中仅使用服务端默认名称与占位图；下面的逐 mod 资源解析仅保留历史调研记录，代码与实验脚本已在 2026-10-14 的 0.7.4 中删除。见 [客户端提供网页资料](Web-Client-Presentation-Upload-Design.md)。
 
 **历史实现更新**：公共目录、JAR 资源索引、GT 图标适配、无界面 PNG 生成及首版工作台/熔炉/GT 配方已接入更新服务 mod，见 [首版使用说明](AE-Web-First-Version.md)。调研示例和全面渲染覆盖仍是不同范围，真实游戏网络尚待联调。
 
@@ -95,16 +95,9 @@ AE 材料类型的 metadata、注册状态和资源名可从其类型表及命�
 
 首版范围已确定为工作台与机器配方，采用上述服务端注册表和可注册配方适配器，不要求客户端导出。特殊 NEI 页面和仅客户端组装的配方留到后续兼容，不作为首版完成条件。其他 mod 私有机器配方逐类接入，不把“机器配方”解释为已支持任意 mod 的全部私有配方体系。
 
-## 可复现验证
+## 历史验证记录
 
-验证程序：`scripts/research/ServerResourceProbe.java`。它只依赖 Java 标准库，以只读方式遍历 JAR、读取 PNG，生成染色、叠加和软件投影示例。示例的资源路径人工选定，染色为演示值；它不启动 Forge、不创建世界，也不代表正式自动解析覆盖率。
-
-```powershell
-& 'D:/Game/PrismLauncher/java/java-runtime-epsilon/bin/java.exe' '-Djava.awt.headless=true' `
-    scripts/research/ServerResourceProbe.java `
-    'D:/Game/PrismLauncher/instances/GT_New_Horizons_2.9.0-RC-1_Java_17-26/.minecraft/mods' `
-    'output/research'
-```
+当时使用独立 Java 标准库探针只读遍历 JAR、读取 PNG，生成染色、叠加和软件投影示例。资源路径人工选定、染色为演示值；该实验不代表通用 ItemStack 自动解析覆盖率。旧 `ServerResourceProbe.java` 已随旧模式清理删除，正式实现及原生客户端验证方式见 [客户端提供网页资料](Web-Client-Presentation-Upload-Design.md)。
 
 验证结果：`Headless=true; JARs=246; JARs with PNG textures=180; PNG textures=50830`。
 

@@ -124,6 +124,86 @@ public class WebPresentationTest {
     }
 
     @Test
+    public void missingPresentationServiceReturnsNativeDefaultsWithStableCacheKeys() throws Exception {
+        WebPresentation.stop();
+        Item type = new Item() {
+
+            @Override
+            public String getItemStackDisplayName(ItemStack stack) {
+                return "Server default item";
+            }
+        }.setHasSubtypes(true);
+        java.lang.reflect.Method register = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        register.invoke(Item.itemRegistry, 31989, "presentationfixture:default_item", type);
+        ItemStack stack = new ItemStack(type, 1, 32767);
+        JsonObject item = WebCatalog.describe(stack, 12234);
+        assertEquals(
+            "0ce5662656cfd31bb0ae6788d5772f436a6ae860d7851082580da9596797704f",
+            item.get("presentationKey")
+                .getAsString());
+        assertEquals(
+            "Server default item",
+            item.get("name")
+                .getAsString());
+        assertEquals(
+            "",
+            item.get("icon")
+                .getAsString());
+        assertEquals(
+            0,
+            item.getAsJsonArray("description")
+                .size());
+        assertEquals(
+            "12234",
+            item.get("count")
+                .getAsString());
+        assertEquals(
+            "42",
+            WebCatalog.describe(stack, 42)
+                .get("count")
+                .getAsString());
+        assertEquals(
+            "12234",
+            item.get("count")
+                .getAsString());
+        Fluid fluid = new Fluid("presentationfixture_default_fluid") {
+
+            @Override
+            public String getLocalizedName(FluidStack value) {
+                return "Server default fluid";
+            }
+        };
+        FluidRegistry.registerFluid(fluid);
+        JsonObject row = WebCatalog.describe(new FluidStack(fluid, 1000), 9876543210L);
+        assertEquals(
+            "503fc1dfdc05be09fafad28ea40213e77cca9dd8f5dd8f75fc1db000b39baf47",
+            row.get("presentationKey")
+                .getAsString());
+        assertEquals(
+            "Server default fluid",
+            row.get("name")
+                .getAsString());
+        assertEquals(
+            "",
+            row.get("icon")
+                .getAsString());
+        assertEquals(
+            "9876543210",
+            row.get("count")
+                .getAsString());
+        assertEquals(2, WebCatalog.presentationCount());
+        assertEquals(
+            "presentationfixture:default_item",
+            WebCatalog.presentationTask(
+                item.get("presentationKey")
+                    .getAsString())
+                .get("registry")
+                .getAsString());
+    }
+
+    @Test
     public void bulkNamesAreSearchableBeforeAnyWebOrIconRequestAndRetainPrivateNbtPolicy() throws Exception {
         UUID player = UUID.randomUUID();
         Object connection = new Object();
@@ -216,6 +296,71 @@ public class WebPresentationTest {
             "批量铜导线",
             lookup(player, first).get("name")
                 .getAsString());
+    }
+
+    @Test
+    public void uploadedEnglishNamesRemainSearchableByNativeChineseTooltipsForOwnAndSharedViewers() throws Exception {
+        UUID player = UUID.randomUUID(), other = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        JsonObject hello = command("hello");
+        hello.addProperty("textSync", true);
+        game(player, connection, hello, new byte[0]);
+        Item item = new Item().setUnlocalizedName("tooltip_default");
+        java.lang.reflect.Method register = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        register.invoke(Item.itemRegistry, 31988, "tooltips:machine_" + UUID.randomUUID(), item);
+        WebCatalog.describe(new ItemStack(item, 1, 0), 1);
+        JsonObject batch = game(player, connection, command("poll"), new byte[0]);
+        PresentationData data = new PresentationData("Advanced Circuit Assembly Line", Arrays.asList("机器类型：电路装配线"));
+        JsonObject row = data.json();
+        row.add(
+            "presentationKey",
+            batch.getAsJsonArray("texts")
+                .get(0)
+                .getAsJsonObject()
+                .get("presentationKey"));
+        row.addProperty("textHash", data.textHash);
+        JsonArray rows = new JsonArray();
+        rows.add(row);
+        JsonObject upload = command("texts");
+        upload.add("token", batch.get("textToken"));
+        assertTrue(
+            game(
+                player,
+                connection,
+                upload,
+                rows.toString()
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)).get("textsDone")
+                        .getAsBoolean());
+        WebPresentation.disconnect(player, connection);
+        for (UUID viewer : new UUID[] { player, other }) {
+            WebPresentation.enter(viewer);
+            try {
+                for (String query : new String[] { "电路装配", "dianluzhuangp", "dlzpx", "电路zhuangpei" }) {
+                    JsonObject parameters = new JsonObject();
+                    parameters.addProperty("q", query);
+                    JsonObject result = WebCatalog.search(parameters);
+                    assertEquals(
+                        query,
+                        1,
+                        result.get("total")
+                            .getAsInt());
+                    assertEquals(
+                        "Advanced Circuit Assembly Line",
+                        result.getAsJsonArray("items")
+                            .get(0)
+                            .getAsJsonObject()
+                            .get("name")
+                            .getAsString());
+                }
+            } finally {
+                WebPresentation.leave();
+            }
+        }
+        assertFalse(game(player, new Object(), command("hello"), new byte[0]).has("task"));
     }
 
     @Test
@@ -365,6 +510,18 @@ public class WebPresentationTest {
         } catch (WebFailure failure) {
             assertEquals("invalid_request", failure.getMessage());
         }
+        // Removing the server renderer must not invalidate identities or previously uploaded disk caches.
+        WebPresentation.stop();
+        WebCatalog.clear();
+        start(player, new Object());
+        JsonObject restored = lookup(player, WebCatalog.describe(stack, 12234));
+        assertEquals(cached.get("presentationKey"), restored.get("presentationKey"));
+        assertEquals(cached.get("name"), restored.get("name"));
+        assertEquals(cached.get("icon"), restored.get("icon"));
+        assertArrayEquals(
+            png,
+            WebPresentation.image(player, PresentationData.hash(png))
+                .get(5, TimeUnit.SECONDS));
     }
 
     @Test

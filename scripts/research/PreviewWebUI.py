@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
             rows = ITEMS if not args.get('q') else [i for i in ITEMS if args['q'] in i['name'] or args['q'] in ('luojichuliqi', 'ljclq') and i == ITEMS[1]]
             if args.get('sort') == 'count': rows=sorted(rows,key=lambda i:int(i['count']),reverse=True)
             offset=int(args.get('offset',int(args.get('page',0))*int(args.get('limit',60))))
-            return self.send(dict(items=rows[offset:offset+int(args.get('limit',60))], total=len(rows), types=len(ITEMS), resourcesReady=True))
+            return self.send(dict(items=rows[offset:offset+int(args.get('limit',60))], total=len(rows), types=len(ITEMS)))
         if path.endswith('/views/interfaces'):
             providers=[dict(INTERFACES[0],id='interface-'+str(i+1),name=name,location=str(16+i*4)+', 64, -8') for i,name in enumerate(['巨型化学反应釜 ['+str(i+1)+']' for i in range(20)])]
             return self.send(dict(interfaces=providers, total=len(providers)))
@@ -110,12 +110,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/v1/catalog/recipes':
             return self.send(dict(recipes=[dict(kind='crafting',width=3,machine='工作台 · 示例配方',inputs=[dict(choices=[dict(i,count='1')]) for i in ITEMS[:9]],outputs=[dict(ITEMS[4],count='1')]),dict(kind='machine',machine='电路组装机 · 示例配方',inputs=[dict(choices=[dict(i,count='2')]) for i in ITEMS[:9]],outputs=[dict(ITEMS[4],count='1')],eut='120',durationTicks=200,fluidInputs=[dict(name='焊锡',amount='144')],fluidOutputs=[])],total=1,indexing=False))
         name='index.html' if path == '/' else path.removeprefix('/webaccount/')
-        if name not in {'index.html','style.css','app.js','login.js','crypto-worker.js','sjcl.js','login-network.png','morphdom.js','d3.js','dagre.js','numbers.js','chain-graph.js'}:
+        if name not in {'index.html','style.css','app.js','login.js','crypto-worker.js','sjcl.js','login-network.png','morphdom.js','d3.js','dagre.js','numbers.js','chain-graph.js','presentations.js'}:
             self.send_error(404);return
         self.send((ASSETS/name).read_bytes(), mimetypes.guess_type(name)[0] or 'application/octet-stream')
     def do_POST(self):
         parameters=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
         # UI simulation only. There is no game connection, account write or real order in this fixture.
+        if self.path == '/api/v1/catalog/presentations':
+            return self.send(dict(items=[]))
         if self.path.endswith('/actions/cancel') or self.path.endswith('/actions/pause'):
             row=next((r for r in self.server.preview_tasks if r['id']==parameters.get('id')),None)
             if not row or not row['canControl'] or row['craftingId']!=parameters.get('craftingId'):

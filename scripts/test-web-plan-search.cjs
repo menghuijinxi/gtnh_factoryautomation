@@ -16,7 +16,7 @@ const server = http.createServer(async(req,res)=>{
   const json = (data, status = 200) => {res.writeHead(status, {'Content-Type':'application/json'});res.end(JSON.stringify(data));};
   if(url.pathname==='/api/v1/devices') return json({devices:[{id:'net',type:'factoryautomation:ae',name:'搜索验证示例',location:'本地测试',canCraft:true,canEdit:true}],diagnostics:[]});
   if(url.pathname==='/api/v1/device-types') return json({types:[{type:'factoryautomation:ae'}]});
-  if(url.pathname.endsWith('/views/inventory')) return json({items:[output],total:1,resourcesReady:true});
+  if(url.pathname.endsWith('/views/inventory')) return json({items:[output],total:1});
   if(url.pathname.endsWith('/actions/plan')) return json({id:'plan'+(++plans),status:'calculating'});
   if(url.pathname.endsWith('/views/plan')) {
     const q = url.searchParams.get('q') || '', filter = url.searchParams.get('filter') || 'all';

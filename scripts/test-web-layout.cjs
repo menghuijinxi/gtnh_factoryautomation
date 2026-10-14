@@ -1,0 +1,103 @@
+"use strict";
+// Local example data and an isolated browser exercise the shipped layouts; no game server is contacted.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
+const {chromium}=require('playwright');
+const output=path.resolve('build/verification/web-layout');fs.mkdirSync(output,{recursive:true});
+const python=process.env.WEB_LAYOUT_PYTHON || 'C:/Users/MSI-NB/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe';
+const fixture=String.raw`
+import importlib.util, hashlib, sys
+sys.dont_write_bytecode=True
+from urllib.parse import urlparse, parse_qs
+spec=importlib.util.spec_from_file_location('preview','scripts/research/PreviewWebUI.py')
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+base=list(m.ITEMS)
+for n in range(160):
+    source=base[n%len(base)];key=hashlib.sha256(('layout-'+str(n)).encode()).hexdigest()
+    m.pngs[key]=m.pngs[source['key']]
+    m.ITEMS.append(dict(source,key=key,name=source['name']+' '+str(n+1),icon='/api/v1/icons/'+key))
+m.TASK['materials']=[dict(i,stored='128',active='16',pending='96',unfinished=True) for i in m.ITEMS[:96]]
+original=m.Handler.do_GET
+def get(self):
+    parsed=urlparse(self.path)
+    if parsed.path.endswith('/views/chain'):
+        args={k:v[0] for k,v in parse_qs(parsed.query).items()};center=args.get('key',m.ITEMS[1]['key'])
+        selected=next((i for i in m.ITEMS if i['key']==center),m.ITEMS[1]);others=[i for i in m.ITEMS[:6] if i['key']!=center]
+        nodes=[selected,others[0],others[1]]
+        return self.send(dict(nodes=[dict(i,matches=True) for i in nodes],edges=[{'from':others[0]['key'],'to':center,'amount':'2','pattern':'fixture'},{'from':center,'to':others[1]['key'],'amount':'1','pattern':'fixture'}],center=center,mode=args.get('mode','actual'),complete=True,notice='独立本地布局验证示例。'))
+    return original(self)
+m.Handler.do_GET=get
+server=m.ThreadingHTTPServer(('127.0.0.1',0),m.Handler);server.login=False;server.preview_plans={};server.preview_orders=[];server.preview_missing=False
+server.preview_tasks=[dict(m.TASK)]
+print('http://127.0.0.1:'+str(server.server_port),flush=True);server.serve_forever()
+`;
+const helper=spawn(python,['-u','-c',fixture],{cwd:process.cwd(),windowsHide:true,stdio:['ignore','pipe','pipe']});
+let errors='';helper.stderr.on('data',data=>errors+=data);
+const url=new Promise((resolve,reject)=>{helper.stdout.once('data',data=>resolve(data.toString().trim()));helper.once('exit',code=>reject(new Error('Preview failed '+code+': '+errors)));});
+const measure=page=>page.evaluate(()=>{
+  const rect=selector=>{const node=document.querySelector(selector);if(!node)return null;const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom,scrollHeight:node.scrollHeight,clientHeight:node.clientHeight,scrollTop:node.scrollTop};};
+  return {viewport:innerHeight,document:document.documentElement.scrollHeight,content:rect('#content'),graph:rect('.chain-graph'),chainPanel:rect('.chain-panel'),table:rect('.task-materials .table-scroll'),materials:rect('.task-materials'),editor:rect('.editor-panel'),editorNote:rect('.editor-panel .draft-note'),picker:rect('.picker'),inventory:rect('.picker .inventory'),cards:document.querySelectorAll('.picker .item-card').length,firstCard:rect('.picker .item-card')};
+});
+(async()=>{
+  let browser;
+  try{
+    const base=await url;browser=await chromium.launch({headless:true,channel:'msedge'});
+    const page=await browser.newPage({viewport:{width:2048,height:1060}}), failures=[];
+    page.on('pageerror',error=>failures.push(error.message));
+    const results=[];
+    for(const name of (process.env.WEB_LAYOUT_PAGES || 'crafting,chain,patterns,expanded').split(',')){
+      await page.goto(base+'/#'+(name==='chain'?'crafting':name));
+      if(name==='chain')await page.locator('.task-materials [data-do="chain"]').first().click();
+      await page.locator('#content[data-page="'+name+'"][aria-busy="false"]').waitFor();
+      await page.waitForTimeout(600);
+      if(name==='chain')await page.locator('#chain-viewport .graph-node').first().waitFor();
+      if(['patterns','expanded'].includes(name))await page.locator('.picker .item-card').first().waitFor();
+      let data=await measure(page);results.push({page:name,size:'2048x1060',...data});
+      fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify(results,null,2));
+      await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
+      assert.ok(data.document<=1062,name+' overflows the desktop viewport: '+JSON.stringify(data));
+      if(name==='chain')assert.ok(data.chainPanel.bottom-data.graph.bottom<70,'Graph leaves unused space below it');
+      if(name==='crafting'){
+        assert.ok(data.table.height>240,'Material list still has a fixed short viewport: '+JSON.stringify(data));
+        assert.ok(data.materials.bottom-data.table.bottom<5,'Blank area remains inside materials panel');
+        const table=page.locator('.task-materials .table-scroll');
+        await table.evaluate(el=>el.scrollTop=300);await page.locator('#search-material').fill('');
+        await page.waitForTimeout(4200);assert.ok(await table.evaluate(el=>el.scrollTop)>=290,'Polling loses table position');
+        const head=await page.locator('.task-materials thead th').first().boundingBox(),box=await table.boundingBox();
+        assert.ok(Math.abs(head.y-box.y)<3,'Material table header scrolls out of view');
+      }
+      if(data.picker){
+        assert.ok(data.content.bottom-data.picker.bottom<28,'Picker leaves unused space below it');
+        const before=await page.locator('.picker .item-card').first().getAttribute('data-key');
+        await page.locator('.picker [data-do="next"]').click();await page.waitForTimeout(300);
+        assert.notEqual(await page.locator('.picker .item-card').first().getAttribute('data-key'),before,'Responsive picker pagination does not advance');
+        await page.locator('.picker .item-card').first().click();
+        await page.locator('.input-grid-wrap .slot img').first().waitFor();
+        if(name==='expanded')await page.locator('#slot-count').fill('25');
+      }
+      await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
+      await page.setViewportSize({width:1440,height:900});await page.waitForTimeout(600);
+      data=await measure(page);results.push({page:name,size:'1440x900',...data});
+      fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify(results,null,2));
+      await page.screenshot({path:path.join(output,name+'-1440.png'),fullPage:true});
+      assert.ok(data.document<=902,name+' overflows at 1440x900: '+JSON.stringify(data));
+      if(data.picker)assert.ok(data.inventory.height>=data.firstCard.height,'A full row of materials is clipped: '+JSON.stringify(data));
+      if(name==='expanded')assert.equal(await page.locator('#slot-count').inputValue(),'25','Responsive refresh loses edited quantity');
+      await page.setViewportSize({width:2560,height:1325});await page.waitForTimeout(600);
+      data=await measure(page);results.push({page:name,size:'2560x1325',...data});
+      assert.ok(data.document<=1327,name+' overflows a zoomed-out desktop');
+      if(data.picker){
+        assert.ok(data.content.bottom-data.picker.bottom<28,'Tall window leaves an empty footer');
+        assert.ok(data.cards>16,'Tall picker still only loads a fixed short list');
+      }
+      if(name==='expanded')assert.ok(data.editor.bottom-data.editorNote.bottom<40,'Expanded editor absorbs the extra height instead of showing more materials');
+      await page.screenshot({path:path.join(output,name+'-2560.png'),fullPage:true});
+      await page.setViewportSize({width:390,height:844});await page.waitForTimeout(500);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflows mobile width');
+      await page.screenshot({path:path.join(output,name+'-mobile.png'),fullPage:true});
+      await page.setViewportSize({width:2048,height:1060});
+    }
+    assert.deepEqual(failures,[]);
+    fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify(results,null,2));
+    console.log('PASS: full-height chain and material list, sticky header, poll scroll, responsive material capacity/pagination, mobile layout');
+  }finally{await browser?.close();helper.kill();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

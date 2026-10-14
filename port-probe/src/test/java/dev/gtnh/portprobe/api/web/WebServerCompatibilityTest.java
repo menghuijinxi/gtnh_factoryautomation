@@ -18,15 +18,15 @@ import com.google.gson.JsonObject;
 /** Reproduce dedicated-server linkage failures even though the test runtime includes client classes. */
 public class WebServerCompatibilityTest {
 
-    public static class ServerTexture {
+    public static class ServerState {
 
-        private final String textureName = "example:server_texture";
+        private final String stateValue = "server state";
     }
 
     @Test
-    public void missingClientModelFieldsDoNotHideServerTextureOrEscapeReflection() throws Exception {
+    public void missingClientModelFieldsDoNotHideServerStateOrEscapeReflection() throws Exception {
         String name = "dev/gtnh/portprobe/api/web/HeadlessItemFixture";
-        String base = ServerTexture.class.getName()
+        String base = ServerState.class.getName()
             .replace('.', '/');
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, name, null, base, null);
@@ -65,14 +65,14 @@ public class WebServerCompatibilityTest {
         Object item = isolated.loadClass(name.replace('/', '.'))
             .getDeclaredConstructor()
             .newInstance();
-        // This is the exact failing operation from the production stack trace.
+        // Subclass reflection resolves client-only field types; known server base fields must remain readable.
         assertThrows(
             NoClassDefFoundError.class,
             () -> item.getClass()
-                .getDeclaredField("textureName"));
-        assertEquals("example:server_texture", WebCatalog.field(item, ServerTexture.class, "textureName"));
-        assertEquals("example:server_texture", WebCatalog.field(item, "textureName"));
-        assertNull(WebCatalog.field(item, "unknown_texture"));
+                .getDeclaredField("stateValue"));
+        assertEquals("server state", WebCatalog.field(item, ServerState.class, "stateValue"));
+        assertEquals("server state", WebCatalog.field(item, "stateValue"));
+        assertNull(WebCatalog.field(item, "unknown_state"));
     }
 
     @Test

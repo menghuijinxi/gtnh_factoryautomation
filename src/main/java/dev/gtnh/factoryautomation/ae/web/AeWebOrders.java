@@ -537,6 +537,7 @@ final class AeWebOrders {
             observe(order);
             JsonObject row = copy(order.data);
             row.remove("chain");
+            if (row.has("output")) row.add("output", presented(row.getAsJsonObject("output")));
             boolean attached = tracksCpu(order);
             row.addProperty("canControl", attached && canControl && activeLink(order.cpu) != null);
             if (attached) tracked.put(order.cpu, order);
@@ -591,8 +592,8 @@ final class AeWebOrders {
             if (order != null && order.data.has("chain")) {
                 for (com.google.gson.JsonElement node : order.data.getAsJsonObject("chain")
                     .getAsJsonArray("nodes")) {
-                    JsonObject material = node.getAsJsonObject();
-                    if (WebSearch.matches(value(material, "name") + " " + value(material, "registry"), query)) {
+                    JsonObject material = presented(node.getAsJsonObject());
+                    if (WebCatalog.matches(material, query)) {
                         row.addProperty("matchedMaterial", value(material, "name"));
                         return false;
                     }
@@ -641,15 +642,15 @@ final class AeWebOrders {
     private static boolean headerMatches(JsonObject row, String query) {
         JsonObject output = row.has("output") ? row.getAsJsonObject("output") : new JsonObject();
         return WebSearch.matches(
-            value(output, "name") + " "
-                + value(output, "registry")
-                + " "
-                + value(row, "cpuName")
-                + " "
-                + value(row, "player")
-                + " "
-                + value(row, "id"),
+            WebCatalog.searchText(
+                output) + " " + value(row, "cpuName") + " " + value(row, "player") + " " + value(row, "id"),
             query);
+    }
+
+    private static JsonObject presented(JsonObject item) {
+        JsonObject current = copy(item);
+        if (current.has("presentationKey")) WebPresentation.decorate(value(current, "presentationKey"), current);
+        return current;
     }
 
     private static JsonArray materials(CraftingCPUCluster cpu, String query) {
@@ -660,7 +661,7 @@ final class AeWebOrders {
         List<JsonObject> rows = new ArrayList<>();
         for (IAEStack<?> stack : list) {
             JsonObject row = AeWebServer.describe(stack, 0);
-            if (!WebSearch.matches(value(row, "name"), query)) continue;
+            if (!WebCatalog.matches(row, query)) continue;
             long pending = cpu.getStackAmount(stack, CraftingItemList.PENDING),
                 active = cpu.getStackAmount(stack, CraftingItemList.ACTIVE),
                 stored = cpu.getStackAmount(stack, CraftingItemList.STORAGE);

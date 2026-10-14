@@ -136,19 +136,6 @@ public final class WebPlatform {
         }
         if (!call.action && call.path.equals("/api/v1/catalog/items")) return WebCatalog.search(call.input);
         if (!call.action && call.path.equals("/api/v1/catalog/recipes")) return WebRecipes.query(call.input);
-        if (!call.action && call.path.startsWith("/api/v1/icons/")) {
-            String key = call.path.substring("/api/v1/icons/".length());
-            if (!key.matches("[a-f0-9]{64}")) throw new WebFailure(404, "not_found");
-            WebResources.Sprite sprite = WebCatalog.sprite(key);
-            if (sprite != null) {
-                result.addProperty("base", sprite.base);
-                result.addProperty("fallback", sprite.fallback);
-                result.addProperty("overlay", sprite.overlay);
-                result.addProperty("color", sprite.color);
-                result.addProperty("cube", sprite.cube);
-            }
-            return result;
-        }
         if (call.path.equals("/api/v1/devices")) {
             if (call.action) throw new WebFailure(405, "method_not_allowed");
             JsonArray devices = new JsonArray();

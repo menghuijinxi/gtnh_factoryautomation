@@ -38,7 +38,6 @@ import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebJson;
 import dev.gtnh.portprobe.api.web.WebPlatform;
 import dev.gtnh.portprobe.api.web.WebPlayers;
-import dev.gtnh.portprobe.api.web.WebResources;
 import dev.gtnh.portprobe.api.web.WebUser;
 
 /** Loaded through WebContent only on a server that has the shared web mod. */
@@ -382,9 +381,6 @@ public final class AeWebServer implements WebDeviceProvider {
         result.add("items", items);
         result.addProperty("total", found.size());
         result.addProperty("types", types);
-        result.addProperty(
-            "resourcesReady",
-            !dev.gtnh.portprobe.api.web.WebPresentation.available() && WebResources.ready());
         return result;
     }
 

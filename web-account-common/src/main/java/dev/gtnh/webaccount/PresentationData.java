@@ -55,9 +55,12 @@ public final class PresentationData {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                 .digest(content);
-            StringBuilder value = new StringBuilder(64);
-            for (byte b : digest) value.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
-            return value.toString();
+            char[] alphabet = "0123456789abcdef".toCharArray(), value = new char[digest.length * 2];
+            for (int i = 0; i < digest.length; i++) {
+                value[i * 2] = alphabet[(digest[i] >>> 4) & 15];
+                value[i * 2 + 1] = alphabet[digest[i] & 15];
+            }
+            return new String(value);
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }

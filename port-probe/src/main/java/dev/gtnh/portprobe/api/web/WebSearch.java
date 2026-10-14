@@ -39,7 +39,10 @@ public final class WebSearch {
     }
 
     public static String normalize(String text) {
-        return Normalizer.normalize(text.replaceAll("[üÜǖǘǚǜǕǗǙǛ]", "v"), Normalizer.Form.NFKD)
+        return Normalizer.normalize(
+            text.replaceAll("§.", "")
+                .replaceAll("[üÜǖǘǚǜǕǗǙǛ]", "v"),
+            Normalizer.Form.NFKD)
             .replaceAll("\\p{M}", "")
             .toLowerCase(java.util.Locale.ROOT)
             .replaceAll("[\\s'’_-]+", "");

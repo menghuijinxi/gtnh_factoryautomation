@@ -19,7 +19,7 @@ import appeng.crafting.v2.resolvers.CraftableItemResolver.CraftFromPatternTask;
 import dev.gtnh.portprobe.api.web.WebCatalog;
 import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebJson;
-import dev.gtnh.portprobe.api.web.WebSearch;
+import dev.gtnh.portprobe.api.web.WebPresentation;
 import dev.gtnh.portprobe.api.web.WebUser;
 
 /** The actual resolver tree is recorded before submission; current patterns are a separate mode. */
@@ -186,12 +186,11 @@ final class AeWebChain {
         String query = WebJson.text(parameters, "q", "");
         for (JsonElement element : all.getAsJsonArray("nodes")) {
             JsonObject item = element.getAsJsonObject();
-            item.addProperty(
-                "matches",
-                WebSearch.matches(
-                    item.get("name")
-                        .getAsString(),
-                    query));
+            if (item.has("presentationKey")) WebPresentation.decorate(
+                item.get("presentationKey")
+                    .getAsString(),
+                item);
+            item.addProperty("matches", WebCatalog.matches(item, query));
         }
         return all;
     }
