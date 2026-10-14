@@ -23,6 +23,7 @@ final class NativePresentationText {
 
     final ItemStack item;
     final FluidStack fluid;
+    final NativeRecipeCategory category;
     final PresentationData data;
 
     NativePresentationText(JsonObject descriptor) throws Exception {
@@ -34,7 +35,29 @@ final class NativePresentationText {
             new net.minecraft.nbt.NBTSizeTracker(1048576)) : null;
         List<String> lines = new ArrayList<>();
         String name;
-        if (descriptor.has("fluid")) {
+        if (descriptor.has("recipeCategory")) {
+            String id = descriptor.get("recipeCategory")
+                .getAsString();
+            name = net.minecraft.util.StatCollector.translateToLocal(id);
+            if (name.equals(id) && descriptor.has("defaultName")) name = descriptor.get("defaultName")
+                .getAsString();
+            category = new NativeRecipeCategory(id);
+            item = category.item;
+            fluid = null;
+            if (item != null) {
+                lines.add(item.getDisplayName());
+                try {
+                    for (Object line : item.getTooltip(Minecraft.getMinecraft().thePlayer, false)) {
+                        if (lines.size() >= 24) break;
+                        String value = String.valueOf(line);
+                        lines.add(value.length() > 256 ? value.substring(0, 256) : value);
+                    }
+                } catch (RuntimeException | LinkageError unsupported) {
+                    // A broken machine tooltip must not prevent the category title from being translated.
+                }
+            }
+        } else if (descriptor.has("fluid")) {
+            category = null;
             net.minecraftforge.fluids.Fluid definition = FluidRegistry.getFluid(
                 descriptor.get("fluid")
                     .getAsString());
@@ -43,6 +66,7 @@ final class NativePresentationText {
             item = null;
             name = fluid.getLocalizedName();
         } else {
+            category = null;
             Item definition = (Item) Item.itemRegistry.getObject(
                 descriptor.get("registry")
                     .getAsString());

@@ -165,7 +165,10 @@ public final class WebPresentationClient {
         if (!known || enabled) {
             JsonObject input = new JsonObject();
             input.addProperty("action", known ? "poll" : "hello");
-            if (!known) input.addProperty("textSync", true);
+            if (!known) {
+                input.addProperty("textSync", true);
+                input.addProperty("recipeCategories", true);
+            }
             send(input, new byte[0]);
         }
     }
@@ -249,7 +252,8 @@ public final class WebPresentationClient {
         try {
             NativePresentationText text = new NativePresentationText(task);
             PresentationData data = text.data;
-            BufferedImage image = NativePresentationRenderer.render(text.item, text.fluid);
+            BufferedImage image = text.category == null ? NativePresentationRenderer.render(text.item, text.fluid)
+                : text.category.render();
             int epoch = generation;
             encoding = true;
             encoder.execute(() -> {

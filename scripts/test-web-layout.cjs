@@ -16,6 +16,7 @@ for n in range(160):
     m.pngs[key]=m.pngs[source['key']]
     m.ITEMS.append(dict(source,key=key,name=source['name']+' '+str(n+1),icon='/api/v1/icons/'+key))
 m.TASK['materials']=[dict(i,stored='128',active='16',pending='96',unfinished=True) for i in m.ITEMS[:96]]
+m.TASK['output']=dict(m.TASK['output'],name='Programmable Advanced Buffered Multifluid Dual Input Hatch (LuV)',count='1')
 original=m.Handler.do_GET
 def get(self):
     parsed=urlparse(self.path)
@@ -58,7 +59,7 @@ const measure=page=>page.evaluate(()=>{
       if(name==='chain')assert.ok(data.chainPanel.bottom-data.graph.bottom<70,'Graph leaves unused space below it');
       if(name==='crafting'){
         assert.ok(data.table.height>240,'Material list still has a fixed short viewport: '+JSON.stringify(data));
-        assert.ok(data.materials.bottom-data.table.bottom<5,'Blank area remains inside materials panel');
+        assert.ok(Math.abs(data.materials.bottom-data.table.bottom)<5,'Material table does not fill its panel');
         const table=page.locator('.task-materials .table-scroll');
         await table.evaluate(el=>el.scrollTop=300);await page.locator('#search-material').fill('');
         await page.waitForTimeout(4200);assert.ok(await table.evaluate(el=>el.scrollTop)>=290,'Polling loses table position');
@@ -80,6 +81,10 @@ const measure=page=>page.evaluate(()=>{
       fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify(results,null,2));
       await page.screenshot({path:path.join(output,name+'-1440.png'),fullPage:true});
       assert.ok(data.document<=902,name+' overflows at 1440x900: '+JSON.stringify(data));
+      if(name==='crafting'){
+        assert.ok(data.table.height>160,'Long item name crowds out the material list: '+JSON.stringify(data));
+        assert.ok(Math.abs(data.materials.bottom-data.table.bottom)<5,'Material list does not fill its panel at 1440x900');
+      }
       if(data.picker)assert.ok(data.inventory.height>=data.firstCard.height,'A full row of materials is clipped: '+JSON.stringify(data));
       if(name==='expanded')assert.equal(await page.locator('#slot-count').inputValue(),'25','Responsive refresh loses edited quantity');
       await page.setViewportSize({width:2560,height:1325});await page.waitForTimeout(600);
@@ -91,6 +96,22 @@ const measure=page=>page.evaluate(()=>{
       }
       if(name==='expanded')assert.ok(data.editor.bottom-data.editorNote.bottom<40,'Expanded editor absorbs the extra height instead of showing more materials');
       await page.screenshot({path:path.join(output,name+'-2560.png'),fullPage:true});
+      if(name==='crafting'){
+        for(const size of [{width:2560,height:864},{width:1920,height:1080},{width:2560,height:1440},{width:3840,height:2160}]){
+          await page.setViewportSize(size);await page.waitForTimeout(300);
+          data=await measure(page);const label=size.width+'x'+size.height;
+          results.push({page:name,size:label,...data});
+          fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify(results,null,2));
+          await page.screenshot({path:path.join(output,name+'-'+label+'.png'),fullPage:true});
+          assert.ok(data.table.height>160,'Too few material rows fit at '+label+': '+JSON.stringify(data));
+          assert.ok(Math.abs(data.materials.bottom-data.table.bottom)<5,'Material list does not fill its panel at '+label+': '+JSON.stringify(data));
+          assert.ok(data.document<=size.height+2,'Crafting page overflows at '+label+': '+JSON.stringify(data));
+        }
+        const table=page.locator('.task-materials .table-scroll');
+        await table.evaluate(el=>el.scrollTop=el.scrollHeight);
+        const last=await page.locator('.task-materials tbody tr').last().boundingBox(),box=await table.boundingBox();
+        assert.ok(last.y>=box.y && last.y+last.height<=box.y+box.height+2,'The last material is clipped at 4K');
+      }
       await page.setViewportSize({width:390,height:844});await page.waitForTimeout(500);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflows mobile width');
       await page.screenshot({path:path.join(output,name+'-mobile.png'),fullPage:true});

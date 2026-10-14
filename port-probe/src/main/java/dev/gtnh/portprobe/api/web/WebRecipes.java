@@ -29,6 +29,10 @@ public final class WebRecipes {
 
         JsonObject describe();
 
+        default JsonObject machinePresentation() {
+            return null;
+        }
+
         default String machine() {
             return describe().get("machine")
                 .getAsString();
@@ -103,6 +107,7 @@ public final class WebRecipes {
                 ItemStack item = entry.output();
                 if (item == null) continue;
                 WebCatalog.publish(item);
+                entry.machinePresentation();
                 outputs.computeIfAbsent(item.getItem(), ignored -> new ArrayList<>())
                     .add(entry);
                 count++;
@@ -129,8 +134,17 @@ public final class WebRecipes {
             ItemStack output = entry.output();
             if (output.getItemDamage() != selected.getItemDamage() && output.getItemDamage() != 32767) continue;
             if (output.hasTagCompound() && !ItemStack.areItemStackTagsEqual(output, selected)) continue;
-            if (!query.isEmpty() && !WebSearch.matches(entry.machine(), query)) continue;
-            if (total++ >= page * 12 && rows.size() < 12) rows.add(entry.describe());
+            JsonObject machine = entry.machinePresentation();
+            if (!query.isEmpty() && !WebSearch.matches(entry.machine(), query)
+                && (machine == null || !WebCatalog.matches(machine, query))) continue;
+            if (total++ >= page * 12 && rows.size() < 12) {
+                JsonObject row = entry.describe();
+                if (machine != null) {
+                    row.add("machineDisplay", machine);
+                    row.add("machine", machine.get("name"));
+                }
+                rows.add(row);
+            }
         }
         JsonObject result = new JsonObject();
         result.add("recipes", rows);

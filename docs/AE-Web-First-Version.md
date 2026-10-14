@@ -6,8 +6,8 @@
 
 | 文件 | 服务器 | 客户端 |
 | --- | --- | --- |
-| `build/libs/singleport-http-probe-0.7.7.jar` | 必须安装 | 不安装 |
-| `build/libs/factoryautomation-0.9.16-web-search.1.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
+| `build/libs/singleport-http-probe-0.7.10.jar` | 必须安装 | 不安装 |
+| `build/libs/factoryautomation-0.9.18-web-preview.1.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
 
 停止游戏后替换同 mod 的旧 JAR，保留账号、TLS 配置和存档；直接上传文件，无需压缩包。不要安装 Probe 的 `-dev.jar` 或 Factory Automation 的 `-dev-dev.jar` 开发制品。现有账号继续使用，不增加客户端 URL 配置。
 
@@ -46,6 +46,48 @@
 - **配方查询**：普通/矿辞工作台、熔炉、GT 机器；显示流体、时间、EU/t、产出概率和不消耗模具。特殊 NEI 页面后续兼容。
 
 全部内容搜索共用服务端拼音实现：中文、全拼、首字母、混合输入、声调归一化及登记的多音字。账号与密码不采用拼音匹配。
+
+## 0.7.10 / 0.9.18-web-preview.1 合成预览网格
+
+合成预览改为三列材料网格，窄屏变为两列或一列，保持当前页面配色。每格显示材料名称、原生物品／流体图标、有效参数和“查看链”入口。缺料卡片使用红色边框及背景并优先展示；保留“只看缺料／全部材料”筛选、中文／描述／拼音搜索，以及顶部的 CPU 选择和确认下单。搜索仅局部更新材料区域，保留 CPU 与输入焦点；查看链继续使用当前预览的实际方案。
+
+参数遵循目标 AE 版本的 [ContainerCraftConfirm](https://github.com/GTNewHorizons/Applied-Energistics-2-Unofficial/blob/rv3-beta-1073-GTNH/src/main/java/appeng/container/implementations/ContainerCraftConfirm.java) 和 [GuiCraftConfirm](https://github.com/GTNewHorizons/Applied-Energistics-2-Unofficial/blob/rv3-beta-1073-GTNH/src/main/java/appeng/client/gui/implementations/GuiCraftConfirm.java)：
+
+- **可用数量**：本次计划从库存取得的量，大于零才显示，与游戏内确认页的含义一致。
+- **缺少数量**：模拟计划在初始库存快照中无法取得的量，大于零才显示。
+- **合成数量、轮数**：需要合成才显示。轮数直接读取 AE 的 `getCountRequestableCrafts()`，不根据材料数量推测；AE 未提供有效轮数时省略。
+- **使用**：只有完全由库存供料且不缺料的材料才显示，占合成计算开始时该材料总库存的百分比。显示两位小数，悬停显示四位小数和完整初始库存；极小的非零占比显示 `<0.01%`，避免显示无意义的 `0%`。
+- 数量延续中文大数缩写与悬停完整值。流体数量采用 mB，轮数是执行次数，不带流体单位。旧服务端缺少库存快照时明确显示未知，不补造库存或使用比例。
+
+库存查询使用合成任务的起始快照和 `SIMULATE`，不读取实时库存、不取料、不修改提交用的原计划。刷新与搜索复用同一合成计算。
+
+服务器同时更新 `singleport-http-probe-0.7.10.jar` 和 `factoryautomation-0.9.18-web-preview.1.jar` 后重启。材料轮数和使用比例来自后者，单独更新网页 JAR 不能取得这些新增参数。当前发行包同时包含此前的配方分类资料、高分屏布局及已合入的主 mod 修复。
+
+验证通过：主 mod 648 项测试（1 项跳过）、更新服务 67 项测试及构建／样式检查。其中 15 项合成计划测试覆盖原生 AE 物品／流体库存快照、纯库存／混合供料／纯合成／缺料的参数条件、长整数精度和重复预览不取料；浏览器回归覆盖缺料标记、搜索与 CPU 保留、流体单位、合成链实际方案跳转和桌面／4K／平板／手机网格布局。发行 JAR 内新增参数及网页文件已与源码核对。真实游戏服务器安装后的展示由服主验收。
+
+## 0.7.9 合成进度在高分屏下的空间利用
+
+合成进度在宽度超过 1150 像素的窗口中直接按剩余窗口高度分配材料区域，取消此前仅在窗口高度达到 900 像素时启用的限制。主栏与材料面板使用网格布局，标题、搜索和筛选按实际内容占位，材料表填满剩余行，不再单独限制表格高度；表头保持固定，轮询保留滚动位置。较矮窗口压缩进度卡片间距，长物品名允许换行；极矮窗口保留最小工作高度，通过页面滚动操作。
+
+本次布局更新只需服务器替换 `singleport-http-probe-0.7.9.jar` 并重启、重新加载网页。该 JAR 同时包含 0.7.8 的配方分类资料功能；使用该功能的客户端版本仍为下面列出的 Factory Automation 版本。
+
+布局回归使用长英文产物名称及 96 种材料，逐页生成截图；合成进度额外覆盖 2560×864、1920×1080、2560×1440、3840×2160，检查材料区域底部没有闲置空间、滚动表头和轮询保持位置，以及 390×844 的手机布局。
+
+上述浏览器回归和更新服务测试通过。发行包中的网页样式与源码一致；真实服务器截图由服主安装后验收。
+
+## 0.7.8 配方分类名称与图标
+
+配方查询的标题是配方分类，例如研究站、装配线加工、巨型装配线；不代表配方产物本身的机器。此前直接在服务端翻译分类键，独立服务器通常只得到英文，而且分类没有接入客户端资料缓存。
+
+现在每种分类有独立的资料身份，客户端使用当前语言的原生翻译，图标读取模组向 NEI 登记的分类图像／展示物品，缺少展示项时读取已登记的配方催化机器。继续使用通用原生绘图和上传入口，不维护逐机器翻译表或图标表。名称和机器描述参与中文、拼音、英文搜索；分类不混入库存或物品选择器。
+
+分类文字随已有目录分批同步，PNG 仍只为网页可见分类按需生成。玩家选择、离线缓存、相同 PNG 复用及重新连接核对规则与物品一致。网页标题在资料到达时局部替换，不重建配方卡片或丢失搜索焦点。旧客户端未声明 `recipeCategories` 能力时跳过新任务，保留普通物品同步。
+
+服务器更新 `singleport-http-probe-0.7.8.jar` 和 `factoryautomation-0.9.17-web-recipes.1.jar`，提供资料的客户端更新同版 Factory Automation，重新连接并保持“同步网页物品资料”开启；无需删除已有缓存。模组没有提供本地化或 NEI 图标时，保留其实际名称或占位图。
+
+自动回归覆盖分类与物品身份隔离、旧客户端兼容、批量中文文本、中文／拼音／英文查询、按需 PNG、重启缓存恢复，以及真实网页标题局部更新、输入焦点和手机宽度。NEI 接口依据目标版本的 [HandlerInfo](https://github.com/GTNewHorizons/NotEnoughItems/blob/2.8.145-GTNH/src/main/java/codechicken/nei/recipe/HandlerInfo.java)、[GuiRecipeTab](https://github.com/GTNewHorizons/NotEnoughItems/blob/2.8.145-GTNH/src/main/java/codechicken/nei/recipe/GuiRecipeTab.java) 与 [RecipeCatalysts](https://github.com/GTNewHorizons/NotEnoughItems/blob/2.8.145-GTNH/src/main/java/codechicken/nei/recipe/RecipeCatalysts.java)。
+
+验证通过：主 mod 624 项测试（1 项跳过）、更新服务 67 项测试和两项浏览器回归。独立 `modTest` 实例使用 Java 25 调用发行包原生入口，核对 7 个研究／装配分类：截图中的研究站、装配线加工、巨型装配线均取得中文名称和原生机器图标；1 个内部运行时配方池没有 NEI 展示项，按规则保留占位图。样本位于 `build/verification/native-presentation-20261014-152855/`，测试结束已移走临时探针并恢复原测试 mod，日常实例没有修改。
 
 ## 0.7.7 记住登录状态
 

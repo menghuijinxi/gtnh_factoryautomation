@@ -62,6 +62,162 @@ public class WebPresentationTest {
     public void stop() {
         WebPresentation.stop();
         WebCatalog.clear();
+        WebRecipes.clear();
+    }
+
+    @Test
+    public void recipeCategoriesUseNativeTextAndDemandIconsWithoutBecomingInventoryItems() throws Exception {
+        UUID player = UUID.randomUUID(), other = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        JsonObject category = WebCatalog.recipeCategory("fixture.assemblyline", "Assemblyline Process");
+        String key = category.get("presentationKey")
+            .getAsString();
+        assertTrue(WebCatalog.presentationPublic(key));
+        assertEquals(
+            "fixture.assemblyline",
+            WebCatalog.presentationTask(key)
+                .get("recipeCategory")
+                .getAsString());
+        assertFalse(
+            WebCatalog.presentationTask(key)
+                .has("registry"));
+        // Old clients cannot interpret category descriptors and must never receive them.
+        JsonObject hello = command("hello");
+        hello.addProperty("textSync", true);
+        game(player, connection, hello, new byte[0]);
+        lookup(player, category);
+        JsonObject legacy = game(player, connection, command("poll"), new byte[0]);
+        assertFalse(legacy.has("task"));
+        assertFalse(legacy.has("texts"));
+        WebPresentation.disconnect(player, connection);
+        connection = new Object();
+        hello.addProperty("recipeCategories", true);
+        game(player, connection, hello, new byte[0]);
+        JsonObject batch = game(player, connection, command("poll"), new byte[0]);
+        assertEquals(
+            1,
+            batch.getAsJsonArray("texts")
+                .size());
+        PresentationData text = new PresentationData("装配线加工", Arrays.asList("机器类型：装配线"));
+        JsonObject row = text.json();
+        row.addProperty("presentationKey", key);
+        row.addProperty("textHash", text.textHash);
+        JsonArray rows = new JsonArray();
+        rows.add(row);
+        JsonObject upload = command("texts");
+        upload.add("token", batch.get("textToken"));
+        assertTrue(
+            game(
+                player,
+                connection,
+                upload,
+                rows.toString()
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)).get("textsDone")
+                        .getAsBoolean());
+        assertEquals(
+            "装配线加工",
+            lookup(player, category).get("name")
+                .getAsString());
+        // Category labels are searched using the same localized name, tooltip and pinyin as items.
+        Item item = new Item().setUnlocalizedName("recipe_category_output");
+        java.lang.reflect.Method register = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        register.invoke(Item.itemRegistry, 31987, "categories:output_" + UUID.randomUUID(), item);
+        ItemStack output = new ItemStack(item, 1, 0);
+        WebRecipes.register(() -> java.util.Collections.<WebRecipes.Entry>singletonList(new WebRecipes.Entry() {
+
+            @Override
+            public ItemStack output() {
+                return output;
+            }
+
+            @Override
+            public String machine() {
+                return "Assemblyline Process";
+            }
+
+            @Override
+            public JsonObject machinePresentation() {
+                return WebCatalog.recipeCategory("fixture.assemblyline", machine());
+            }
+
+            @Override
+            public JsonObject describe() {
+                JsonObject result = new JsonObject();
+                result.addProperty("machine", machine());
+                return result;
+            }
+        })
+            .iterator());
+        WebRecipes.start();
+        for (int i = 0; i < 100; i++) WebRecipes.tick();
+        for (UUID viewer : new UUID[] { player, other }) {
+            WebPresentation.enter(viewer);
+            try {
+                assertEquals(
+                    1,
+                    WebCatalog.search(new JsonObject())
+                        .get("total")
+                        .getAsInt());
+                for (String query : new String[] { "装配线", "zhuangpeixian", "zpx", "Assemblyline" }) {
+                    JsonObject input = new JsonObject();
+                    input.addProperty("item", WebCatalog.key(output));
+                    input.addProperty("q", query);
+                    JsonObject result = WebRecipes.query(input);
+                    assertEquals(
+                        query,
+                        1,
+                        result.get("total")
+                            .getAsInt());
+                    assertEquals(
+                        "装配线加工",
+                        result.getAsJsonArray("recipes")
+                            .get(0)
+                            .getAsJsonObject()
+                            .get("machine")
+                            .getAsString());
+                    assertTrue(
+                        result.getAsJsonArray("recipes")
+                            .get(0)
+                            .getAsJsonObject()
+                            .has("machineDisplay"));
+                }
+            } finally {
+                WebPresentation.leave();
+            }
+        }
+        // Bulk text alone must not mark a PNG as checked. It remains a visible, demand-driven upload.
+        JsonObject task = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertEquals(
+            "fixture.assemblyline",
+            task.get("recipeCategory")
+                .getAsString());
+        byte[] png = PresentationCacheTest.png(0xff77aacc);
+        game(player, connection, begin(task, png, "装配线加工"), new byte[0]);
+        JsonObject chunk = command("chunk");
+        chunk.add("token", task.get("token"));
+        chunk.addProperty("offset", 0);
+        game(player, connection, chunk, png);
+        assertFalse(game(player, connection, command("poll"), new byte[0]).has("task"));
+        WebPresentation.stop();
+        WebCatalog.clear();
+        start(player, new Object());
+        JsonObject restored = lookup(player, WebCatalog.recipeCategory("fixture.assemblyline", "Assemblyline Process"));
+        assertEquals(
+            key,
+            restored.get("presentationKey")
+                .getAsString());
+        assertEquals(
+            "装配线加工",
+            restored.get("name")
+                .getAsString());
+        assertArrayEquals(
+            png,
+            WebPresentation.image(player, PresentationData.hash(png))
+                .get(5, TimeUnit.SECONDS));
     }
 
     private static JsonObject game(UUID player, Object connection, JsonObject request, byte[] bytes) throws Exception {

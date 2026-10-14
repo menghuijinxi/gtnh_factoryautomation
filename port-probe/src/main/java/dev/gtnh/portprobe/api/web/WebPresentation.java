@@ -271,8 +271,12 @@ public final class WebPresentation implements AutoCloseable {
                 providers.put(player, provider);
             }
             final Provider current = provider;
-            if (action.equals("hello")) provider.textSync = input.has("textSync") && input.get("textSync")
-                .getAsBoolean();
+            if (action.equals("hello")) {
+                provider.textSync = input.has("textSync") && input.get("textSync")
+                    .getAsBoolean();
+                provider.recipeCategories = input.has("recipeCategories") && input.get("recipeCategories")
+                    .getAsBoolean();
+            }
             JsonObject reply = new JsonObject();
             reply.addProperty("enabled", cache.enabled(player));
             reply.addProperty("textSync", true);
@@ -331,6 +335,7 @@ public final class WebPresentation implements AutoCloseable {
                 if (!provider.writing && (provider.task == null || provider.task.expires < now) && activeTasks() < 8) {
                     provider.task = null;
                     for (Demand demand : demands.values()) {
+                        if (WebCatalog.isRecipeCategory(demand.key) && !provider.recipeCategories) continue;
                         if (demand.expires < now || demand.sequence <= provider.connectedSequence
                             || provider.checked.contains(demand.key)) continue;
                         if (!demand.publicItem && !allowed(player, demand.key, now)) continue;
@@ -498,6 +503,7 @@ public final class WebPresentation implements AutoCloseable {
         int size = 0, inspected = 0;
         while (provider.textCursor < WebCatalog.presentationCount() && descriptors.size() < 32 && inspected++ < 64) {
             String key = WebCatalog.presentationKeyAt(provider.textCursor++);
+            if (WebCatalog.isRecipeCategory(key) && !provider.recipeCategories) continue;
             if (!WebCatalog.presentationPublic(key) && !allowed(provider.player, key, now)) continue;
             JsonObject descriptor = WebCatalog.presentationTask(key);
             descriptor.addProperty("presentationKey", key);
@@ -624,6 +630,7 @@ public final class WebPresentation implements AutoCloseable {
         int textTraffic;
         boolean preferText;
         boolean textSync;
+        boolean recipeCategories;
         boolean writing;
         long trafficTime;
         int traffic;

@@ -35,15 +35,23 @@ public final class GregTechRecipes {
 
                                         @Override
                                         public String machine() {
-                                            return StatCollector.translateToLocal(map.unlocalizedName);
+                                            return StatCollector.translateToLocal(category());
+                                        }
+
+                                        private String category() {
+                                            return recipe.getRecipeCategory() == null ? map.unlocalizedName
+                                                : recipe.getRecipeCategory().unlocalizedName;
+                                        }
+
+                                        @Override
+                                        public JsonObject machinePresentation() {
+                                            return WebCatalog.recipeCategory(category(), machine());
                                         }
 
                                         @Override
                                         public JsonObject describe() {
                                             JsonObject row = new JsonObject();
-                                            row.addProperty(
-                                                "machine",
-                                                StatCollector.translateToLocal(map.unlocalizedName));
+                                            row.addProperty("machine", machine());
                                             row.addProperty("kind", "machine");
                                             row.addProperty("durationTicks", recipe.mDuration);
                                             row.addProperty("eut", Integer.toString(recipe.mEUt));

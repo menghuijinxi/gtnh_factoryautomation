@@ -251,7 +251,7 @@ final class AeWebOrders {
             .createAEStackList();
         job.populatePlan(list);
         boolean simulation = job.isSimulation();
-        MECraftingInventory storage = simulation ? job.getStorageAtBeginning() : null;
+        MECraftingInventory storage = job.getStorageAtBeginning();
         boolean known = !simulation || storage != null;
         List<JsonObject> missingRows = new ArrayList<>(), otherRows = new ArrayList<>();
         int total = 0, missingTypes = 0, matched = 0, matchedMissing = 0;
@@ -268,6 +268,7 @@ final class AeWebOrders {
                 stored = available == null ? 0 : Math.max(0, Math.min(required, available.getStackSize()));
             }
             long missing = known ? required - stored : 0;
+            long craft = Math.max(0, stack.getCountRequestable());
             if (missing > 0) missingTypes++;
             if (missingOnly && missing <= 0) continue;
             List<JsonObject> rows = missing > 0 ? missingRows : otherRows;
@@ -285,7 +286,21 @@ final class AeWebOrders {
             }
             row.addProperty("required", Long.toString(required));
             if (known) row.addProperty("stored", Long.toString(stored));
-            row.addProperty("craft", Long.toString(Math.max(0, stack.getCountRequestable())));
+            row.addProperty("craft", Long.toString(craft));
+            // The native confirmation view only shows stock usage for a pure, fully stocked ingredient.
+            // Read AE's own operation count; output quantity is not enough to infer pattern execution rounds.
+            if (craft > 0 && stack.getCountRequestableCrafts() > 0)
+                row.addProperty("craftRounds", Long.toString(stack.getCountRequestableCrafts()));
+            if (known && stored > 0 && craft == 0 && missing == 0 && storage != null) {
+                IAEStack request = stack.copy();
+                request.reset();
+                request.setStackSize(Long.MAX_VALUE);
+                IAEStack<?> available = storage.extractItems(request, Actionable.SIMULATE);
+                if (available != null && available.getStackSize() > 0) {
+                    row.addProperty("available", Long.toString(available.getStackSize()));
+                    row.addProperty("usedPercent", Math.min(100.0, (double) stored * 100.0 / available.getStackSize()));
+                }
+            }
             row.addProperty("missing", missing > 0);
             if (known) row.addProperty("missingAmount", Long.toString(missing));
             rows.add(row);

@@ -27,6 +27,7 @@ public final class WebCatalog {
     private static final Map<String, ItemStack> stacks = new LinkedHashMap<>();
     private static final List<String> presentationKeys = new ArrayList<>();
     private static final Map<String, net.minecraftforge.fluids.FluidStack> fluids = new LinkedHashMap<>();
+    private static final Map<String, JsonObject> categories = new LinkedHashMap<>();
     private static final java.util.Set<String> publicVariants = new java.util.HashSet<>();
     private static final Map<String, JsonObject> defaultDescriptions = new java.util.LinkedHashMap<>(64, .75F, true);
     private static final int MAX_ITEMS = 100000;
@@ -125,6 +126,28 @@ public final class WebCatalog {
         return describe(stack(key), 1);
     }
 
+    /** Recipe categories have their own identity; their title is not a particular machine item name. */
+    public static JsonObject recipeCategory(String translationKey, String defaultName) {
+        String id = PresentationData.hash(("recipe-category:" + translationKey).getBytes(StandardCharsets.UTF_8));
+        if (!categories.containsKey(id)) {
+            if (categories.size() >= MAX_ITEMS) throw new WebFailure(429, "item_limit");
+            JsonObject row = new JsonObject();
+            row.addProperty("presentationKey", id);
+            row.addProperty("recipeCategory", translationKey);
+            row.addProperty("registry", translationKey);
+            row.addProperty("name", defaultName);
+            row.addProperty("icon", "");
+            row.add("description", new JsonArray());
+            categories.put(id, row);
+            presentationKeys.add(id);
+        }
+        return WebPresentation.decorate(id, copy(categories.get(id)));
+    }
+
+    public static boolean isRecipeCategory(String key) {
+        return categories.containsKey(key);
+    }
+
     private static JsonObject defaultItem(String id, ItemStack stack) {
         JsonObject cached = defaultDescriptions.get(id);
         if (cached != null) return copy(cached);
@@ -200,11 +223,13 @@ public final class WebCatalog {
     }
 
     public static JsonObject presentationDefault(String key) {
+        if (categories.containsKey(key)) return copy(categories.get(key));
         if (fluids.containsKey(key)) return defaultFluid(key, fluids.get(key));
         return defaultItem(key, stack(key));
     }
 
     public static boolean presentationPublic(String key) {
+        if (categories.containsKey(key)) return true;
         if (fluids.containsKey(key)) return fluids.get(key).tag == null;
         ItemStack stack = stacks.get(key);
         return stack != null && (!stack.hasTagCompound() || publicVariants.contains(key));
@@ -213,6 +238,17 @@ public final class WebCatalog {
     /** Descriptors carry registry names, never transient numeric item IDs. Called only on the tick thread. */
     public static JsonObject presentationTask(String key) {
         JsonObject task = new JsonObject();
+        if (categories.containsKey(key)) {
+            task.add(
+                "recipeCategory",
+                categories.get(key)
+                    .get("recipeCategory"));
+            task.add(
+                "defaultName",
+                categories.get(key)
+                    .get("name"));
+            return task;
+        }
         net.minecraft.nbt.NBTTagCompound tag;
         if (fluids.containsKey(key)) {
             net.minecraftforge.fluids.FluidStack fluid = fluids.get(key);
@@ -318,6 +354,7 @@ public final class WebCatalog {
         stacks.clear();
         presentationKeys.clear();
         fluids.clear();
+        categories.clear();
         publicVariants.clear();
         defaultDescriptions.clear();
     }

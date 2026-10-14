@@ -44,7 +44,7 @@ public final class NativePresentationGameProbe {
                 output = Paths.get(System.getProperty("presentation.probe.output"));
                 Files.createDirectories(output);
                 render = Class.forName("dev.gtnh.factoryautomation.client.NativePresentationRenderer").getDeclaredMethods()[0];
-                for (Method m : render.getDeclaringClass().getDeclaredMethods()) if (m.getName().equals("render")) render = m;
+                for (Method m : render.getDeclaringClass().getDeclaredMethods()) if (m.getName().equals("render") && m.getParameterTypes().length == 2) render = m;
                 render.setAccessible(true);
                 Class<?> itemType = Class.forName("net.minecraft.item.Item");
                 Object registry = null;
@@ -67,6 +67,14 @@ public final class NativePresentationGameProbe {
                 Object water = fluids.getMethod("getFluid", String.class).invoke(null, "water");
                 Class<?> fluidType = Class.forName("net.minecraftforge.fluids.Fluid");
                 samples.add(new Object[] {"fluid-water", null, render.getParameterTypes()[1].getConstructor(fluidType, int.class).newInstance(water, 1000)});
+                if (Boolean.getBoolean("presentation.probe.categories")) {
+                    samples.clear();
+                    java.util.Map<?,?> maps = (java.util.Map<?,?>) Class.forName("gregtech.api.recipe.RecipeMap").getField("ALL_RECIPE_MAPS").get(null);
+                    for (Object id : maps.keySet()) {
+                        String category = String.valueOf(id);
+                        if (category.toLowerCase().contains("assembly") || category.toLowerCase().contains("research")) samples.add(new Object[] {category, null, null});
+                    }
+                }
             }
             if (index >= samples.size()) {
                 Files.write(output.resolve("complete.txt"), ("Rendered " + index + " samples").getBytes(StandardCharsets.UTF_8));
@@ -74,10 +82,32 @@ public final class NativePresentationGameProbe {
             }
             Object[] sample = samples.get(index++);
             long start = System.nanoTime();
-            BufferedImage image = (BufferedImage) render.invoke(null, sample[1], sample[2]);
+            String display;
+            BufferedImage image;
+            if (Boolean.getBoolean("presentation.probe.categories")) {
+                Object descriptor = Class.forName("com.google.gson.JsonObject").getConstructor().newInstance();
+                descriptor.getClass().getMethod("addProperty", String.class, String.class).invoke(descriptor, "recipeCategory", String.valueOf(sample[0]));
+                Class<?> textType = Class.forName("dev.gtnh.factoryautomation.client.NativePresentationText");
+                java.lang.reflect.Constructor<?> constructor = textType.getDeclaredConstructor(descriptor.getClass());
+                constructor.setAccessible(true);
+                Object text = constructor.newInstance(descriptor);
+                java.lang.reflect.Field field = textType.getDeclaredField("data");field.setAccessible(true);
+                Object data = field.get(text);display = String.valueOf(data.getClass().getField("name").get(data));
+                field = textType.getDeclaredField("category");field.setAccessible(true);
+                Object category = field.get(text);
+                Method draw = category.getClass().getDeclaredMethod("render");draw.setAccessible(true);
+                try {
+                    image = (BufferedImage) draw.invoke(category);
+                } catch (java.lang.reflect.InvocationTargetException unavailable) {
+                    Files.write(output.resolve(index + ".txt"), (sample[0] + "\n" + display + "\nicon-unavailable=" + unavailable.getCause()).getBytes(StandardCharsets.UTF_8));
+                    return;
+                }
+            } else {
+                image = (BufferedImage) render.invoke(null, sample[1], sample[2]);
+                display = sample[1] != null ? String.valueOf(method(sample[1].getClass(), "getDisplayName", "func_82833_r").invoke(sample[1])) : "water";
+            }
             long elapsed = (System.nanoTime() - start) / 1000000;
             ImageIO.write(image, "png", output.resolve(index + ".png").toFile());
-            String display = sample[1] != null ? String.valueOf(method(sample[1].getClass(), "getDisplayName", "func_82833_r").invoke(sample[1])) : "water";
             Files.write(output.resolve(index + ".txt"), (sample[0] + "\n" + display + "\nrender-ms=" + elapsed).getBytes(StandardCharsets.UTF_8));
         } catch (Throwable failure) {
             failure.printStackTrace();

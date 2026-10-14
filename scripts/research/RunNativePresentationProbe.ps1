@@ -1,4 +1,4 @@
-param([string]$ModVersion = '0.9.10-web-upload.1')
+param([string]$ModVersion = '0.9.10-web-upload.1', [switch]$RecipeCategories)
 $ErrorActionPreference = 'Stop'
 $probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $probePrism = 'D:/Game/PrismLauncher'
@@ -33,6 +33,7 @@ if ($probeCommand.Contains('--accessToken')) { throw 'Unexpected game credential
 $probeArguments = $probeCommand.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)
 $probeArguments[$probeArguments.Length-1] = 'com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread'
 $probeArguments = @('-Dpresentation.probe.output=' + $probeOutput) + $probeArguments + @('--username','WebIconProbe','--uuid','00000000000000000000000000000071','--accessToken','0','--version','1.7.10','--gameDir',$probeGame,'--assetsDir',(Join-Path $probePrism 'assets'),'--assetIndex','1.7.10','--userProperties','{}','--userType','legacy','--tweakClass','cpw.mods.fml.common.launcher.FMLTweaker','--width','960','--height','540')
+if ($RecipeCategories) { $probeArguments = @('-Dpresentation.probe.categories=true') + $probeArguments }
 $probeProcess = Start-Process -FilePath (Join-Path $probeJava 'java.exe') -ArgumentList $probeArguments -WorkingDirectory $probeGame -WindowStyle Hidden -RedirectStandardOutput (Join-Path $probeOutput 'stdout.log') -RedirectStandardError (Join-Path $probeOutput 'stderr.log') -PassThru
 Write-Output "PROBE_PROCESS=$($probeProcess.Id)"
 Write-Output "PROBE_OUTPUT=$probeOutput"

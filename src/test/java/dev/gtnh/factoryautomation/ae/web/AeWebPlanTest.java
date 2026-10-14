@@ -239,6 +239,113 @@ public class AeWebPlanTest {
     }
 
     @Test
+    public void stockedIngredientIncludesNativeUsageWithoutCraftCountersOrChangingSnapshot() {
+        IAEItemStack ingredient = item(128);
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(
+            ingredient.copy()
+                .setStackSize(16384),
+            Actionable.MODULATE);
+        JsonObject first = materials(false, storage, ingredient);
+        JsonObject result = row(first, ingredient);
+        assertEquals(
+            "128",
+            result.get("stored")
+                .getAsString());
+        assertEquals(
+            "16384",
+            result.get("available")
+                .getAsString());
+        assertEquals(
+            0.78125,
+            result.get("usedPercent")
+                .getAsDouble(),
+            0.000001);
+        assertFalse(result.has("craftRounds"));
+        assertEquals(first, materials(false, storage, ingredient));
+        assertEquals(
+            16384,
+            storage.extractItems(
+                ingredient.copy()
+                    .setStackSize(Long.MAX_VALUE),
+                Actionable.SIMULATE)
+                .getStackSize());
+        assertEquals(128, ingredient.getStackSize());
+    }
+
+    @Test
+    public void nativeCraftRoundsArePreservedAndMixedOrMissingMaterialsHaveNoUsagePercentage() {
+        IAEItemStack mixed = item(49), crafted = item(0), shortage = item(20);
+        mixed.setCountRequestable(256)
+            .setCountRequestableCrafts(2);
+        crafted.setCountRequestable(320)
+            .setCountRequestableCrafts(64);
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(
+            mixed.copy()
+                .setStackSize(4096),
+            Actionable.MODULATE);
+        storage.injectItems(
+            shortage.copy()
+                .setStackSize(12),
+            Actionable.MODULATE);
+        JsonObject result = materials(true, storage, mixed, crafted, shortage);
+        assertEquals(
+            "2",
+            row(result, mixed).get("craftRounds")
+                .getAsString());
+        assertEquals(
+            "64",
+            row(result, crafted).get("craftRounds")
+                .getAsString());
+        assertEquals(
+            "256",
+            row(result, mixed).get("craft")
+                .getAsString());
+        assertEquals(
+            "8",
+            row(result, shortage).get("missingAmount")
+                .getAsString());
+        for (IAEItemStack ingredient : new IAEItemStack[] { mixed, crafted, shortage }) {
+            assertFalse(row(result, ingredient).has("usedPercent"));
+            assertFalse(row(result, ingredient).has("available"));
+        }
+        assertFalse(row(result, shortage).has("craftRounds"));
+        assertEquals(2, mixed.getCountRequestableCrafts());
+    }
+
+    @Test
+    public void usageAndRoundsKeepLongPrecisionAndUnknownValuesAreOmitted() {
+        IAEItemStack stocked = item(1), crafted = item(0);
+        crafted.setCountRequestable(Long.MAX_VALUE)
+            .setCountRequestableCrafts(Long.MAX_VALUE);
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(
+            stocked.copy()
+                .setStackSize(Long.MAX_VALUE),
+            Actionable.MODULATE);
+        JsonObject result = materials(false, storage, stocked, crafted);
+        assertEquals(
+            "9223372036854775807",
+            row(result, stocked).get("available")
+                .getAsString());
+        assertTrue(
+            row(result, stocked).get("usedPercent")
+                .getAsDouble() > 0);
+        assertEquals(
+            "9223372036854775807",
+            row(result, crafted).get("craftRounds")
+                .getAsString());
+        JsonObject unknown = row(materials(true, null, stocked), stocked);
+        assertFalse(unknown.has("available"));
+        assertFalse(unknown.has("usedPercent"));
+        assertFalse(unknown.has("craftRounds"));
+        IAEItemStack noRounds = item(0);
+        noRounds.setCountRequestable(16);
+        assertFalse(row(materials(false, null, noRounds), noRounds).has("craftRounds"));
+    }
+
+    @Test
     public void successfulPlanDoesNotReportEveryPlannedCraftAsMissing() {
         IAEItemStack ingredient = item(8), intermediate = item(0);
         intermediate.setCraftable(true)
@@ -287,6 +394,52 @@ public class AeWebPlanTest {
             "9223372036854775806",
             row.get("missingAmount")
                 .getAsString());
+    }
+
+    @Test
+    public void fluidUsageAndOperationCountUseNativeMillibucketQuantities() {
+        Fluid fluid = new Fluid("web_plan_grid_test");
+        FluidRegistry.registerFluid(fluid);
+        IAEStack<?> ingredient = AEFluidStack.create(new FluidStack(fluid, 1440));
+        MECraftingInventory storage = new MECraftingInventory();
+        storage.injectItems(
+            ingredient.copy()
+                .setStackSize(5760),
+            Actionable.MODULATE);
+        JsonObject stocked = materials(false, storage, ingredient).getAsJsonArray("materials")
+            .get(0)
+            .getAsJsonObject();
+        assertTrue(
+            stocked.get("fluid")
+                .getAsBoolean());
+        assertEquals(
+            "1440",
+            stocked.get("stored")
+                .getAsString());
+        assertEquals(
+            "5760",
+            stocked.get("available")
+                .getAsString());
+        assertEquals(
+            25.0,
+            stocked.get("usedPercent")
+                .getAsDouble(),
+            0.000001);
+        ingredient.setStackSize(0)
+            .setCountRequestable(1440)
+            .setCountRequestableCrafts(10);
+        JsonObject crafted = materials(false, storage, ingredient).getAsJsonArray("materials")
+            .get(0)
+            .getAsJsonObject();
+        assertEquals(
+            "1440",
+            crafted.get("craft")
+                .getAsString());
+        assertEquals(
+            "10",
+            crafted.get("craftRounds")
+                .getAsString());
+        assertFalse(crafted.has("usedPercent"));
     }
 
     @Test
@@ -627,7 +780,6 @@ public class AeWebPlanTest {
                     case "isSimulation":
                         return simulation;
                     case "getStorageAtBeginning":
-                        assertTrue("Successful plans should not query starting stock", simulation);
                         return storage;
                     case "populatePlan":
                         IItemList<IAEStack<?>> list = (IItemList<IAEStack<?>>) args[0];

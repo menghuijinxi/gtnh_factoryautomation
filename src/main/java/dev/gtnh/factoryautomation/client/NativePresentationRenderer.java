@@ -28,6 +28,10 @@ final class NativePresentationRenderer {
     private static final RenderItem renderer = new RenderItem();
 
     static BufferedImage render(ItemStack item, FluidStack fluid) {
+        return render(item, fluid, null);
+    }
+
+    static BufferedImage render(ItemStack item, FluidStack fluid, Runnable draw) {
         if (!OpenGlHelper.isFramebufferEnabled()) throw new IllegalStateException("framebuffer_unavailable");
         Minecraft mc = Minecraft.getMinecraft();
         int framebuffer = GL11.glGetInteger(36006);
@@ -63,7 +67,10 @@ final class NativePresentationRenderer {
                     GL11.GL_ONE,
                     GL11.GL_ONE_MINUS_SRC_ALPHA);
                 GL11.glColor4f(1, 1, 1, 1);
-                if (item != null) {
+                if (draw != null) {
+                    RenderHelper.disableStandardItemLighting();
+                    draw.run();
+                } else if (item != null) {
                     RenderHelper.enableGUIStandardItemLighting();
                     GL11.glEnable(GL12.GL_RESCALE_NORMAL);
                     renderer.renderItemAndEffectIntoGUI(mc.fontRenderer, mc.getTextureManager(), item, 1, 1);
