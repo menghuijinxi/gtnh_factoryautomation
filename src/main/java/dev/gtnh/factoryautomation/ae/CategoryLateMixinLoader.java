@@ -42,6 +42,7 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
                 mixins.add("MixinGuiUpgradeable");
                 mixins.add("MixinGuiCellWorkbench");
                 mixins.add("MixinWirelessAEGui");
+                mixins.add("AccessorBlockPosHighlighter");
             }
             if (loadedMods.contains("structurecompat")) {
                 mixins.add("MixinMEInventoryStackExtractor");

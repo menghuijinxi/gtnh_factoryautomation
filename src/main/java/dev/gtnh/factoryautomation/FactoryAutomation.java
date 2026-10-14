@@ -54,6 +54,7 @@ public final class FactoryAutomation {
     public static FactoryCommandItem commandItem;
     public static CategoryFilterCardItem categoryCard;
     public static ToolBagItem toolBag;
+    public static dev.gtnh.factoryautomation.item.StorageDiagnosticItem storageDiagnostic;
     public static dev.gtnh.factoryautomation.item.MachineBlueprintItem blueprintTool;
     private UpgradeService upgrades;
 
@@ -63,6 +64,7 @@ public final class FactoryAutomation {
         dev.gtnh.factoryautomation.network.WebAccountNetwork.init();
         dev.gtnh.factoryautomation.network.WebPresentationNetwork.init();
         WirelessNetwork.init();
+        dev.gtnh.factoryautomation.network.StorageDiagnosticNetwork.init();
         ToolBagNetwork.init();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.init();
         WirelessContent.preInit(event.getModConfigurationDirectory());
@@ -75,6 +77,8 @@ public final class FactoryAutomation {
         GameRegistry.registerItem(toolBag, "tool_bag");
         blueprintTool = new dev.gtnh.factoryautomation.item.MachineBlueprintItem();
         GameRegistry.registerItem(blueprintTool, "machine_blueprint");
+        storageDiagnostic = new dev.gtnh.factoryautomation.item.StorageDiagnosticItem();
+        GameRegistry.registerItem(storageDiagnostic, "storage_diagnostic");
         NetworkRegistry.INSTANCE.registerGuiHandler(this, new UpgradeGuiHandler());
     }
 
@@ -105,6 +109,12 @@ public final class FactoryAutomation {
         // Accessible starter recipe; the eventual GT progression recipe is still being designed.
         GameRegistry.addShapelessRecipe(new ItemStack(commandItem), Items.paper, Items.redstone, Items.stick);
         GameRegistry.addShapelessRecipe(new ItemStack(blueprintTool), Items.paper, Items.ender_pearl, Items.redstone);
+        for (ItemStack networkTool : appeng.api.AEApi.instance()
+            .definitions()
+            .items()
+            .networkTool()
+            .maybeStack(1)
+            .asSet()) GameRegistry.addShapelessRecipe(new ItemStack(storageDiagnostic), networkTool, Items.comparator);
         GameRegistry.addShapedRecipe(
             new ItemStack(toolBag),
             "LLL",

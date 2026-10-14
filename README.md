@@ -24,6 +24,7 @@
 
 ## 文档
 
+- [AE 存储诊断仪](docs/AE-Storage-Diagnostics.md)：检查重复库存入口、嵌套子网络和循环连接，定位可疑存储总线并沿用 AE 接口终端高亮 30 秒。
 - [同端口 HTTPS 自动证书](docs/Automatic-HTTPS-Certificates.md)：0.4.0 的阿里云 DNS-01 自动签发、续签和证书热替换；单独上传 JAR 与配置，预填网页域名，只需填写两项 RAM 密钥。
 - [同端口 HTTP 测试 mod](docs/Single-Port-HTTP-Probe.md)：独立服务端 JAR、托管服务器现有 TCP 端口复用、安装与公网验证。
 - [HTTP、更新启动器与 AE 网页可行性](docs/Single-Port-HTTP-Launcher-and-AE-Feasibility.md)：固定 GTNH 基线、托管端口约束、协议探测与分阶段方案。

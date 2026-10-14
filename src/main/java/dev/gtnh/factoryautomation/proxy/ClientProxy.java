@@ -34,6 +34,7 @@ public final class ClientProxy extends CommonProxy {
     private final AtomicReference<PreviewResponse> pendingResponse = new AtomicReference<>();
     private final AtomicReference<dev.gtnh.factoryautomation.network.WirelessSnapshot> pendingWireless = new AtomicReference<>();
     private final AtomicReference<net.minecraft.nbt.NBTTagCompound> pendingBlueprint = new AtomicReference<>();
+    private final AtomicReference<net.minecraft.nbt.NBTTagCompound> pendingStorageDiagnostic = new AtomicReference<>();
     private dev.gtnh.factoryautomation.client.BlueprintClient blueprints;
     private final AtomicReference<dev.gtnh.factoryautomation.network.WebAccountNetwork.Packet> pendingWebAccount = new AtomicReference<>();
 
@@ -50,6 +51,16 @@ public final class ClientProxy extends CommonProxy {
     @Override
     public void receiveBlueprint(net.minecraft.nbt.NBTTagCompound tag) {
         pendingBlueprint.set(tag);
+    }
+
+    @Override
+    public Object createStorageDiagnosticScreen(BlockPos origin) {
+        return new dev.gtnh.factoryautomation.gui.GuiStorageDiagnostic(origin);
+    }
+
+    @Override
+    public void receiveStorageDiagnostic(net.minecraft.nbt.NBTTagCompound tag) {
+        pendingStorageDiagnostic.set(tag);
     }
 
     @Override
@@ -131,6 +142,10 @@ public final class ClientProxy extends CommonProxy {
     @SubscribeEvent
     public void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        net.minecraft.nbt.NBTTagCompound diagnostic = pendingStorageDiagnostic.getAndSet(null);
+        if (diagnostic != null && Minecraft
+            .getMinecraft().currentScreen instanceof dev.gtnh.factoryautomation.gui.GuiStorageDiagnostic gui)
+            gui.receive(diagnostic);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.Packet account = pendingWebAccount.getAndSet(null);
         if (account != null
             && Minecraft.getMinecraft().currentScreen instanceof dev.gtnh.factoryautomation.gui.GuiWebAccount gui)

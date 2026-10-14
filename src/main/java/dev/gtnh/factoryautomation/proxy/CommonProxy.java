@@ -5,6 +5,12 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
 public class CommonProxy {
 
+    public Object createStorageDiagnosticScreen(BlockPos origin) {
+        return null;
+    }
+
+    public void receiveStorageDiagnostic(net.minecraft.nbt.NBTTagCompound tag) {}
+
     public Object createWebInterfaceScreen(net.minecraft.tileentity.TileEntity tile) {
         return null;
     }

@@ -13,6 +13,12 @@ public final class UpgradeGuiHandler implements IGuiHandler {
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
         if (!(player instanceof EntityPlayerMP)) return null;
+        if (id == dev.gtnh.factoryautomation.item.StorageDiagnosticItem.GUI && player.getHeldItem() != null
+            && player.getHeldItem()
+                .getItem() == FactoryAutomation.storageDiagnostic
+            && world.blockExists(x, y, z)
+            && player.getDistanceSq(x + 0.5, y + 0.5, z + 0.5) <= 64)
+            return new ContainerStorageDiagnostic((EntityPlayerMP) player, new BlockPos(x, y, z));
         if (id == dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.CONFIRM_GUI)
             return dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.createConfirmation((EntityPlayerMP) player);
         if (id == 7 && world.getTileEntity(x, y, z) instanceof dev.gtnh.factoryautomation.ae.web.TileWebInterface tile
@@ -43,6 +49,8 @@ public final class UpgradeGuiHandler implements IGuiHandler {
 
     @Override
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
+        if (id == dev.gtnh.factoryautomation.item.StorageDiagnosticItem.GUI)
+            return FactoryAutomation.proxy.createStorageDiagnosticScreen(new BlockPos(x, y, z));
         if (id == dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.CONFIRM_GUI)
             return FactoryAutomation.proxy.createBlueprintCraftingScreen(player);
         if (id == 7) return FactoryAutomation.proxy.createWebInterfaceScreen(world.getTileEntity(x, y, z));
