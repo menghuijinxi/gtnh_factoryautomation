@@ -48,6 +48,31 @@ final class AccountStore {
     final Path file;
     final String worldSalt;
     final Map<String, Account> accounts = new LinkedHashMap<>();
+    final Map<String, Remembered> remembered = new LinkedHashMap<>();
+
+    static final class Remembered {
+
+        final String hash;
+        final String username;
+        final UUID uuid;
+        final String revision;
+        final long expires;
+
+        Remembered(String hash, Account account, long expires) {
+            this(hash, account.username, account.uuid, account.revision, expires);
+        }
+
+        Remembered(String hash, String username, UUID uuid, String revision, long expires) {
+            if (!hash.matches("[A-Za-z0-9_-]{43}") || expires <= 0)
+                throw new IllegalArgumentException("invalid_remembered_login");
+            AccountCrypto.decode(revision);
+            this.hash = hash;
+            this.username = AccountCrypto.username(username);
+            this.uuid = uuid;
+            this.revision = revision;
+            this.expires = expires;
+        }
+    }
 
     AccountStore(Path world) throws IOException {
         file = world.resolve("data/singleport-web-accounts.json");
@@ -83,6 +108,23 @@ final class AccountStore {
                         || accounts.size() >= 4096) throw new IOException("duplicate_account");
                     accounts.put(account.username, account);
                 }
+                if (root.has("remembered")) for (JsonElement element : root.getAsJsonArray("remembered")) {
+                    JsonObject row = element.getAsJsonObject();
+                    Remembered entry = new Remembered(
+                        row.get("hash")
+                            .getAsString(),
+                        row.get("username")
+                            .getAsString(),
+                        UUID.fromString(
+                            row.get("uuid")
+                                .getAsString()),
+                        row.get("revision")
+                            .getAsString(),
+                        row.get("expires")
+                            .getAsLong());
+                    if (remembered.size() >= 4096 || remembered.put(entry.hash, entry) != null)
+                        throw new IOException("duplicate_remembered_login");
+                }
             } catch (RuntimeException error) {
                 throw new IOException("invalid_account_store", error);
             }
@@ -104,12 +146,30 @@ final class AccountStore {
         if (bound != null && !bound.username.equals(next.username))
             throw new IllegalArgumentException("already_registered");
         if (previous == null && accounts.size() >= 4096) throw new IllegalArgumentException("account_limit");
+        Map<String, Remembered> previousRemembered = new LinkedHashMap<>(remembered);
         accounts.put(next.username, next);
+        remembered.values()
+            .removeIf(entry -> entry.uuid.equals(next.uuid));
         try {
             save();
         } catch (IOException error) {
             if (previous == null) accounts.remove(next.username);
             else accounts.put(previous.username, previous);
+            remembered.clear();
+            remembered.putAll(previousRemembered);
+            throw error;
+        }
+    }
+
+    void remember(Map<String, Remembered> next) throws IOException {
+        Map<String, Remembered> previous = new LinkedHashMap<>(remembered);
+        remembered.clear();
+        remembered.putAll(next);
+        try {
+            save();
+        } catch (IOException error) {
+            remembered.clear();
+            remembered.putAll(previous);
             throw error;
         }
     }
@@ -131,6 +191,17 @@ final class AccountStore {
             rows.add(row);
         }
         root.add("accounts", rows);
+        com.google.gson.JsonArray credentials = new com.google.gson.JsonArray();
+        for (Remembered entry : remembered.values()) {
+            JsonObject row = new JsonObject();
+            row.addProperty("hash", entry.hash);
+            row.addProperty("username", entry.username);
+            row.addProperty("uuid", entry.uuid.toString());
+            row.addProperty("revision", entry.revision);
+            row.addProperty("expires", entry.expires);
+            credentials.add(row);
+        }
+        root.add("remembered", credentials);
         Files.createDirectories(file.getParent());
         Path temporary = Files.createTempFile(file.getParent(), "web-accounts-", ".tmp");
         try {

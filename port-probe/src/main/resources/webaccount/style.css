@@ -289,6 +289,10 @@ dialog::backdrop{background:#15253077}
 @media(max-width:1250px){.login-layout{gap:32px;padding:55px 36px;grid-template-columns:minmax(0,1fr) minmax(370px,470px)}.hero h1{font-size:44px}.login-card{padding:30px}.login-card h2{font-size:34px}.hero-subtitle{font-size:24px}.login-card label{font-size:19px}.login-card input{font-size:17px}}
 @media(max-width:800px){.topbar{height:60px;padding:0 14px}.brand,.login-mode .brand{font-size:16px}.brand-cube{width:28px;height:32px}.login-mode .top-info{display:none}.login-layout{display:block;padding:28px 20px}.hero h1{font-size:32px}.hero-subtitle{font-size:20px}.login-network{max-width:460px}.hero-foot{font-size:14px;letter-spacing:4px;margin-bottom:28px}.login-card{max-width:500px;margin:auto;padding:28px}.login-card h2{font-size:29px;margin-bottom:22px}.login-input{height:55px}.login-card label{margin-top:20px;font-size:18px}.login-card .primary{height:55px;font-size:21px}.login-help,.login-help summary{font-size:15px}.login-footer{font-size:11px;padding:18px 20px}.login-footer>span:last-child{display:none}}
 .login-input svg{width:27px;height:29px;fill:none;stroke:currentColor;stroke-width:2;vertical-align:middle}
+.login-card .remember-login{display:flex;align-items:flex-start;gap:10px;margin:22px 0 0;font-size:17px;cursor:pointer}
+.login-card .remember-login input{flex:none;width:19px;height:19px;margin:3px 0 0;padding:0;border-radius:3px}
+.login-card .remember-login input:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+.remember-login small{display:block;margin-top:3px;font-size:13px;color:#758997;font-weight:400}
 /* 应用框架及网络库存：逐张核对 inventory.png。 */
 .workspace{grid-template-columns:203px minmax(0,1fr);min-height:calc(100vh - 73px)}
 .sidebar{padding:18px 0;background:linear-gradient(115deg,#303940,#252e35);gap:3px}

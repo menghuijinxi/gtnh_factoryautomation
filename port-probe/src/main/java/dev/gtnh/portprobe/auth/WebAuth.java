@@ -289,19 +289,14 @@ public final class WebAuth implements AutoCloseable {
             }
             if (get && path.equals("/api/v1/auth/me")) {
                 AuthService.Session session = service.session(sessionToken);
-                JsonObject json = new JsonObject();
-                json.addProperty("authenticated", session != null);
-                if (session != null) {
-                    json.addProperty("uuid", session.uuid.toString());
-                    json.addProperty("name", session.playerName);
-                    json.addProperty("username", session.username);
-                    json.addProperty("csrf", session.csrf);
-                }
+                JsonObject json = identity(session);
+                json.addProperty("remembered", !cookie(request, AuthService.REMEMBER_COOKIE).isEmpty());
                 reply(context, 200, "application/json", json.toString(), null, head);
                 return true;
             }
             if (!path.equals("/api/v1/auth/start") && !path.equals("/api/v1/auth/finish")
-                && !path.equals("/api/v1/auth/logout")) {
+                && !path.equals("/api/v1/auth/logout")
+                && !path.equals("/api/v1/auth/resume")) {
                 reply(context, 404, "application/json", error("not_found"), null, head);
                 return true;
             }
@@ -326,6 +321,7 @@ public final class WebAuth implements AutoCloseable {
                     .toString(StandardCharsets.UTF_8))
                 .getAsJsonObject();
             String browser = cookie(request, AuthService.PENDING_COOKIE);
+            String remembered = cookie(request, AuthService.REMEMBER_COOKIE);
             java.net.SocketAddress remote = context.channel()
                 .remoteAddress();
             String source = remote instanceof java.net.InetSocketAddress
@@ -334,7 +330,7 @@ public final class WebAuth implements AutoCloseable {
                 : "local";
             // Everything captured above is immutable; FullHttpRequest is released after dispatch.
             try {
-                workers.execute(() -> post(context, path, input, browser, source, sessionToken));
+                workers.execute(() -> post(context, path, input, browser, source, sessionToken, remembered));
             } catch (RejectedExecutionException failure) {
                 reply(context, 503, "application/json", error("login_busy"), null, false);
             }
@@ -360,9 +356,22 @@ public final class WebAuth implements AutoCloseable {
     }
 
     private void post(ChannelHandlerContext context, String path, JsonObject input, String browser, String source,
-        String previousSession) {
+        String previousSession, String remembered) {
         try {
-            if (path.endsWith("/start")) {
+            if (path.endsWith("/resume")) {
+                AuthService.Resume resumed = service.resume(remembered, source, previousSession);
+                JsonObject json = identity(resumed.session);
+                json.addProperty("remembered", !resumed.rememberCode.isEmpty());
+                java.util.List<String> cookies = new java.util.ArrayList<>();
+                if (resumed.session != null && !resumed.session.token.equals(previousSession))
+                    cookies.add(setCookie(AuthService.SESSION_COOKIE, resumed.session.token, 86400));
+                cookies.add(
+                    setCookie(
+                        AuthService.REMEMBER_COOKIE,
+                        resumed.rememberCode,
+                        resumed.rememberCode.isEmpty() ? 0 : (int) (AuthService.REMEMBER_TTL / 1000)));
+                replyCookies(context, 200, json.toString(), cookies.toArray(new String[0]));
+            } else if (path.endsWith("/start")) {
                 AuthService.Attempt attempt = service.begin(
                     AuthService.field(input, "username", 32),
                     AuthService.field(input, "nonce", 100),
@@ -378,29 +387,47 @@ public final class WebAuth implements AutoCloseable {
                     false);
             } else if (path.endsWith("/finish")) {
                 String id = AuthService.field(input, "attempt", 100);
+                boolean remember = false;
+                if (input.has("remember")) {
+                    if (!input.get("remember")
+                        .isJsonPrimitive()
+                        || !input.getAsJsonPrimitive("remember")
+                            .isBoolean())
+                        throw new IllegalArgumentException("invalid_request");
+                    remember = input.get("remember")
+                        .getAsBoolean();
+                }
                 // Return the SCRAM server signature only after a valid client proof.
-                AuthService.Login login = service
-                    .finish(id, browser, source, AuthService.field(input, "proof", 100), previousSession);
+                AuthService.Login login = service.finish(
+                    id,
+                    browser,
+                    source,
+                    AuthService.field(input, "proof", 100),
+                    previousSession,
+                    remember,
+                    remembered);
                 JsonObject json = new JsonObject();
                 json.addProperty("ok", true);
                 json.addProperty("serverProof", login.serverProof);
-                reply(
+                replyCookies(
                     context,
                     200,
-                    "application/json",
                     json.toString(),
-                    setCookie(AuthService.SESSION_COOKIE, login.session.token, 86400),
-                    false);
+                    new String[] { setCookie(AuthService.SESSION_COOKIE, login.session.token, 86400),
+                        setCookie(
+                            AuthService.REMEMBER_COOKIE,
+                            login.rememberCode,
+                            remember ? (int) (AuthService.REMEMBER_TTL / 1000) : 0),
+                        setCookie(AuthService.PENDING_COOKIE, "", 0) });
             } else {
-                if (!service.logout(previousSession, AuthService.field(input, "csrf", 100)))
+                if (!service.logout(previousSession, AuthService.field(input, "csrf", 100), remembered))
                     throw new IllegalArgumentException("invalid_csrf");
-                reply(
+                replyCookies(
                     context,
                     200,
-                    "application/json",
                     "{\"ok\":true}",
-                    setCookie(AuthService.SESSION_COOKIE, "", 0),
-                    false);
+                    new String[] { setCookie(AuthService.SESSION_COOKIE, "", 0),
+                        setCookie(AuthService.REMEMBER_COOKIE, "", 0), setCookie(AuthService.PENDING_COOKIE, "", 0) });
             }
         } catch (Exception failure) {
             String code = code(failure);
@@ -416,6 +443,22 @@ public final class WebAuth implements AutoCloseable {
 
     private static String setCookie(String name, String value, int age) {
         return name + "=" + value + "; Path=/; Max-Age=" + age + "; Secure; HttpOnly; SameSite=Strict";
+    }
+
+    private static JsonObject identity(AuthService.Session session) {
+        JsonObject json = new JsonObject();
+        json.addProperty("authenticated", session != null);
+        if (session != null) {
+            json.addProperty("uuid", session.uuid.toString());
+            json.addProperty("name", session.playerName);
+            json.addProperty("username", session.username);
+            json.addProperty("csrf", session.csrf);
+        }
+        return json;
+    }
+
+    private static void replyCookies(ChannelHandlerContext context, int status, String body, String[] cookies) {
+        replyBytesCookies(context, status, "application/json", body.getBytes(StandardCharsets.UTF_8), cookies, false);
     }
 
     private static String requestOrigin(FullHttpRequest request) {
@@ -468,6 +511,11 @@ public final class WebAuth implements AutoCloseable {
 
     private static void replyBytes(ChannelHandlerContext context, int status, String type, byte[] bytes, String cookie,
         boolean head) {
+        replyBytesCookies(context, status, type, bytes, cookie == null ? new String[0] : new String[] { cookie }, head);
+    }
+
+    private static void replyBytesCookies(ChannelHandlerContext context, int status, String type, byte[] bytes,
+        String[] cookies, boolean head) {
         DefaultFullHttpResponse response = new DefaultFullHttpResponse(
             HttpVersion.HTTP_1_1,
             HttpResponseStatus.valueOf(status),
@@ -488,8 +536,8 @@ public final class WebAuth implements AutoCloseable {
             .set(
                 "Content-Security-Policy",
                 "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
-        if (cookie != null) response.headers()
-            .set("Set-Cookie", cookie);
+        for (String cookie : cookies) response.headers()
+            .add("Set-Cookie", cookie);
         if (status == 405) response.headers()
             .set("Allow", "POST");
         if (status == 429) response.headers()

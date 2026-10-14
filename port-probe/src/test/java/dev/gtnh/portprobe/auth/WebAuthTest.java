@@ -7,7 +7,9 @@ import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -73,6 +75,127 @@ public class WebAuthTest {
     private static JsonObject json(String response) {
         return new JsonParser().parse(response.split("\r\n\r\n", 2)[1])
             .getAsJsonObject();
+    }
+
+    private static String cookieHeader(String response, String name) {
+        for (String line : response.split("\r\n"))
+            if (line.startsWith("Set-Cookie: " + name + "=")) return line.substring("Set-Cookie: ".length());
+        throw new AssertionError("Missing cookie: " + name);
+    }
+
+    @Test
+    public void actualHttpsRememberedLoginResumesAfterRestartRenewsAndRevokesOnLogout() throws Exception {
+        Path world = temporary.newFolder()
+            .toPath();
+        AtomicLong clock = new AtomicLong(1000);
+        AuthService service = new AuthService(AuthServiceTest.OPTIONS, new AccountStore(world), clock::get);
+        AuthServiceTest.register(service, AuthServiceTest.PLAYER, "player");
+        NioEventLoopGroup group = new NioEventLoopGroup(1);
+        Channel listener = null;
+        WebAuth auth = new WebAuth(service);
+        try (TlsTestSupport tls = new TlsTestSupport()) {
+            ProbeTls.load(tls.keys, TlsTestSupport.PASSWORD);
+            listener = new ServerBootstrap().group(group)
+                .channel(NioServerSocketChannel.class)
+                .childHandler(ProbeHooks.wrap(new ChannelInitializer<Channel>() {
+
+                    @Override
+                    protected void initChannel(Channel channel) {
+                        channel.close();
+                    }
+                }))
+                .bind("127.0.0.1", 0)
+                .sync()
+                .channel();
+            int port = ((InetSocketAddress) listener.localAddress()).getPort();
+            String common = "Content-Type: application/json\r\nOrigin: " + ORIGIN + "\r\n";
+            AuthService.Attempt attempt = service.begin("player", AccountCrypto.random(), "127.0.0.1", "");
+            JsonObject finish = new JsonObject();
+            finish.addProperty("attempt", attempt.id);
+            finish.addProperty("proof", AuthServiceTest.proof(service, attempt, AuthServiceTest.PASSWORD));
+            finish.addProperty("remember", true);
+            String finished = request(
+                tls,
+                port,
+                "POST",
+                "/api/v1/auth/finish",
+                common + "Cookie: " + AuthService.PENDING_COOKIE + "=" + attempt.browser + "\r\n",
+                finish.toString());
+            assertTrue(finished, finished.startsWith("HTTP/1.1 200"));
+            String remembered = cookieHeader(finished, AuthService.REMEMBER_COOKIE);
+            assertTrue(remembered.contains("Max-Age=604800; Secure; HttpOnly; SameSite=Strict"));
+            assertTrue(remembered.contains("Path=/"));
+            assertFalse(remembered.contains("Domain="));
+            assertFalse(json(finished).has("rememberCode"));
+            String rememberedCookie = remembered.split(";", 2)[0];
+            String previousSession = cookieHeader(finished, AuthService.SESSION_COOKIE).split(";", 2)[0];
+            auth.close();
+            clock.addAndGet(6 * AuthService.SESSION_TTL);
+            service = new AuthService(AuthServiceTest.OPTIONS, new AccountStore(world), clock::get);
+            auth = new WebAuth(service);
+            String cookies = "Cookie: " + rememberedCookie + "; " + previousSession + "\r\n";
+            JsonObject me = json(request(tls, port, "GET", "/api/v1/auth/me", cookies, ""));
+            assertFalse(
+                me.get("authenticated")
+                    .getAsBoolean());
+            assertTrue(
+                me.get("remembered")
+                    .getAsBoolean());
+            long expires = service.store.remembered.values()
+                .iterator()
+                .next().expires;
+            assertTrue(request(tls, port, "GET", "/api/v1/auth/resume", cookies, "").startsWith("HTTP/1.1 405"));
+            assertTrue(
+                request(
+                    tls,
+                    port,
+                    "POST",
+                    "/api/v1/auth/resume",
+                    "Content-Type: application/json\r\nOrigin: https://other.example\r\n" + cookies,
+                    "{}").startsWith("HTTP/1.1 403"));
+            assertEquals(
+                expires,
+                service.store.remembered.values()
+                    .iterator()
+                    .next().expires);
+            String resumed = request(tls, port, "POST", "/api/v1/auth/resume", common + cookies, "{}");
+            assertTrue(resumed, resumed.startsWith("HTTP/1.1 200"));
+            assertTrue(
+                json(resumed).get("authenticated")
+                    .getAsBoolean());
+            assertTrue(cookieHeader(resumed, AuthService.REMEMBER_COOKIE).contains("Max-Age=604800"));
+            String newSession = cookieHeader(resumed, AuthService.SESSION_COOKIE).split(";", 2)[0];
+            assertNotEquals(previousSession, newSession);
+            assertEquals(
+                clock.get() + AuthService.REMEMBER_TTL,
+                service.store.remembered.values()
+                    .iterator()
+                    .next().expires);
+            String logout = request(
+                tls,
+                port,
+                "POST",
+                "/api/v1/auth/logout",
+                common + "Cookie: " + rememberedCookie + "; " + newSession + "\r\n",
+                "{\"csrf\":\"" + json(resumed).get("csrf")
+                    .getAsString() + "\"}");
+            assertTrue(logout, logout.startsWith("HTTP/1.1 200"));
+            assertTrue(cookieHeader(logout, AuthService.REMEMBER_COOKIE).contains("Max-Age=0"));
+            auth.close();
+            auth = new WebAuth(new AuthService(AuthServiceTest.OPTIONS, new AccountStore(world), clock::get));
+            String invalid = request(tls, port, "POST", "/api/v1/auth/resume", common + cookies, "{}");
+            assertFalse(
+                json(invalid).get("authenticated")
+                    .getAsBoolean());
+            assertTrue(cookieHeader(invalid, AuthService.REMEMBER_COOKIE).contains("Max-Age=0"));
+        } finally {
+            auth.close();
+            ProbeTls.clear();
+            if (listener != null) listener.close()
+                .syncUninterruptibly();
+            group.shutdownGracefully()
+                .syncUninterruptibly();
+        }
     }
 
     @Test

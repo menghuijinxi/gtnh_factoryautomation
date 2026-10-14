@@ -16,8 +16,10 @@ final class AuthService {
 
     static final String SESSION_COOKIE = "__Host-SPSession";
     static final String PENDING_COOKIE = "__Host-SPLogin";
+    static final String REMEMBER_COOKIE = "__Host-SPRemember";
     static final long PENDING_TTL = 120000;
     static final long SESSION_TTL = 24 * 60 * 60 * 1000L;
+    static final long REMEMBER_TTL = 7 * 24 * 60 * 60 * 1000L;
     static final int LIMIT = 256;
 
     static final class Options {
@@ -67,6 +69,8 @@ final class AuthService {
             revision = account.revision;
             this.expires = expires;
         }
+
+        String rememberHash = "";
     }
 
     private final LongSupplier clock;
@@ -152,15 +156,22 @@ final class AuthService {
 
         final Session session;
         final String serverProof;
+        final String rememberCode;
 
-        Login(Session session, String serverProof) {
+        Login(Session session, String serverProof, String rememberCode) {
             this.session = session;
             this.serverProof = serverProof;
+            this.rememberCode = rememberCode;
         }
     }
 
     synchronized Login finish(String id, String browser, String source, String proof, String previousSession)
         throws Exception {
+        return finish(id, browser, source, proof, previousSession, false, "");
+    }
+
+    synchronized Login finish(String id, String browser, String source, String proof, String previousSession,
+        boolean remember, String previousRemember) throws Exception {
         ready();
         Attempt attempt = attempts.get(id);
         if (attempt == null || !equal(attempt.browser, browser) || !attempt.source.equals(source))
@@ -172,13 +183,81 @@ final class AuthService {
             throw new IllegalArgumentException("login_failed");
         if (sessions.size() >= LIMIT && !sessions.containsKey(previousSession))
             throw new IllegalArgumentException("login_busy");
-        sessions.remove(previousSession);
         Session session = new Session(attempt.account, clock.getAsLong() + SESSION_TTL);
+        String rememberCode = remember ? token() : "";
+        Map<String, AccountStore.Remembered> credentials = validRemembered();
+        credentials.remove(rememberHash(previousRemember));
+        Session previous = sessions.get(previousSession);
+        if (previous != null) credentials.remove(previous.rememberHash);
+        if (remember) {
+            if (credentials.size() >= 4096) throw new IllegalArgumentException("login_busy");
+            session.rememberHash = rememberHash(rememberCode);
+            credentials.put(
+                session.rememberHash,
+                new AccountStore.Remembered(session.rememberHash, attempt.account, clock.getAsLong() + REMEMBER_TTL));
+        }
+        if (remember || !credentials.equals(store.remembered)) store.remember(credentials);
+        sessions.remove(previousSession);
         sessions.put(session.token, session);
         return new Login(
             session,
             AccountCrypto
-                .serverProof(AccountCrypto.decode(attempt.account.serverKey), attempt.first, attempt.serverFirst));
+                .serverProof(AccountCrypto.decode(attempt.account.serverKey), attempt.first, attempt.serverFirst),
+            rememberCode);
+    }
+
+    static final class Resume {
+
+        final Session session;
+        final String rememberCode;
+
+        Resume(Session session, String rememberCode) {
+            this.session = session;
+            this.rememberCode = rememberCode;
+        }
+    }
+
+    private static String rememberHash(String code) throws Exception {
+        if (!code.matches("[A-Za-z0-9_-]{43}")) return "";
+        return Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(AccountCrypto.hash(AccountCrypto.bytes(code)));
+    }
+
+    private boolean valid(AccountStore.Remembered entry) {
+        AccountStore.Account account = store.accounts.get(entry.username);
+        return entry.expires > clock.getAsLong() && account != null
+            && account.uuid.equals(entry.uuid)
+            && account.revision.equals(entry.revision);
+    }
+
+    private Map<String, AccountStore.Remembered> validRemembered() {
+        Map<String, AccountStore.Remembered> result = new java.util.LinkedHashMap<>(store.remembered);
+        result.values()
+            .removeIf(entry -> !valid(entry));
+        return result;
+    }
+
+    synchronized Resume resume(String code, String source, String previousSession) throws Exception {
+        Session existing = session(previousSession);
+        if (code.isEmpty()) return new Resume(existing, "");
+        limit("resume:" + source, 60);
+        String hash = rememberHash(code);
+        AccountStore.Remembered entry = store.remembered.get(hash);
+        if (entry == null || !valid(entry)) return new Resume(existing, "");
+        if (existing == null && sessions.size() >= LIMIT) throw new IllegalArgumentException("login_busy");
+        AccountStore.Account account = store.accounts.get(entry.username);
+        Map<String, AccountStore.Remembered> credentials = validRemembered();
+        credentials.put(hash, new AccountStore.Remembered(hash, account, clock.getAsLong() + REMEMBER_TTL));
+        // Persist the rolling deadline before authenticating. Stable credentials allow concurrent tabs.
+        store.remember(credentials);
+        if (existing == null || !existing.uuid.equals(entry.uuid)) {
+            sessions.remove(previousSession);
+            existing = new Session(account, clock.getAsLong() + SESSION_TTL);
+            sessions.put(existing.token, existing);
+        }
+        existing.rememberHash = hash;
+        return new Resume(existing, code);
     }
 
     synchronized Session session(String token) {
@@ -198,10 +277,22 @@ final class AuthService {
         return !a.isEmpty() && MessageDigest.isEqual(AccountCrypto.bytes(a), AccountCrypto.bytes(b));
     }
 
-    synchronized boolean logout(String token, String csrf) {
+    synchronized boolean logout(String token, String csrf) throws Exception {
+        return logout(token, csrf, "");
+    }
+
+    synchronized boolean logout(String token, String csrf, String rememberCode) throws Exception {
         Session session = session(token);
         if (session == null || !equal(session.csrf, csrf)) return false;
+        Map<String, AccountStore.Remembered> credentials = validRemembered();
+        credentials.remove(session.rememberHash);
+        String hash = rememberHash(rememberCode);
+        AccountStore.Remembered entry = credentials.get(hash);
+        if (entry != null && entry.uuid.equals(session.uuid)) credentials.remove(hash);
+        if (!credentials.equals(store.remembered)) store.remember(credentials);
         sessions.remove(token);
+        sessions.values()
+            .removeIf(s -> !s.rememberHash.isEmpty() && !credentials.containsKey(s.rememberHash));
         return true;
     }
 
