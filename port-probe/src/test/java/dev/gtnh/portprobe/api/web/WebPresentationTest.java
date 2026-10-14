@@ -66,6 +66,80 @@ public class WebPresentationTest {
     }
 
     @Test
+    public void automaticPatternsResolveOnlyServerIndexedRecipesAndRejectPreviousGenerations() throws Exception {
+        Item item = new Item().setUnlocalizedName("auto_pattern_output");
+        java.lang.reflect.Method register = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        register.invoke(Item.itemRegistry, 31986, "auto_patterns:output_" + UUID.randomUUID(), item);
+        ItemStack output = new ItemStack(item, 1, 0);
+        Object nativeRecipe = new Object();
+        WebRecipes.Entry entry = new WebRecipes.Entry() {
+
+            @Override
+            public ItemStack output() {
+                return output;
+            }
+
+            @Override
+            public Object nativeRecipe() {
+                return nativeRecipe;
+            }
+
+            @Override
+            public JsonObject describe() {
+                JsonObject row = new JsonObject();
+                row.addProperty("machine", "workbench");
+                return row;
+            }
+        };
+        java.util.function.Supplier<java.util.Iterator<WebRecipes.Entry>> source = () -> java.util.Collections
+            .singletonList(entry)
+            .iterator();
+        WebRecipes.register(source);
+        try {
+            WebRecipes.start();
+            for (int i = 0; i < 100; i++) WebRecipes.tick();
+            JsonObject parameters = new JsonObject();
+            parameters.addProperty("item", WebCatalog.key(output));
+            JsonObject row = WebRecipes.query(parameters)
+                .getAsJsonArray("recipes")
+                .get(0)
+                .getAsJsonObject();
+            String first = row.get("id")
+                .getAsString();
+            assertTrue(
+                row.get("autoPattern")
+                    .getAsBoolean());
+            assertSame(
+                nativeRecipe,
+                WebRecipes.require(first)
+                    .nativeRecipe());
+            assertSame(entry, WebRecipes.require(first));
+            WebRecipes.start();
+            for (int i = 0; i < 100; i++) WebRecipes.tick();
+            String second = WebRecipes.query(parameters)
+                .getAsJsonArray("recipes")
+                .get(0)
+                .getAsJsonObject()
+                .get("id")
+                .getAsString();
+            assertNotEquals(first, second);
+            assertSame(entry, WebRecipes.require(second));
+            for (String id : new String[] { first, "client_fabricated_recipe", "" }) {
+                try {
+                    WebRecipes.require(id);
+                    fail("Unindexed recipe accepted");
+                } catch (WebFailure failure) {
+                    assertEquals("recipe_expired", failure.getMessage());
+                }
+            }
+        } finally {
+            ((java.util.List<?>) WebCatalog.field(WebRecipes.class, WebRecipes.class, "sources")).remove(source);
+        }
+    }
+
+    @Test
     public void recipeCategoriesUseNativeTextAndDemandIconsWithoutBecomingInventoryItems() throws Exception {
         UUID player = UUID.randomUUID(), other = UUID.randomUUID();
         Object connection = new Object();

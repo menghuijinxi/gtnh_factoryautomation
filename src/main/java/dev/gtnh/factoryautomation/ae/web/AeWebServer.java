@@ -324,7 +324,8 @@ public final class AeWebServer implements WebDeviceProvider {
         TileWebInterface tile = require(
             user,
             device,
-            action.equals("encode") || action.equals("pattern-preview") ? SecurityPermissions.BUILD
+            action.equals("encode") || action.equals("pattern-preview") || action.equals("recipe-encode")
+                ? SecurityPermissions.BUILD
                 : SecurityPermissions.CRAFT);
         switch (action) {
             case "plan":
@@ -336,6 +337,8 @@ public final class AeWebServer implements WebDeviceProvider {
                 return AeWebOrders.control(user, tile, action, input);
             case "encode":
                 return AeWebPatterns.encode(user, tile, input);
+            case "recipe-encode":
+                return AeWebAutoPattern.install(user, tile, input);
             case "pattern-preview":
                 return AeWebPatterns.preview(tile, input);
             default:

@@ -47,6 +47,7 @@ public final class ProbeMod {
             .isServer()) return;
         dev.gtnh.portprobe.api.web.WebPlatform.attach();
         dev.gtnh.portprobe.api.web.WebRecipes.vanilla();
+        if (Loader.isModLoaded("Thaumcraft")) dev.gtnh.portprobe.catalog.ArcaneRecipes.register();
         if (Loader.isModLoaded("gregtech")) {
             dev.gtnh.portprobe.catalog.GregTechRecipes.register();
             dev.gtnh.portprobe.machines.GregTechWebMachines.register();

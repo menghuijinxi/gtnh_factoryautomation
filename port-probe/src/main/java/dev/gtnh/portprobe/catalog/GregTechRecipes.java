@@ -29,6 +29,16 @@ public final class GregTechRecipes {
                                     .Entry>map(output -> new WebRecipes.Entry() {
 
                                         @Override
+                                        public Object nativeRecipe() {
+                                            return recipe;
+                                        }
+
+                                        @Override
+                                        public String recipeMap() {
+                                            return map.unlocalizedName;
+                                        }
+
+                                        @Override
                                         public ItemStack output() {
                                             return output;
                                         }

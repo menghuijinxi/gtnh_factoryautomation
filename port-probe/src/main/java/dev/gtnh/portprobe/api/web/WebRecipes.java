@@ -29,6 +29,15 @@ public final class WebRecipes {
 
         JsonObject describe();
 
+        /** The registered recipe, never ingredients supplied by an HTTP client. */
+        default Object nativeRecipe() {
+            return null;
+        }
+
+        default String recipeMap() {
+            return "";
+        }
+
         default JsonObject machinePresentation() {
             return null;
         }
@@ -41,6 +50,9 @@ public final class WebRecipes {
 
     private static final List<Supplier<Iterator<Entry>>> sources = new ArrayList<>();
     private static final Map<Item, List<Entry>> outputs = new HashMap<>();
+    private static final Map<String, Entry> recipes = new HashMap<>();
+    private static final Map<Entry, String> recipeIds = new java.util.IdentityHashMap<>();
+    private static String generation;
     private static Iterator<Entry> current;
     private static int sourceIndex;
     private static boolean building;
@@ -75,6 +87,10 @@ public final class WebRecipes {
 
     public static void start() {
         outputs.clear();
+        recipes.clear();
+        recipeIds.clear();
+        generation = java.util.UUID.randomUUID()
+            .toString();
         sourceIndex = 0;
         count = 0;
         failures = 0;
@@ -110,6 +126,9 @@ public final class WebRecipes {
                 entry.machinePresentation();
                 outputs.computeIfAbsent(item.getItem(), ignored -> new ArrayList<>())
                     .add(entry);
+                String id = generation + ":" + count;
+                recipes.put(id, entry);
+                recipeIds.put(entry, id);
                 count++;
             } catch (RuntimeException | LinkageError unavailable) {
                 indexFailure(unavailable);
@@ -139,6 +158,8 @@ public final class WebRecipes {
                 && (machine == null || !WebCatalog.matches(machine, query))) continue;
             if (total++ >= page * 12 && rows.size() < 12) {
                 JsonObject row = entry.describe();
+                row.addProperty("id", recipeIds.get(entry));
+                row.addProperty("autoPattern", entry.nativeRecipe() != null);
                 if (machine != null) {
                     row.add("machineDisplay", machine);
                     row.add("machine", machine.get("name"));
@@ -152,6 +173,12 @@ public final class WebRecipes {
         result.addProperty("indexing", building);
         result.addProperty("indexed", count);
         return result;
+    }
+
+    public static Entry require(String id) {
+        Entry entry = recipes.get(id);
+        if (entry == null) throw new WebFailure(409, "recipe_expired");
+        return entry;
     }
 
     public static JsonArray ingredients(Object[] values) {
@@ -186,6 +213,11 @@ public final class WebRecipes {
                     && !(recipe instanceof ShapedOreRecipe)
                     && !(recipe instanceof ShapelessOreRecipe)) continue;
                 entries.add(new Entry() {
+
+                    @Override
+                    public Object nativeRecipe() {
+                        return recipe;
+                    }
 
                     @Override
                     public ItemStack output() {
@@ -249,6 +281,8 @@ public final class WebRecipes {
 
     public static void clear() {
         outputs.clear();
+        recipes.clear();
+        recipeIds.clear();
         current = null;
         building = false;
     }

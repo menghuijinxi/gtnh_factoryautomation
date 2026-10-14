@@ -750,7 +750,7 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .plan-material-main dt{color:#617684;white-space:nowrap}
 .plan-material-main dd{margin:0;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
 .plan-material-main small{color:#617684;font-size:11px}
-.plan-material-card>.text-link{align-self:flex-end;margin-top:10px;font-size:12px}
+.plan-material-actions .text-link{font-size:12px}
 .plan-missing-card{background:#fff0eb;border-color:#d59080}
 .plan-missing-card .plan-shortage-amount,.plan-missing-card .plan-shortage-amount dt{color:#ad3828;font-weight:700}
 .plan-usage,.plan-usage dt{color:#177caa}
@@ -916,3 +916,11 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .machine-content-row small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
 @media(max-width:1100px){.machine-layout{grid-template-columns:minmax(0,1fr)}.machine-inspector{position:static;max-height:none}}
 @media(max-width:600px){.machine-grid{grid-template-columns:minmax(0,1fr)}.machine-toolbar .tabs{display:flex;flex-wrap:wrap;gap:4px;width:100%;flex-shrink:1}.machine-toolbar .tabs button{padding:8px;min-width:0;flex:1;font-size:13px;white-space:nowrap}.machine-state{font-size:11px}.machine-card{padding:16px}.machine-card-heading h2{font-size:16px}}
+
+.plan-material-actions{display:flex;align-items:center;justify-content:flex-end;gap:16px;margin-top:auto}
+.plan-material-actions .text-link{margin:0;white-space:nowrap}
+.recipe-auto-actions{display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:350px;margin-top:14px}
+.recipe-auto-actions p{margin:0;line-height:1.6;overflow-wrap:anywhere}
+.recipe-auto-error{color:#bd3827}
+.recipe-products{flex-wrap:wrap}
+@media(max-width:600px){#content[data-page=recipes] .layout{grid-template-columns:minmax(0,1fr)}#content[data-page=recipes] .layout>section{min-width:0}.recipe-diagram{min-width:0;flex-wrap:wrap;align-items:center}.recipe-inputs{flex-wrap:wrap}.recipe-products{min-width:0}.recipe-auto-actions{width:100%;flex-basis:100%;max-width:100%;margin-top:0}.recipe-auto-actions button{width:100%}}

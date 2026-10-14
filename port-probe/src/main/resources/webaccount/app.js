@@ -4,6 +4,8 @@
   const names = {inventory:"网络库存",crafting:"合成进度",interfaces:"接口终端",patterns:"样板终端",expanded:"增广样板终端",chain:"合成链查看器",recipes:"配方查询",device:"设备数据",machines:"机器信息"};
   let schemas = new Map(), genericView = "", selectedMachine = "", machineFilter = "all";
   const errors = {forbidden:"当前账号没有访问这个设备的权限。",web_busy:"服务器忙，请稍后重试。",device_unavailable:"设备暂时不可用。",plan_expired:"合成预览已失效，请重新计算。",cpu_unavailable:"CPU 不可用，请重新预览或选择其他 CPU。",calculation_failed:"AE 无法完成这次合成计算。",plan_not_ready:"请等待预览计算完成。",submit_failed:"AE 未接收任务，库存可能已变化。",slot_changed:"接口槽位内容已变化，请重新加载后再编码。",overwrite_required:"覆盖样板前需要确认，并重新加载槽位。",invalid_or_missing_pattern:"配方无效，或网络没有空白样板／供能不足。",invalid_pattern:"样板的数量或槽位超出原生终端限制。",interface_unavailable:"接口已断开或不再可用。",login_required:"登录已失效，请重新登录。",request_expired:"请求已过期，请重试。",item_not_found:"这件物品尚未被服务器索引。",order_log_unavailable:"订单记录服务不可用，未提交合成。",unsupported_fluid_pattern:"首版流体样板只读，请使用游戏内终端编辑。"};
+  Object.assign(errors,{recipe_expired:"配方索引已更新，请刷新配方页面后重试。",unsupported_auto_recipe:"这类配方暂不能由原生装配设备自动执行。",no_matching_pattern_target:"未找到合适的装配设备或输入总线。请检查机器配方类型、成型状态、电压、电路／模具配置；流体配方需要支持流体的接口。",pattern_interfaces_full:"匹配设备的样板槽位已满，或知识核心存在冲突配方。",recipe_output_changed:"选取的材料无法生成此配方产物，未创建样板。",random_recipe_output:"该产物为概率输出，不能作为自动合成的完成条件。",machine_scan_limit:"已加载机器或接口过多，请缩小网络后重试。",arcane_unavailable:"服务器未安装神秘能源的奥术装配功能。",arcane_research_required:"账号尚未完成这个奥术配方的研究，或材料不匹配。",arcane_core_missing:"请先在奥术装配室中安装知识核心。",interface_write_failed:"接口未接收样板，请检查机器连接和槽位。"});
+  const autoPatterns=new Map();
   errors.task_changed="这项合成任务已结束或 CPU 已切换到另一项任务，请刷新后重新选择。";
   errors.web_provider_unavailable="服务器暂时无法读取这项数据，请查看 SinglePortHttpProbe 错误日志。";
   let session, devices = [], diagnostics = [], device = "", page = "inventory", busy = false, renderNeeded = false, epoch = 0, debounce, timer;
@@ -247,16 +249,19 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
   }
   function recipeCard(recipe) {
     remember(recipe.outputs);recipe.inputs.forEach(i=>remember(i.choices));
-    const crafting=recipe.kind==='crafting', columns=crafting?3:4, input=[];
+    const crafting=['crafting','arcane'].includes(recipe.kind), columns=crafting?3:4, input=[];
     if(crafting && recipe.width>0) {
       for(let row=0;row<3;row++)for(let col=0;col<3;col++)input.push(col<recipe.width?recipe.inputs[row*recipe.width+col]?.choices[0]:null);
     } else recipe.inputs.forEach(i=>input.push(i.choices[0]));
     while(input.length<(crafting?9:Math.max(4,Math.ceil(input.length/4)*4)))input.push(null);
     const fluids=list=>(list||[]).map(f=>`<div class="recipe-fluid" title="${esc(f.name)} · ${esc(window.webNumbers.full(f.amount))} mB"><div class="fluid-tank" style="--fluid-color:${f.color?'#'+Number(f.color).toString(16).padStart(6,'0').slice(-6):'#73a6b6'}"><b>${number(f.amount)}<small>mB</small></b></div><span>${presentationName(f)}</span></div>`).join('');
-    return `<article class="recipe-card"><h3 class="recipe-machine">${recipe.machineDisplay?icon(recipe.machineDisplay)+presentationName(recipe.machineDisplay):esc(recipe.machine)}</h3><div class="recipe-diagram"><div class="recipe-inputs"><div class="recipe-item-grid" style="--columns:${columns}">${input.map(recipeSlot).join('')}</div>${recipe.fluidInputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidInputs)}</div>`:''}</div><span class="recipe-arrow" aria-hidden="true">→</span><div class="recipe-products"><div class="recipe-item-grid" style="--columns:${Math.min(4,Math.max(1,recipe.outputs.length))}">${recipe.outputs.map(recipeSlot).join('')}</div>${recipe.fluidOutputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidOutputs)}</div>`:''}</div></div><div class="recipe-metadata">${recipe.durationTicks?`<span>总耗电 <b>${number(BigInt(recipe.eut||0)*BigInt(recipe.durationTicks))} EU</b></span><span>使用 <b>${number(recipe.eut)} EU/t</b></span><span>时间 <b>${number(Number(recipe.durationTicks)/20)} 秒</b></span>`:`<span>${crafting?'工作台 · 将鼠标放到槽位上查看物品名称':'熔炉'}</span>`}${recipe.special?`<span>特殊参数 ${esc(recipe.special)}</span>`:''}</div>${recipe.inputs.some(i=>i.choices.length>1)?'<p class="muted small">矿辞槽位显示第一种候选；点击物品查看详细配方。</p>':''}</article>`;
+    const state=autoPatterns.get(device+':'+recipe.id), enabled=!!recipe.id && recipe.autoPattern!==false && currentDevice()?.type==='factoryautomation:ae' && currentDevice()?.canEdit;
+    const reason=!recipe.id || recipe.autoPattern===false?'此配方类型暂不支持自动创建样板':currentDevice()?.type!=='factoryautomation:ae'?'先选择 ME 网络':!currentDevice()?.canEdit?'需要 AE 网络建造权限':'';
+    const autoButton=`<div class="recipe-auto-actions"><button class="primary" data-do="auto-pattern" data-recipe-id="${esc(recipe.id || '')}" ${!enabled || state?.pending?'disabled':''} title="${esc(reason)}">${state?.pending?'正在匹配机器…':'自动创建样板'}</button><p class="${state?.error?'recipe-auto-error':'muted'} small" role="status">${esc(state?.message || reason || (recipe.kind==='arcane'?'写入奥术装配室的知识核心':'自动放入当前网络的合适接口；消耗 1 个空白样板'))}</p></div>`;
+    return `<article class="recipe-card" ${recipe.id?`data-node-key="recipe:${esc(recipe.id)}"`:''}><h3 class="recipe-machine">${recipe.machineDisplay?icon(recipe.machineDisplay)+presentationName(recipe.machineDisplay):esc(recipe.machine)}</h3><div class="recipe-diagram"><div class="recipe-inputs"><div class="recipe-item-grid" style="--columns:${columns}">${input.map(recipeSlot).join('')}</div>${recipe.fluidInputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidInputs)}</div>`:''}</div><span class="recipe-arrow" aria-hidden="true">→</span><div class="recipe-products"><div class="recipe-item-grid" style="--columns:${Math.min(4,Math.max(1,recipe.outputs.length))}">${recipe.outputs.map(recipeSlot).join('')}</div>${recipe.fluidOutputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidOutputs)}</div>`:''}</div>${autoButton}</div><div class="recipe-metadata">${recipe.durationTicks?`<span>总耗电 <b>${number(BigInt(recipe.eut||0)*BigInt(recipe.durationTicks))} EU</b></span><span>使用 <b>${number(recipe.eut)} EU/t</b></span><span>时间 <b>${number(Number(recipe.durationTicks)/20)} 秒</b></span>`:`<span>${crafting?(recipe.kind==='arcane'?'奥术工作台':'工作台')+' · 将鼠标放到槽位上查看物品名称':'熔炉'}</span>`}${recipe.special?`<span>特殊参数 ${esc(recipe.special)}</span>`:''}</div>${recipe.inputs.some(i=>i.choices.length>1)?'<p class="muted small">矿辞槽位显示第一种候选；点击物品查看详细配方。</p>':''}</article>`;
   }
   async function renderRecipes(stamp) {
-    if(!recipeItem){const data=await api("catalog/items",{q:search.recipes,page:recipePage,limit:60});if(stamp!==epoch)return;remember(data.items);replaceContent(heading("工作台、熔炉和 GT 机器配方 · 与 AE 网络无关")+`<section class="panel"><div class="toolbar">${searchBox("recipes","搜索已索引物品、拼音或注册名…")}</div><div class="inventory">${data.items.map(i=>itemCard(i,"recipe")).join("") || '<div class="empty">暂未索引到匹配物品</div>'}</div><div class="pagination"><span>共 ${number(data.total)} 件物品</span><div><button data-do="recipe-prev" ${recipePage===0?'disabled':''}>上一页</button><button data-do="recipe-next" ${(recipePage+1)*60>=data.total?'disabled':''}>下一页</button></div></div></section>`);return;}
+    if(!recipeItem){const data=await api("catalog/items",{q:search.recipes,page:recipePage,limit:60});if(stamp!==epoch)return;remember(data.items);replaceContent(heading("工作台、奥术工作台、熔炉和 GT 机器配方")+`<section class="panel"><div class="toolbar">${searchBox("recipes","搜索已索引物品、拼音或注册名…")}</div><div class="inventory">${data.items.map(i=>itemCard(i,"recipe")).join("") || '<div class="empty">暂未索引到匹配物品</div>'}</div><div class="pagination"><span>共 ${number(data.total)} 件物品</span><div><button data-do="recipe-prev" ${recipePage===0?'disabled':''}>上一页</button><button data-do="recipe-next" ${(recipePage+1)*60>=data.total?'disabled':''}>下一页</button></div></div></section>`);return;}
     const data=await api("catalog/recipes",{item:recipeItem,q:search.recipes,page:recipePage});if(stamp!==epoch)return;recipeData=data;
     const item=items.get(recipeItem);replaceContent(heading("读取服务端已注册的配方；特殊 NEI 页面暂不支持")+`<div class="layout"><section><div class="toolbar"><button data-do="recipe-clear">← 所有物品</button>${searchBox("recipes","搜索机器或拼音…")}</div>${data.recipes.map(recipe=>recipeCard(recipe)).join("") || '<div class="empty">暂无支持的配方，或索引仍在建立</div>'}<div class="pagination"><span>共 ${data.total} 个配方${data.indexing?' · 索引中':''}</span><div><button data-do="recipe-prev" ${recipePage===0?'disabled':''}>上一页</button><button data-do="recipe-next" ${(recipePage+1)*12>=data.total?'disabled':''}>下一页</button></div></div></section>${details(item,"recipe")}</div>`);
   }
@@ -293,7 +298,7 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
       lines.push('<div class="muted"><dt>可用数量</dt><dd>未知</dd></div>');
     }
     const displayed={...item,count:positive(item.craft)?item.craft:item.required ?? item.stored ?? item.count};
-    return `<article class="plan-material-card ${shortage?'plan-missing-card':''}" data-node-key="plan:${esc(item.key)}"><header><h4 title="${esc(item.name)}">${presentationName(item)}</h4>${shortage?'<b class="plan-missing-label">缺料</b>':''}</header><div class="plan-material-main"><dl>${lines.join('') || '<div class="muted"><dd>未提供材料用量</dd></div>'}</dl>${icon(displayed)}</div><button class="text-link" data-do="plan-chain" data-key="${esc(item.key)}">查看链 →</button></article>`;
+    return `<article class="plan-material-card ${shortage?'plan-missing-card':''}" data-node-key="plan:${esc(item.key)}"><header><h4 title="${esc(item.name)}">${presentationName(item)}</h4>${shortage?'<b class="plan-missing-label">缺料</b>':''}</header><div class="plan-material-main"><dl>${lines.join('') || '<div class="muted"><dd>未提供材料用量</dd></div>'}</dl>${icon(displayed)}</div><div class="plan-material-actions">${shortage?`<button class="text-link" data-do="plan-recipe" data-key="${esc(item.key)}">查看配方</button>`:''}<button class="text-link" data-do="plan-chain" data-key="${esc(item.key)}">查看链 →</button></div></article>`;
   }
   function renderPlan() {
     const data=planView;if(!data)return;
@@ -354,7 +359,20 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
         case 'item':selectedItem=button.dataset.key;await render();return;
         case 'filter':inventoryFilter=button.dataset.filter;offsets.inventory=0;await render();return;
         case 'prev':case 'next':offsets[button.dataset.kind]=Math.max(0,offsets[button.dataset.kind]+(command==='next'?1:-1)*Number(button.dataset.size));await render();return;
+        case 'plan-recipe':if($('modal').open)$('modal').close();
         case 'recipe':recipeItem=button.dataset.key;recipePage=0;search.recipes="";navigate('recipes');await render();return;
+        case 'auto-pattern':{
+          const recipe=button.dataset.recipeId, target=device, key=target+':'+recipe;
+          if(autoPatterns.get(key)?.pending)return;
+          autoPatterns.set(key,{pending:true,message:'正在匹配机器与不消耗材料…'});button.disabled=true;
+          button.textContent='正在匹配机器…';
+          try{
+            const result=await api(`devices/${target}/actions/recipe-encode`,{recipe},true);
+            const message=(result.existing?'已存在，未重复创建':result.arcane?'已写入知识核心':'已创建并放入接口')+` · 维度 ${result.dimension} · ${result.location}`+(result.arcane?'':` · 槽位 ${result.slot+1}`);
+            autoPatterns.set(key,{message});toast(message);
+          }catch(error){autoPatterns.set(key,{error:true,message:error.message});toast(error.message);}
+          if(page==='recipes' && device===target)await render();return;
+        }
         case 'recipe-clear':recipeItem="";search.recipes="";recipePage=0;await render();return;
         case 'recipe-prev':case 'recipe-next':recipePage=Math.max(0,recipePage+(command==='recipe-next'?1:-1));await render();return;
         case 'preview':await preview(button.dataset.key);return;

@@ -1,0 +1,180 @@
+package dev.gtnh.factoryautomation.ae.pattern;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.IRecipe;
+import net.minecraft.item.crafting.ShapedRecipes;
+import net.minecraft.item.crafting.ShapelessRecipes;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.oredict.ShapedOreRecipe;
+import net.minecraftforge.oredict.ShapelessOreRecipe;
+
+import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IAEStack;
+import appeng.util.item.AEFluidStack;
+import appeng.util.item.AEItemStack;
+import gregtech.api.recipe.RecipeMap;
+import gregtech.api.util.GTRecipe;
+import gregtech.api.util.GTUtility;
+
+/** Native recipe input for both web actions and future in-game requests. No HTTP or JSON dependencies. */
+public final class PatternRecipe {
+
+    public enum Kind {
+        CRAFTING,
+        MACHINE,
+        ARCANE
+    }
+
+    public final Kind kind;
+    public final Object nativeRecipe;
+    public final RecipeMap<?> map;
+    public final ItemStack goal;
+    public final Object[] ingredients;
+    public final int width;
+    public final List<ItemStack> catalysts = new ArrayList<>();
+    public IAEStack<?>[] inputs, outputs;
+    public ItemStack[] grid;
+
+    private PatternRecipe(Kind kind, Object recipe, RecipeMap<?> map, ItemStack goal, Object[] ingredients, int width) {
+        this.kind = kind;
+        this.nativeRecipe = recipe;
+        this.map = map;
+        this.goal = goal.copy();
+        this.ingredients = ingredients;
+        this.width = width;
+    }
+
+    public static PatternRecipe of(Object recipe, String mapId, ItemStack goal) throws ReflectiveOperationException {
+        if (recipe instanceof GTRecipe gt) {
+            RecipeMap<?> map = RecipeMap.ALL_RECIPE_MAPS.get(mapId);
+            if (map == null || !map.getAllRecipes()
+                .contains(gt)) throw new Failure("recipe_expired");
+            if (gt.mFakeRecipe || !gt.mEnabled) throw new Failure("unsupported_auto_recipe");
+            return new PatternRecipe(Kind.MACHINE, gt, map, goal, gt.mInputs, 0);
+        }
+        Object[] in;
+        int width = 0;
+        if (recipe instanceof ShapedRecipes shaped) {
+            in = shaped.recipeItems;
+            width = shaped.recipeWidth;
+        } else if (recipe instanceof ShapelessRecipes shapeless) in = shapeless.recipeItems.toArray();
+        else if (recipe instanceof ShapedOreRecipe shaped) {
+            in = shaped.getInput();
+            java.lang.reflect.Field field = ShapedOreRecipe.class.getDeclaredField("width");
+            field.setAccessible(true);
+            width = field.getInt(shaped);
+        } else if (recipe instanceof ShapelessOreRecipe shapeless) in = shapeless.getInput()
+            .toArray();
+        else if (recipe != null && recipe.getClass()
+            .getName()
+            .startsWith("thaumcraft.api.crafting.")) {
+                Object value = recipe.getClass()
+                    .getMethod("getInput")
+                    .invoke(recipe);
+                in = value instanceof List ? ((List<?>) value).toArray() : (Object[]) value;
+                if (recipe.getClass()
+                    .getName()
+                    .endsWith(".ShapedArcaneRecipe"))
+                    width = recipe.getClass()
+                        .getField("width")
+                        .getInt(recipe);
+                return new PatternRecipe(Kind.ARCANE, recipe, null, goal, in, width);
+            } else throw new Failure("unsupported_auto_recipe");
+        if (!(recipe instanceof IRecipe)) throw new Failure("unsupported_auto_recipe");
+        return new PatternRecipe(Kind.CRAFTING, recipe, null, goal, in, width);
+    }
+
+    /** Choose exact ore-dictionary representatives, preferring materials already stored in this network. */
+    public void prepare(List<IAEItemStack> stored) {
+        catalysts.clear();
+        List<IAEStack<?>> in = new ArrayList<>(), out = new ArrayList<>();
+        if (kind != Kind.MACHINE && (ingredients.length > 9 || width > 3)) throw new Failure("invalid_pattern");
+        grid = new ItemStack[9];
+        for (int i = 0; i < ingredients.length; i++) {
+            Object raw = ingredients[i];
+            if (raw == null) continue;
+            ItemStack chosen = choose(raw, stored);
+            if (kind == Kind.MACHINE && chosen.stackSize == 0) {
+                chosen.stackSize = 1;
+                catalysts.add(chosen);
+                continue;
+            }
+            if (kind != Kind.MACHINE) {
+                chosen.stackSize = 1;
+                int slot = width > 0 ? (i / width) * 3 + i % width : i;
+                if (slot >= 9) throw new Failure("invalid_pattern");
+                grid[slot] = chosen;
+            } else in.add(AEItemStack.create(chosen));
+        }
+        if (kind == Kind.MACHINE) {
+            GTRecipe recipe = (GTRecipe) nativeRecipe;
+            for (FluidStack fluid : recipe.mFluidInputs)
+                if (fluid != null && fluid.amount > 0) in.add(AEFluidStack.create(fluid));
+            // A probabilistic by-product must never become an AE completion condition.
+            boolean guaranteedGoal = false;
+            for (int i = 0; i < recipe.mOutputs.length; i++) {
+                ItemStack item = recipe.mOutputs[i];
+                if (item == null || item.stackSize <= 0 || recipe.getOutputChance(i) < 10000) continue;
+                if (same(item, goal)) {
+                    out.add(0, AEItemStack.create(item));
+                    guaranteedGoal = true;
+                } else out.add(AEItemStack.create(item));
+            }
+            if (!guaranteedGoal) throw new Failure("random_recipe_output");
+            for (int i = 0; i < recipe.mFluidOutputs.length; i++) {
+                FluidStack fluid = recipe.mFluidOutputs[i];
+                if (fluid != null && fluid.amount > 0 && recipe.getFluidOutputChance(i) >= 10000)
+                    out.add(AEFluidStack.create(fluid));
+            }
+            if (in.isEmpty() || out.isEmpty()) throw new Failure("invalid_pattern");
+            inputs = in.toArray(new IAEStack<?>[0]);
+        } else {
+            inputs = new IAEStack<?>[9];
+            for (int i = 0; i < 9; i++) inputs[i] = AEItemStack.create(grid[i]);
+            out.add(AEItemStack.create(goal));
+        }
+        outputs = out.toArray(new IAEStack<?>[0]);
+    }
+
+    private static ItemStack choose(Object raw, List<IAEItemStack> stored) {
+        List<?> choices = raw instanceof List ? (List<?>) raw : java.util.Collections.singletonList(raw);
+        ItemStack first = null, best = null;
+        long bestCount = -1;
+        for (Object value : choices) if (value instanceof ItemStack expected) {
+            if (first == null) first = expected;
+            for (IAEItemStack stock : stored) {
+                ItemStack actual = stock.getItemStack();
+                if (actual.getItem() == expected.getItem() && stock.getStackSize() > bestCount
+                    && GTUtility.areUnificationsEqual(actual, expected, false)) {
+                    bestCount = stock.getStackSize();
+                    best = actual.copy();
+                    best.stackSize = expected.stackSize;
+                }
+            }
+        }
+        if (first == null) throw new Failure("unsupported_auto_recipe");
+        ItemStack chosen = best == null ? first.copy() : best;
+        if (chosen.getItemDamage() == 32767) chosen.setItemDamage(0);
+        return chosen;
+    }
+
+    public static boolean same(ItemStack a, ItemStack b) {
+        return a != null && b != null
+            && a.getItem() == b.getItem()
+            && a.getItemDamage() == b.getItemDamage()
+            && ItemStack.areItemStackTagsEqual(a, b);
+    }
+
+    public static final class Failure extends RuntimeException {
+
+        public final String code;
+
+        public Failure(String code) {
+            super(code);
+            this.code = code;
+        }
+    }
+}
