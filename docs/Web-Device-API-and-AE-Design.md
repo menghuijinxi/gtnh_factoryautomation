@@ -268,3 +268,8 @@ AE 注册 `items`、`craftables`、`cpus`、`crafting` 视图以及 `craft.plan`
 - [SCRAM RFC 5802](https://www.rfc-editor.org/rfc/rfc5802)、[SCRAM-SHA-256 RFC 7677](https://www.rfc-editor.org/rfc/rfc7677)、[Let's Encrypt DNS-01](https://letsencrypt.org/docs/challenge-types/)。
 
 已完成设计、固定版本源码与二进制签名核对、同端口 TLS/HTTP 测试、证书自动签发与热替换、游戏绑定账号及本机网页登录验证。新版本游戏侧栏、目标服务器公网账号登录、离线代理与 AE 下单仍分别验收；账号验证不代表设备接口与 AE 方块已经实现。
+
+
+## 机器信息面板落地（2026-10-14）
+
+Factory Automation `0.9.28-dev` 增加 GT 网页信息覆盖板，更新服务 `0.7.11` 增加 `gregtech:machine` 原生读取提供者和独立“机器信息”页面。机器列表支持拼音／描述／坐标搜索、状态筛选和分页；详情显示状态、进度、储能、平均输入输出、停机原因、原生机器信息和本机槽位／储罐。初版只读、仅已加载设备可见，不依赖 AE 网络。通用类型提供者增加可选 `overview(user, parameters)` 接口，在平台主线程队列中调用并由提供者复查权限。覆盖板与服务端读取、团队权限的模块边界保持独立。安装、数据边界与验证见 [机器信息面板与覆盖板](Web-Machine-Panel.md)。

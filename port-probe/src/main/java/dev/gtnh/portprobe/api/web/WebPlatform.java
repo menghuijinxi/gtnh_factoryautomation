@@ -136,6 +136,13 @@ public final class WebPlatform {
         }
         if (!call.action && call.path.equals("/api/v1/catalog/items")) return WebCatalog.search(call.input);
         if (!call.action && call.path.equals("/api/v1/catalog/recipes")) return WebRecipes.query(call.input);
+        if (call.path.equals("/api/v1/devices/overview")) {
+            if (call.action) throw new WebFailure(405, "method_not_allowed");
+            String type = WebJson.text(call.input, "type", "");
+            WebDeviceProvider provider = providers.get(type);
+            if (provider == null) throw new WebFailure(404, "web_provider_unavailable");
+            return provider.overview(call.user, call.input);
+        }
         if (call.path.equals("/api/v1/devices")) {
             if (call.action) throw new WebFailure(405, "method_not_allowed");
             JsonArray devices = new JsonArray();

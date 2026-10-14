@@ -6,8 +6,8 @@
 
 | 文件 | 服务器 | 客户端 |
 | --- | --- | --- |
-| `build/libs/singleport-http-probe-0.7.10.jar` | 必须安装 | 不安装 |
-| `build/libs/factoryautomation-0.9.25-dev.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
+| `build/libs/singleport-http-probe-0.7.11.jar` | 必须安装 | 不安装 |
+| `build/libs/factoryautomation-0.9.28-dev.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
 
 停止游戏后替换同 mod 的旧 JAR，保留账号、TLS 配置和存档；直接上传文件，无需压缩包。不要安装 Probe 的 `-dev.jar` 或 Factory Automation 的 `-dev-dev.jar` 开发制品。现有账号继续使用，不增加客户端 URL 配置。
 
@@ -257,3 +257,8 @@ GT 导线按目标版本 `MetaPipeEntity.renderInInventory` 的边界生成：�
 验证：原生 AE 测试覆盖中文／拼音／注册名、缺料筛选、搜索到初始 2048 行之外的材料、全局缺料计数保留以及查询不扣库存。`node scripts/test-web-plan-search.cjs` 使用实际发布的网页文件与独立本地 API 示例，验证连续输入防抖、输入法组词、焦点和 CPU 保留、清空、慢响应与关闭后重开、失败提示、窄屏布局，以及材料充足时提交原计划与所选 CPU。示例数据不进入发布文件，真实服务器由服主安装后验收。
 
 完整构建、样式检查、584 项主 mod 测试和 59 项更新服务测试全部通过，两份发行 JAR 保持 Java 8 字节码。
+
+
+## 0.7.11 / 0.9.28-dev 机器信息面板
+
+新增独立“机器信息”入口及 GT 网页信息覆盖板；通过机器原生接口读取运行状态、进度、能量和原生信息，支持搜索、筛选与自动更新。机器页面不要求 AE 网络。覆盖板的配方、访问规则、模块边界及验证说明见 [机器信息面板与覆盖板](Web-Machine-Panel.md)。本构建同时包含已合入的工具包界面同步和公共中文数字显示修复。

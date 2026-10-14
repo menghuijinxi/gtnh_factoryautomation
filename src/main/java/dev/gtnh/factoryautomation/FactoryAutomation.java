@@ -56,6 +56,7 @@ public final class FactoryAutomation {
     public static ToolBagItem toolBag;
     public static dev.gtnh.factoryautomation.item.StorageDiagnosticItem storageDiagnostic;
     public static dev.gtnh.factoryautomation.item.MachineBlueprintItem blueprintTool;
+    public static dev.gtnh.factoryautomation.machineweb.MachineWebItem machineWebCover;
     private UpgradeService upgrades;
 
     @Mod.EventHandler
@@ -79,6 +80,8 @@ public final class FactoryAutomation {
         GameRegistry.registerItem(blueprintTool, "machine_blueprint");
         storageDiagnostic = new dev.gtnh.factoryautomation.item.StorageDiagnosticItem();
         GameRegistry.registerItem(storageDiagnostic, "storage_diagnostic");
+        machineWebCover = new dev.gtnh.factoryautomation.machineweb.MachineWebItem();
+        GameRegistry.registerItem(machineWebCover, "machine_web_cover");
         NetworkRegistry.INSTANCE.registerGuiHandler(this, new UpgradeGuiHandler());
     }
 
@@ -90,6 +93,17 @@ public final class FactoryAutomation {
     public void init(FMLInitializationEvent event) {
         WirelessContent.init();
         dev.gtnh.factoryautomation.ae.web.WebContent.init();
+        gregtech.api.covers.CoverRegistry.registerCover(
+            new ItemStack(machineWebCover),
+            gregtech.api.render.TextureFactory.of(machineWebCover),
+            dev.gtnh.factoryautomation.machineweb.MachineWebCover::new,
+            gregtech.api.covers.CoverPlacer.builder()
+                .onlyPlaceIf(
+                    (side, stack, tile) -> tile instanceof gregtech.api.interfaces.tileentity.IGregTechTileEntity
+                        && tile instanceof gregtech.api.interfaces.tileentity.IMachineProgress)
+                .build());
+        GameRegistry
+            .addShapelessRecipe(new ItemStack(machineWebCover), Items.iron_ingot, Items.comparator, Items.redstone);
         if (cpw.mods.fml.common.FMLCommonHandler.instance()
             .getSide()
             .isServer()) dev.gtnh.factoryautomation.ae.web.WebContent.call("init", null, null);

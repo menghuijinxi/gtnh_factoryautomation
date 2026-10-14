@@ -12,6 +12,11 @@ public interface WebDeviceProvider {
 
     JsonArray devices(WebUser user);
 
+    /** Optional bounded dashboard for a type, including the empty state when no devices are attached. */
+    default JsonObject overview(WebUser user, JsonObject parameters) throws Exception {
+        throw new WebFailure(404, "not_found");
+    }
+
     /** Optional status of devices owned by this player. Never disclose another player's denied devices. */
     default JsonArray diagnostics(WebUser user) {
         return new JsonArray();

@@ -47,7 +47,10 @@ public final class ProbeMod {
             .isServer()) return;
         dev.gtnh.portprobe.api.web.WebPlatform.attach();
         dev.gtnh.portprobe.api.web.WebRecipes.vanilla();
-        if (Loader.isModLoaded("gregtech")) dev.gtnh.portprobe.catalog.GregTechRecipes.register();
+        if (Loader.isModLoaded("gregtech")) {
+            dev.gtnh.portprobe.catalog.GregTechRecipes.register();
+            dev.gtnh.portprobe.machines.GregTechWebMachines.register();
+        }
         if (Loader.isModLoaded("serverutilities")) {
             dev.gtnh.portprobe.teams.ServerUtilitiesTeams provider = new dev.gtnh.portprobe.teams.ServerUtilitiesTeams();
             net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(provider);
@@ -159,6 +162,7 @@ public final class ProbeMod {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        if (Loader.isModLoaded("gregtech")) dev.gtnh.portprobe.machines.GregTechWebMachines.clear();
         ProbeSettings.LOG.info(
             "Single Port HTTP Probe {}: enabled={}, HTTPS ready={}. Use the existing Minecraft TCP port for HTTP/HTTPS.",
             ProbeSettings.VERSION,
@@ -187,8 +191,7 @@ public final class ProbeMod {
             dev.gtnh.portprobe.api.web.WebPresentation.start(directory.toPath());
             dev.gtnh.portprobe.api.web.WebOrders.start(directory.toPath());
             dev.gtnh.portprobe.api.web.WebRecipes.start();
-            // Legacy resource adapters remain for comparison tests. The new path never starts their
-            // JAR scans/downloads and uses game-default names plus placeholders until a player provides data.
+            // Native client presentations supply names, tooltips and icons; no server resource adapters run.
         } catch (Exception error) {
             ProbeSettings.LOG.error(
                 "Local web accounts could not start; check singleporthttpprobe-auth.cfg and the save's account file. Existing accounts were not replaced.",
@@ -251,6 +254,7 @@ public final class ProbeMod {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        if (Loader.isModLoaded("gregtech")) dev.gtnh.portprobe.machines.GregTechWebMachines.clear();
         dev.gtnh.portprobe.api.web.WebPresentation.stop();
         dev.gtnh.portprobe.api.web.WebOrders.close();
         if (webAuth != null) {

@@ -15,7 +15,9 @@ public class AeWebClientLoadingTest {
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
                 if (name.startsWith("dev.gtnh.portprobe."))
                     throw new ClassNotFoundException("server-only platform is absent");
-                if (!name.startsWith("dev.gtnh.factoryautomation.ae.web.")) return super.loadClass(name, resolve);
+                if (!name.startsWith("dev.gtnh.factoryautomation.ae.web.")
+                    && !name.startsWith("dev.gtnh.factoryautomation.machineweb."))
+                    return super.loadClass(name, resolve);
                 synchronized (getClassLoadingLock(name)) {
                     Class<?> type = findLoadedClass(name);
                     if (type == null) try (
@@ -36,6 +38,11 @@ public class AeWebClientLoadingTest {
         for (String name : new String[] { "WebContent", "BlockWebInterface", "TileWebInterface",
             "ContainerWebInterface", "GuiWebInterface" }) {
             Class<?> type = Class.forName("dev.gtnh.factoryautomation.ae.web." + name, false, isolated);
+            assertTrue(type.getDeclaredMethods().length > 0);
+            type.getDeclaredFields();
+        }
+        for (String name : new String[] { "MachineWebCover", "MachineWebItem" }) {
+            Class<?> type = Class.forName("dev.gtnh.factoryautomation.machineweb." + name, false, isolated);
             assertTrue(type.getDeclaredMethods().length > 0);
             type.getDeclaredFields();
         }

@@ -1,16 +1,16 @@
 "use strict";
 (() => {
   const $ = id => document.getElementById(id), esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const names = {inventory:"网络库存",crafting:"合成进度",interfaces:"接口终端",patterns:"样板终端",expanded:"增广样板终端",chain:"合成链查看器",recipes:"配方查询",device:"设备数据"};
-  let schemas = new Map(), genericView = "";
-  const errors = {forbidden:"当前账号没有该网络的团队或 AE 权限。",web_busy:"服务器忙，请稍后重试。",device_unavailable:"网络暂时不可用。",plan_expired:"合成预览已失效，请重新计算。",cpu_unavailable:"CPU 不可用，请重新预览或选择其他 CPU。",calculation_failed:"AE 无法完成这次合成计算。",plan_not_ready:"请等待预览计算完成。",submit_failed:"AE 未接收任务，库存可能已变化。",slot_changed:"接口槽位内容已变化，请重新加载后再编码。",overwrite_required:"覆盖样板前需要确认，并重新加载槽位。",invalid_or_missing_pattern:"配方无效，或网络没有空白样板／供能不足。",invalid_pattern:"样板的数量或槽位超出原生终端限制。",interface_unavailable:"接口已断开或不再可用。",login_required:"登录已失效，请重新登录。",request_expired:"请求已过期，请重试。",item_not_found:"这件物品尚未被服务器索引。",order_log_unavailable:"订单记录服务不可用，未提交合成。",unsupported_fluid_pattern:"首版流体样板只读，请使用游戏内终端编辑。"};
+  const names = {inventory:"网络库存",crafting:"合成进度",interfaces:"接口终端",patterns:"样板终端",expanded:"增广样板终端",chain:"合成链查看器",recipes:"配方查询",device:"设备数据",machines:"机器信息"};
+  let schemas = new Map(), genericView = "", selectedMachine = "", machineFilter = "all";
+  const errors = {forbidden:"当前账号没有访问这个设备的权限。",web_busy:"服务器忙，请稍后重试。",device_unavailable:"设备暂时不可用。",plan_expired:"合成预览已失效，请重新计算。",cpu_unavailable:"CPU 不可用，请重新预览或选择其他 CPU。",calculation_failed:"AE 无法完成这次合成计算。",plan_not_ready:"请等待预览计算完成。",submit_failed:"AE 未接收任务，库存可能已变化。",slot_changed:"接口槽位内容已变化，请重新加载后再编码。",overwrite_required:"覆盖样板前需要确认，并重新加载槽位。",invalid_or_missing_pattern:"配方无效，或网络没有空白样板／供能不足。",invalid_pattern:"样板的数量或槽位超出原生终端限制。",interface_unavailable:"接口已断开或不再可用。",login_required:"登录已失效，请重新登录。",request_expired:"请求已过期，请重试。",item_not_found:"这件物品尚未被服务器索引。",order_log_unavailable:"订单记录服务不可用，未提交合成。",unsupported_fluid_pattern:"首版流体样板只读，请使用游戏内终端编辑。"};
   errors.task_changed="这项合成任务已结束或 CPU 已切换到另一项任务，请刷新后重新选择。";
   errors.web_provider_unavailable="服务器暂时无法读取这项数据，请查看 SinglePortHttpProbe 错误日志。";
   let session, devices = [], diagnostics = [], device = "", page = "inventory", busy = false, renderNeeded = false, epoch = 0, debounce, timer;
   let items = new Map(), selectedItem = "", selectedTask = "", materialKey = "", interfaces = [], tasks = [];
   let chain = {key:"",task:"",mode:"actual"}, recipeItem = "", recipePage = 0, recipeData = null, planId = "", submitting = false, requestId = "";
-  const search = {inventory:"",crafting:"",interfaces:"",picker:"",material:"",recipes:"",chain:""};
-  const offsets = {inventory:0,interfaces:0,crafting:0,picker:0};
+  const search = {inventory:"",crafting:"",interfaces:"",picker:"",material:"",recipes:"",chain:"",machines:""};
+  const offsets = {inventory:0,interfaces:0,crafting:0,picker:0,machines:0};
   let sort = "name", inventoryFilter = "all", editor = null, selection = {side:"inputs",index:0}, pendingPattern = null;
   let inspectedPattern = null, taskFilter="active", materialFilter="all";
   const pickerSizes={patterns:16,expanded:14};
@@ -51,7 +51,7 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
   function toast(message) {$('toast').textContent = message; $('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,5500);}
   async function api(path, params, action=false) {
     if(!action && params) path += "?" + new URLSearchParams(params);
-    const cached=responses.get(path), ttl=path.includes('/views/tasks')||path.includes('/views/inventory')?1200:path.includes('/views/plan')?0:10000;
+    const cached=responses.get(path), ttl=path.includes('/views/tasks')||path.includes('/views/inventory')||path.includes('/views/state')||path.startsWith('devices/overview')?1200:path.includes('/views/plan')?0:10000;
     if(!action && cached && Date.now()-cached.at<ttl)return cached.data;
     if(!action && requests.has(path))return requests.get(path);
     const opts={credentials:"same-origin",cache:"no-store"};
@@ -78,9 +78,14 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
   }
   function currentDevice() {return devices.find(d=>d.id===device);}
   function syncNavigation() {
-    const generic=currentDevice() && currentDevice().type!=="factoryautomation:ae";
-    for(const link of document.querySelectorAll('.sidebar a[data-page]')) link.hidden=generic ? !['recipes','device'].includes(link.dataset.page) : link.dataset.page==='device';
-    if(generic && !['recipes','device'].includes(page) || !generic && page==='device') {page=generic?'device':'inventory';epoch++;location.hash=page;}
+    const type=currentDevice()?.type, machine=type==='gregtech:machine', generic=type && !['factoryautomation:ae','gregtech:machine'].includes(type);
+    for(const link of document.querySelectorAll('.sidebar a[data-page]')) {
+      const target=link.dataset.page;
+      link.hidden=target==='machines'?false:generic?!['recipes','device'].includes(target):machine?target!=='recipes':target==='device';
+    }
+    if(generic && !['recipes','device','machines'].includes(page) || machine && !['recipes','machines'].includes(page) || !generic && page==='device') {
+      page=generic?'device':machine?'machines':'inventory';epoch++;location.hash=page;
+    }
     for(const link of document.querySelectorAll('.sidebar a[data-page]')) link.classList.toggle('active',link.dataset.page===page);
   }
   function watchPicker() {
@@ -107,7 +112,7 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
     const root=$('content'),samePage=renderedPage===snapshotKey();
     const focused=document.activeElement,id=focused?.id;
     let start=null,end=null;try{start=focused?.selectionStart;end=focused?.selectionEnd;}catch{}
-    const scrolls=samePage?[...root.querySelectorAll('.task-list,.table-scroll,.interface-list,.chain-canvas-scroll,.picker .inventory')].map(el=>[el,el.scrollTop,el.scrollLeft]):[];
+    const scrolls=samePage?[...root.querySelectorAll('.task-list,.table-scroll,.interface-list,.chain-canvas-scroll,.picker .inventory,.machine-inspector')].map(el=>[el,el.scrollTop,el.scrollLeft]):[];
     const target=root.cloneNode(false);target.innerHTML=html;
     morphdom(root,target,{childrenOnly:true,
       getNodeKey:node=>node.id || (node.dataset?.provider?'provider:'+node.dataset.provider:node.dataset?.nodeKey),
@@ -129,7 +134,7 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
     devices=data.devices || [];
     diagnostics=data.diagnostics || [];
     if(!schemas.size){const types=await api('device-types');if(stamp!==epoch || !session?.authenticated)return;schemas=new Map((types.types || []).map(type=>[type.type,type]));}
-    if(!devices.some(d=>d.id===device)) device=devices[0]?.id || "";
+    if(!devices.some(d=>d.id===device)) device=(devices.find(d=>d.type==='factoryautomation:ae') || devices[0])?.id || "";
     if(previous && previous!==device){invalidateReads();responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem="";selectedTask="";materialKey="";editor=null;chain={key:"",task:"",mode:"actual"};}
     $('networks').innerHTML=devices.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} · ${esc(d.location)}</option>`).join("");
     $('networks').value=device;$('networks').hidden=!devices.length;$('connection').textContent=device ? (currentDevice().teamOnly ? "● 在线 · 同团队" : currentDevice().type==="factoryautomation:ae" ? "● 在线 · AE 权限" : "● 在线 · 已授权") : "暂无可访问的网络";
@@ -140,7 +145,7 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
     if(busy){renderNeeded=true;return;}
     busy=true; const stamp=epoch;$('content').dataset.page=page;$('content').setAttribute('aria-busy','true');
     try {
-      if(!device && !["recipes"].includes(page)) {
+      if(!device && !["recipes","machines"].includes(page)) {
         const statuses=diagnostics.map(row=>`<article class="network-diagnostic"><strong>${esc(row.name)}</strong><small>维度 ${esc(row.dimension)} · ${esc(row.location)}</small><p>${esc(row.message)}</p><code>${esc(row.status)}</code></article>`).join("");
         const explanation=statuses ? `<p>以下是绑定玩家本人放置的接口状态：</p><div class="network-diagnostics">${statuses}</div>` : !schemas.has("factoryautomation:ae") ? `<p>服务器没有注册 AE 网页接口服务。请确认 Factory Automation 与更新服务的版本匹配，并查看服务器的 AE web bridge 日志。</p>` : `<p>当前游戏身份 ${esc(session.name)} 没有可显示的接口。请确认接口由这个玩家放置、所在区块保持加载。<br>默认仅同团队可访问，同时检查 AE 读取权限；你自己接口的拒绝原因会显示在这里。</p>`;
         replaceContent(heading()+`<div class="empty"><h2>尚无可访问的 AE 网络</h2>${explanation}<button data-do="directory">重新查找网络</button></div>`);return;
@@ -156,6 +161,7 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
       else if(page==="chain") await renderChain(stamp);
       else if(page==="recipes") await renderRecipes(stamp);
       else if(page==="device") await renderDevice(stamp);
+      else if(page==="machines") await renderMachines(stamp);
     } catch(error) {if(stamp===epoch && error.name!=="AbortError"){toast(error.message);if(!$('content').textContent.trim()) replaceContent(`<div class="empty">${esc(error.message)}</div>`);}}
     finally {if(stamp===epoch){busy=false;$('content').setAttribute('aria-busy','false');if(renderNeeded && session?.authenticated){renderNeeded=false;queueMicrotask(render);}}}
   }
@@ -168,6 +174,30 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
     const detail=draft?`<aside class="panel detail interface-detail"><div class="detail-heading"><h2>样板详情</h2><span class="badge ${draft.crafting?'':'blue'}">${draft.crafting?'工作台样板':'加工样板'}</span></div><div class="detail-item">${icon(product)}<div><strong>${presentationName(product,'未知产物')}</strong><p class="muted">× ${number(product?.count)}</p><small>来源：${esc(provider.name)}<br>槽位：${inspectedPattern.slot+1}</small></div></div><h3>原材料</h3>${flow(draft.inputs)}<div class="flow-down">↓</div><h3>产品</h3>${flow(draft.outputs)}<div class="notice">点击原材料可查询其配方。</div>${product&&!product.fluid?`<button class="primary" data-do="recipe" data-key="${esc(product.key)}">查看配方</button>`:''}<button class="secondary" data-do="load-pattern" data-interface="${esc(provider.id)}" data-slot="${inspectedPattern.slot}">在样板终端编辑</button></aside>`:`<aside class="panel detail interface-detail"><h2>样板详情</h2><div class="empty">点击接口中的样板，查看原材料和产品。</div></aside>`;
     const machine='<svg class="machine-icon" viewBox="0 0 56 64" aria-hidden="true"><path fill="#81969f" stroke="#425763" stroke-width="2" d="m28 2 25 13v32L28 62 3 47V15Z"/><path fill="#a6b7bd" stroke="#425763" stroke-width="2" d="m28 2 25 13-25 14L3 15Z"/><path fill="#506976" stroke="#425763" stroke-width="2" d="M28 29v33l25-15V15Z"/><path fill="#31454e" d="m10 25 11 6v19l-11-6Zm24 10 13-7v12l-13 7Z"/><path fill="#8bafa7" d="m13 33 5 3v7l-5-3Zm24 2 6-3v6l-6 3Z"/></svg>';
     replaceContent(heading('按机器查看网络中的样板。')+`<div class="layout interfaces-layout"><section><div class="toolbar interface-toolbar"><div class="search-field">${searchBox('interfaces','搜索机器、样板产物或拼音…')}</div><span class="muted">${number(data.total)} 个接口</span></div><div class="interface-list">${interfaces.map(p=>`<details class="panel interface-card" data-provider="${esc(p.id)}" ${collapsedInterfaces.has(p.id)?'':'open'}><summary class="interface-title"><span class="disclosure">›</span>${p.display?icon(p.display,'class="machine-icon"'):machine}<div><strong>${esc(p.name)}</strong><small>位置：${esc(p.location)} · 优先级 ${p.priority}</small></div><span>${p.slots.filter(s=>s.item).length} 张样板</span></summary><div class="slots" style="grid-template-columns:repeat(${Math.min(12,Math.max(1,p.rowSize))},minmax(0,1fr))">${p.slots.map(s=>{remember([s.item,...(s.outputs||[])]);return slot(s.outputs?.[0] || s.item,`data-do="inspect-pattern" data-interface="${esc(p.id)}" data-slot="${s.slot}" ${s.item?'':'disabled'}`,inspectedPattern?.interface===p.id&&inspectedPattern?.slot===s.slot);}).join('')}</div></details>`).join('') || '<div class="empty">暂无匹配的已加载接口</div>'}</div>${pagination(data.total,'interfaces',20)}</section>${detail}</div>`);
+  }
+  async function renderMachines(stamp) {
+    if(!schemas.has('gregtech:machine')) {
+      replaceContent(heading('查看安装网页信息覆盖板的机器。')+'<div class="empty"><h2>机器信息服务尚未就绪</h2><p>请更新服务器的更新服务 mod，并在 GT 机器或多方块控制器上安装网页信息覆盖板。</p></div>');return;
+    }
+    const data=await api('devices/overview',{type:'gregtech:machine',q:search.machines,filter:machineFilter,offset:offsets.machines,limit:24});if(stamp!==epoch)return;
+    const machines=data.machines || [];
+    if(!machines.some(m=>m.id===selectedMachine))selectedMachine=machines[0]?.id || '';
+    let selected=null;
+    if(selectedMachine){
+      try{selected=await api(`devices/${selectedMachine}/views/state`);}
+      catch(error){if(stamp!==epoch)return;selected=null;toast(error.message);}
+      if(stamp!==epoch)return;
+    }
+    const titles={running:'运行中',idle:'待机',disabled:'已关闭',shutdown:'故障停机',unknown:'状态未提供'};
+    const state=m=>`<span class="machine-state ${esc(m.status)}">${esc(titles[m.status] || titles.unknown)}</span>`;
+    const title=m=>m.display?presentationName(m.display):esc(m.name);
+    const percent=m=>Math.max(0,Math.min(100,Number(m.progressTicks)/Number(m.durationTicks)*100));
+    const progress=m=>BigInt(m.durationTicks || 0)>0?`<div class="machine-progress-label"><span>加工进度</span><b>${percent(m).toFixed(1)}%</b></div><div class="progress"><div style="width:${percent(m)}%"></div></div><p class="small muted">${number(m.progressTicks)} / ${number(m.durationTicks)} tick</p>`:'<p class="small muted">当前没有加工配方</p>';
+    const energy=m=>BigInt(m.capacity || 0)>0?`<div class="machine-energy"><span>本机储能</span><strong>${number(m.energy)} / ${number(m.capacity)} EU</strong></div>`:'';
+    const cards=machines.map(m=>`<button class="panel machine-card ${selectedMachine===m.id?'active':''}" data-do="machine" data-id="${esc(m.id)}" data-node-key="machine:${esc(m.id)}"><div class="machine-card-heading">${icon(m.display)}<div><h2>${title(m)}</h2>${m.label?`<small>${esc(m.label)}</small>`:''}</div>${state(m)}</div><p class="machine-location">维度 ${esc(m.dimension)} · ${esc(m.location)}</p>${progress(m)}${energy(m)}<span class="text-link">查看机器信息 →</span></button>`).join('');
+    const contents=(list,fluid)=>list.map(i=>`<div class="machine-content-row" data-node-key="content:${fluid?'tank:'+i.tank:'slot:'+i.slot}">${icon(i)}<div><strong>${presentationName(i)}</strong><small>${fluid?'储罐 '+i.tank:'槽位 '+i.slot}</small></div><b>${number(i.count)}${fluid&&BigInt(i.capacity || 0)>0?` / ${number(i.capacity)}`:''}${fluid?' mB':''}</b></div>`).join('');
+    const inspector=selected?`<aside class="panel machine-inspector"><div class="machine-card-heading">${icon(selected.display)}<h2>${title(selected)}</h2></div><div class="machine-inspector-status">${state(selected)}<span>只读</span></div>${selected.shutdownReason?`<div class="notice">停机原因：${esc(selected.shutdownReason)}</div>`:''}<p class="machine-location">维度 ${esc(selected.dimension)} · ${esc(selected.location)}</p>${progress(selected)}${energy(selected)}<table class="properties"><tr><td>平均输入</td><td>${number(selected.inputRate)} EU/t</td></tr><tr><td>平均输出</td><td>${number(selected.outputRate)} EU/t</td></tr></table><h3>机器原生信息</h3><div class="machine-native-info">${(selected.info || []).map(line=>`<p>${esc(line)}</p>`).join('') || `<p class="muted">${selected.infoUnavailable?'机器暂时无法提供信息，请稍后刷新。':'这台机器没有提供额外信息。'}</p>`}</div><h3>本机物品槽位</h3>${contents(selected.items || [],false) || '<p class="muted small">没有可显示的物品</p>'}${selected.inventoryTruncated?'<p class="notice">物品槽位较多，仅展示前 256 个槽位。</p>':''}<h3>本机流体储罐</h3>${contents(selected.fluids || [],true) || '<p class="muted small">没有可显示的流体</p>'}<p class="small muted">多方块的总线及仓室请分别安装覆盖板查看；原生信息由机器自身提供。</p></aside>`:'<aside class="panel machine-inspector"><h2>机器详情</h2><p class="muted">选择机器查看运行信息。</p></aside>';
+    replaceContent(heading('安装网页信息覆盖板即可查看；默认仅放置者及其团队可见。')+`<div class="toolbar machine-toolbar"><div class="search-field">${searchBox('machines','搜索机器名称、描述或坐标 · 支持拼音…')}</div><div class="tabs">${[['all','全部'],['running','运行中'],['idle','待机'],['disabled','已关闭'],['shutdown','故障停机']].map(([key,label])=>`<button data-do="machine-filter" data-filter="${key}" class="${machineFilter===key?'selected':''}">${label}</button>`).join('')}</div></div><div class="machine-layout"><section><div class="machine-grid">${cards || '<div class="empty"><h2>暂无可显示的机器</h2><p>将“网页信息覆盖板”安装在 GT 机器或控制器上，并保持区块加载。螺丝刀可切换网页展示；无团队时仅安装者本人可见。</p></div>'}</div>${pagination(data.total,'machines',24)}</section>${inspector}</div>`);
   }
   async function renderDevice(stamp) {
     const schema=schemas.get(currentDevice()?.type) || {}, views=(Array.isArray(schema.views)?schema.views:[]).filter(v=>v && typeof v.id==='string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(v.id));
@@ -310,13 +340,15 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
     }
     if($('modal').open)$('modal-body').textContent="计算尚未完成，可关闭后稍后重新尝试。";
   }
-  function navigate(next) {if(currentDevice() && currentDevice().type!=='factoryautomation:ae' && !['device','recipes'].includes(next))next='device';if(next===page)return;page=next;invalidateReads();location.hash=next;const saved=pageSnapshots.get(snapshotKey());if(saved)replaceContent(saved);else{$('content').replaceChildren();$('content').textContent='正在读取…';renderedPage='';}document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));if(!busy)render();}
+  function navigate(next) {if(currentDevice() && currentDevice().type!=='factoryautomation:ae' && !['device','recipes','machines'].includes(next))next='device';if(next===page)return;page=next;invalidateReads();location.hash=next;const saved=pageSnapshots.get(snapshotKey());if(saved)replaceContent(saved);else{$('content').replaceChildren();$('content').textContent='正在读取…';renderedPage='';}document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));if(!busy)render();}
   document.addEventListener('click',async event=>{
     const button=event.target.closest('[data-do]');if(!button||button.disabled)return;const command=button.dataset.do;
     try {
       switch(command) {
         case 'close':$('modal').close();planId="";return;
         case 'refresh':responses.clear();await directory();await render();return;
+        case 'machine':selectedMachine=button.dataset.id;await render();if(matchMedia('(max-width:1100px)').matches)document.querySelector('.machine-inspector')?.scrollIntoView({behavior:'smooth',block:'start'});return;
+        case 'machine-filter':machineFilter=button.dataset.filter;offsets.machines=0;await render();return;
         case 'amount':$('craft-amount').value=String(Math.min(1000000000,Math.max(1,Number($('craft-amount').value || 1)+Number(button.dataset.delta))));amounts.set(selectedItem,$('craft-amount').value);return;
         case 'directory':await directory();await render();return;
         case 'item':selectedItem=button.dataset.key;await render();return;
@@ -397,13 +429,13 @@ ${item.registry}:${item.meta}${item.tagged ? "\nNBT " + item.variant : ""}${item
   window.addEventListener('hashchange',()=>{const next=location.hash.slice(1);if(names[next])navigate(next);});
   document.addEventListener('toggle',event=>{const id=event.target.dataset?.provider;if(id){if(event.target.open)collapsedInterfaces.delete(id);else collapsedInterfaces.add(id);}},true);
   async function acceptSession(event) {
-    session=event.detail;planId="";clearTimeout(planSearchTimer);planSearchEpoch++;window.webPresentations.reset(session);epoch++;if(!session.authenticated){invalidateReads();responses.clear();pageSnapshots.clear();amounts.clear();stockCounts.clear();device="";devices=[];diagnostics=[];schemas.clear();items.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
+    session=event.detail;planId="";clearTimeout(planSearchTimer);planSearchEpoch++;window.webPresentations.reset(session);epoch++;if(!session.authenticated){invalidateReads();responses.clear();pageSnapshots.clear();amounts.clear();stockCounts.clear();device="";devices=[];diagnostics=[];selectedMachine="";search.machines="";offsets.machines=0;machineFilter="all";schemas.clear();items.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
     const initial=location.hash.slice(1);page=names[initial]?initial:'inventory';document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
     try{await directory();await render();}catch(error){toast(error.message);}
   }
   window.addEventListener('web-presentations-updated',()=>{for(const item of items.values())window.webPresentations.apply(item);for(const response of responses.values())window.webPresentations.apply(response.data);for(const value of [tasks,interfaces,editor,recipeData,planView])window.webPresentations.apply(value);});
   window.addEventListener('web-session',acceptSession);
   if(window.webSession)acceptSession({detail:window.webSession});
-  setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting'].includes(page)&&!busy)render();},4000);
+  setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting','machines'].includes(page)&&!busy)render();},4000);
   setInterval(()=>{if(!document.hidden&&session?.authenticated&&!busy)directory().catch(error=>toast(error.message));},15000);
 })();

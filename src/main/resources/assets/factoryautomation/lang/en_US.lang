@@ -453,3 +453,11 @@ factoryautomation.diagnostic.direction.south=South
 factoryautomation.diagnostic.direction.west=West
 factoryautomation.diagnostic.direction.east=East
 factoryautomation.diagnostic.direction.unknown=Unknown
+
+item.factoryautomation.machine_web_cover.name=Web Information Cover
+factoryautomation.machine_web.tooltip=Attach to a GT machine or multiblock controller to view its native information on the web.
+factoryautomation.machine_web.access=Visible to the installer and their team; requires the server web service mod.
+factoryautomation.machine_web.screwdriver=The installer can toggle web visibility with a screwdriver. Rename in an anvil for a custom label.
+factoryautomation.machine_web.attached=Machine registered in the web Machine Information panel.
+factoryautomation.machine_web.enabled=Machine web visibility: enabled.
+factoryautomation.machine_web.disabled=Machine web visibility: disabled.

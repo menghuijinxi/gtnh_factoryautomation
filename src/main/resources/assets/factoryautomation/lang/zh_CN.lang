@@ -453,3 +453,11 @@ factoryautomation.diagnostic.direction.south=南
 factoryautomation.diagnostic.direction.west=西
 factoryautomation.diagnostic.direction.east=东
 factoryautomation.diagnostic.direction.unknown=未知
+
+item.factoryautomation.machine_web_cover.name=网页信息覆盖板
+factoryautomation.machine_web.tooltip=安装在 GT 机器或多方块控制器上，在网页查看原生机器信息。
+factoryautomation.machine_web.access=默认仅安装者及其团队可见；需要服务器的更新服务 mod。
+factoryautomation.machine_web.screwdriver=安装者使用螺丝刀切换网页展示；可在铁砧命名覆盖板。
+factoryautomation.machine_web.attached=机器已登记到网页“机器信息”面板。
+factoryautomation.machine_web.enabled=机器网页展示：已启用。
+factoryautomation.machine_web.disabled=机器网页展示：已关闭。

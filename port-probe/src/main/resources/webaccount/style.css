@@ -880,3 +880,39 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
   .expanded-layout .pattern-grid .slot,.expanded-layout .pattern-grid.outputs .slot{height:65px;min-height:65px}
   .expanded-layout .pattern-grid .slot img{width:25px;height:25px}
 }
+
+/* Machine dashboard shares the general web platform and keeps AE navigation available. */
+.machine-toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.machine-toolbar .search-field{flex:1;min-width:220px;display:flex;border:1px solid #cbd5dd;border-radius:5px;padding:0 12px;background:#fff}
+.machine-toolbar .tabs{max-width:100%}
+.machine-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,390px);gap:20px;align-items:start}
+.machine-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
+.machine-grid>.empty{grid-column:1/-1}
+.machine-card{text-align:left;display:flex;flex-direction:column;gap:10px;min-width:0;padding:20px;background:white;cursor:pointer}
+.machine-card.active{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal);background:#f2faf9}
+.machine-card-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.machine-card-heading>div,.machine-card-heading>h2{min-width:0;flex:1}
+.machine-card-heading h2{margin:0;font-size:18px;overflow-wrap:anywhere}
+.machine-card-heading img,.machine-card-heading>.item-icon{width:48px;height:48px;object-fit:contain;flex:none}
+.machine-card-heading small,.machine-location{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.machine-location{margin:0 0 8px}
+.machine-state{font-size:12px;white-space:nowrap;padding:4px 7px;border-radius:4px;color:#176e62;background:#d7efea}
+.machine-state.idle,.machine-state.disabled,.machine-state.unknown{background:#e8eef2;color:#657884}
+.machine-state.shutdown{background:#ffebe5;color:#b72e1b}
+.machine-progress-label,.machine-energy{display:flex;gap:10px;justify-content:space-between;font-size:13px}
+.machine-energy{border-top:1px solid var(--line);padding-top:12px;flex-wrap:wrap}
+.machine-card .progress,.machine-inspector .progress{margin:0;height:7px}
+.machine-card p.small{margin:0}
+.machine-card>.text-link{align-self:flex-end;margin-top:6px}
+.machine-inspector{min-width:0;position:sticky;top:20px;max-height:calc(100dvh - 145px);overflow:auto}
+.machine-inspector .machine-card-heading{margin-bottom:16px}
+.machine-inspector-status{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;font-size:12px;color:var(--muted)}
+.machine-inspector .machine-energy{margin-top:16px}
+.machine-native-info{background:#f2f6f8;border:1px solid var(--line);padding:12px;border-radius:4px}
+.machine-native-info p{margin:4px 0;overflow-wrap:anywhere;font-size:13px;line-height:1.6}
+.machine-content-row{display:flex;align-items:center;gap:9px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+.machine-content-row img,.machine-content-row>.item-icon{width:32px;height:32px;object-fit:contain;flex:none}
+.machine-content-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.machine-content-row small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+@media(max-width:1100px){.machine-layout{grid-template-columns:minmax(0,1fr)}.machine-inspector{position:static;max-height:none}}
+@media(max-width:600px){.machine-grid{grid-template-columns:minmax(0,1fr)}.machine-toolbar .tabs{display:flex;flex-wrap:wrap;gap:4px;width:100%;flex-shrink:1}.machine-toolbar .tabs button{padding:8px;min-width:0;flex:1;font-size:13px;white-space:nowrap}.machine-state{font-size:11px}.machine-card{padding:16px}.machine-card-heading h2{font-size:16px}}
