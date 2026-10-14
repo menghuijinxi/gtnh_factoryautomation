@@ -4,6 +4,6 @@
   "package": "dev.gtnh.aechinesenumbers.mixin",
   "compatibilityLevel": "JAVA_8",
   "mixins": [],
-  "client": [],
+  "client": ["MixinVanillaItemOverlay", "MixinVanillaTooltip"],
   "server": []
 }

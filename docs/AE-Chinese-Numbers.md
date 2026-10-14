@@ -1,70 +1,84 @@
-# AE 中文数量显示
+# 中文数量显示
 
-版本：**AE Chinese Numbers 0.1.0**。实现与验证日期：2026-10-14，Asia/Hong_Kong。
+版本：**Chinese Numbers 0.2.1**。实现与验证日期：2026-10-14，Asia/Hong_Kong。
 
-独立客户端 mod，目标为 GTNH **2.9.0-RC-1**、Minecraft **1.7.10**、AE2 **rv3-beta-1073-GTNH**，可选适配 AE2 Fluid Crafting **1.5.110-gtnh**。由实例已有的 UniMixins **0.3.1** 加载 Mixin。运行时调整数量显示，不替换 AE 原始 JAR，不依赖 Factory Automation，不注册物品或网络数据包，服务端无需安装。
+独立客户端 mod，目标为 GTNH **2.9.0-RC-1** / Minecraft **1.7.10**。通过实例已有的 UniMixins **0.3.1** 接入公共数量绘制和提示文本入口；AE 已成为可选适配。服务端无需安装，不依赖 Factory Automation，不注册物品或网络数据包。
 
 ## 安装
 
-将项目生成的 `build/libs/ae-chinese-numbers-0.1.0.jar` 放入客户端 `.minecraft/mods` 后重启。`ae-chinese-numbers-0.1.0-dev.jar` 是开发制品，不用于游戏。移除发行 JAR 并重启即可恢复 AE 原显示。本次只在独立 `modTest` 副本临时安装验证，已移除测试 mod 和探针；日常实例未安装。
+将 `build/libs/ae-chinese-numbers-0.2.1.jar` 放入客户端 `.minecraft/mods`，先移除旧版 `ae-chinese-numbers` JAR，然后重启。`-dev.jar` 不用于游戏。移除发行 JAR 并重启可恢复原显示。
 
-当前版本固定匹配 AE2 `rv3-beta-1073-GTNH`，不宣称适用于其他版本。客户端 Mixin 仅在物理客户端和 AE 已加载时启用；专用服务端不会启用这些 Mixin。Forge 的 `acceptableRemoteVersions="*"` 允许对端不安装此 mod，已在真实客户端的网络检查器验证。
+文件名和 modid 沿用此前的 AE 中文数量 mod，显示名称改为 Chinese Numbers。本项目只使用独立 `modTest` 副本临时安装验证，日常实例未安装。
 
 ## 显示规则
 
-按中文四位进位，**兆 = 10¹²，京 = 10¹⁶**。小于一万显示完整整数；更大数量保留最多一位小数，省略 `.0`，多余位向零截断，不向上夸大库存。
+中文四位进位：**万 = 10⁴，亿 = 10⁸，兆 = 10¹²，京 = 10¹⁶**。
 
-| 原始数量 | 显示 |
-| ---: | ---: |
-| 9,999 | 9999 |
-| 10,000 | 1万 |
-| 111,000 | 11.1万 |
-| 1,000,000 | 100万 |
-| 99,999,999 | 9999.9万 |
-| 100,000,000 | 1亿 |
-| 999,999,999,999 | 9999.9亿 |
-| 1,000,000,000,000 | 1兆 |
-| 9,999,999,999,999,999 | 9999.9兆 |
-| 10,000,000,000,000,000 | 1京 |
-| 9,223,372,036,854,775,807（long 最大值） | 922.3京 |
+槽位采用紧凑数量，保留最多一位小数，多余位向零截断。信息框中原本显示完整数字的入口改为中文单位组合，保留每一位整数和原格式器的小数精度。
 
-全程使用整数除法与余数，兼容整个有符号 `long` 范围，包含 `Long.MIN_VALUE`。AE 的实际库存、材料提取、合成数量和同步协议不修改。
+| 原始数值 | 槽位紧凑显示 | 信息框完整显示 |
+| ---: | --- | --- |
+| 9999 | 9999 | 9999 |
+| 10000 | 1万 | 1万 |
+| 12123 | 1.2万 | 1万2123 |
+| 111000 | 11.1万 | 11万1000 |
+| 123456789 | 1.2亿 | 1亿2345万6789 |
+| 1000000000001 | 1兆 | 1兆1 |
+| 10000000000000000 | 1京 | 1京 |
+| 9223372036854775807 | 922.3京 | 922京3372兆368亿5477万5807 |
 
-## 接入范围
+中间值为零的组省略，不省略非零尾数。例如 `100010001 → 1亿1万1`。小数位保留在个位组，`12123.4500 → 1万2123.4500`，`10000.5 → 1万0.5`；原入口的小数舍入仍有效。覆盖正负 long 极值，BigInteger/BigDecimal 使用精确十进制拆分；超过京的数值以更大的京系数表达。基于浮点数的原入口仍受其原有精度限制。
 
-- 在客户端替换 AE `ReadableNumberConverter.toSlimReadableForm(long)` 与 `toWideReadableForm(long)` 的返回值，覆盖调用这两个入口的终端数量、合成界面摘要、存储元件描述和监控显示。集成服务端与客户端共享类，但这些入口只用于文本格式化。
-- 为 AE `StackSizeRenderer` 增加中文单位的格子绘制：以当前字体实际像素宽度计算缩放，包含阴影在 16 像素宽内；支持 SMALL、DYNAMIC、LARGE。普通整数和“合成”等自定义标签仍走 AE 原绘制。
-- AE 合成树的格子使用相同的像素宽度约束，并保留其负数颜色和绘制层级。
-- AE2FC 已有调用上述公共入口的界面自动采用中文格式；额外适配其等级维持终端 `GuiLevelTerminal.drawReadableAmount` 的上下对齐、颜色和描边宽度。未安装 AE2FC 时不加载此适配。
-- 普通悬停描述里直接使用完整整数的字段保持精确显示。原版 Minecraft 背包及其他 mod 自己的数量格式不在此补丁范围内；AE 内部使用其他格式化入口的能量、吞吐速率、字节容量等字段也不统一替换。
+原本专门采用缩写的摘要和紧凑格式器继续使用一位小数形式。流体保留 L、B、mB 等原单位，并按 GTNHLib 设置换算基础单位。小于 1000 基础单位的流体维持原小数表现，避免截断不足一桶的流体。
 
-这不是输入框单位扩展，不增加“11.1万”这样的合成数量输入语法。
+## 公共覆盖入口
 
-对应版本依据：[AE 数量格式化](https://github.com/GTNewHorizons/Applied-Energistics-2-Unofficial/blob/rv3-beta-1073-GTNH/src/main/java/appeng/util/ReadableNumberConverter.java)、[AE 格子绘制](https://github.com/GTNewHorizons/Applied-Energistics-2-Unofficial/blob/rv3-beta-1073-GTNH/src/main/java/appeng/client/render/StackSizeRenderer.java)、[AE2FC 等级维持终端](https://github.com/GTNewHorizons/AE2FluidCraft-Rework/blob/1.5.110-gtnh/src/main/java/com/glodblock/github/client/gui/GuiLevelTerminal.java)。
+| 入口 | 自动覆盖范围 | 实现行为 |
+| --- | --- | --- |
+| 原版 `RenderItem.renderItemOverlayIntoGUI` | 调用标准物品数量渲染的背包、容器、机器与第三方界面 | 四位及更大的纯整数覆盖文字采用中文格式，按实际字体宽度限制到槽位内；保留耐久条 |
+| Forge `ItemTooltipEvent` | 经 Forge 产生的各 mod 物品提示 | 标题之外的普通十进制数量转换为完整中文数值 |
+| `GuiScreen.drawHoveringText` | 使用原版公共提示绘制的界面 | 在测量前转换提示正文，使用新文本计算背景宽度 |
+| ModularUI 1 `NumberFormatMUI` / `GuiHelper` | 使用旧版公共格式器及提示绘制的机器界面 | 完整格式转中文单位组合，带后缀数量转紧凑中文格式，提示正文在测量前转换 |
+| ModularUI 2 `GuiDraw` / 数量参数 / 流体基类 | 使用新版公共物品和流体数量绘制的机器界面 | int/long 数量从原数值格式化；物品/流体右下角文字按像素宽度缩放 |
+| ModularUI 2 `FluidSlot` / `RichTooltip` | 普通流体槽悬停和富文本提示中的字符串正文 | 完整数值使用中文单位；普通富文本标签和输入框不启用提示标记 |
+| GTNHLib `NumberFormatUtil` | 调用该工具的 GT 及其他 mod 数量、能量、速率等说明文本 | 完整入口生成中文单位组合，紧凑入口生成一位小数中文单位 |
+| GregTech `GTUtility.formatShortenedLong` | GT 新旧多方块机器面板的物品/流体产量、产出速率，以及大锅炉等调用者 | 从原始 long 生成紧凑中文数量，替代独立的 k/M/G 缩写 |
+| ChromaticTooltips `TooltipLines` | 经该组件及其兼容层收集的普通文字提示，包括多个 mod 的提示入口 | 在缓存和测量前转换正文，保留标题、组件标识和调用者的原始列表 |
+| AE / AE2FC 专用适配 | 终端、合成树、等级维持终端、存储元件、已核对的 NEI/Waila 入口 | 保留原有自绘缩放适配，完整数量从旧四位逗号分组改为完整中文单位组合 |
+
+GT 的 ME 输入总线和 ME 输入仓改由 ModularUI 2 公共入口覆盖，普通机器的物品格和流体格也能生效，不再依赖 ME 库存格标记。它们仍使用原有 int 同步量；显示变化不会提高存储上限。
+
+0.2.1 补充 GT 自有缩写入口。离心机等多方块面板此前显示的 `13.2k` 来自该入口，原始 `13200` 现在显示为 `1.3万`；速率也使用中文单位，低于万的速率显示普通数字。慢速配方的秒/件小数格式保留；悬停明细仍使用完整中文数值。兰波顿的能量面板使用 GTNHLib，已由公共入口覆盖。
+
+公共提示文本转换接受完整的普通十进制数字：五位及更大的无分隔整数，或标准三位逗号分组数字，可带正负号和小数。保留颜色代码；第一行物品名称与明确的标题标记跳过，版本号、科学计数文字、常见标识符和组件 ID 不转换。转换在提示布局之前进行，不在 `FontRenderer` 中改写所有文字。
+
+这些入口可以覆盖使用它们的多个 mod，并不意味着全部界面都会生效。完全自绘的数字、提前缩写成 k/M 的陌生字符串、独立的提示组件或复杂文本仍可能遗漏。尚未逐一打开整合包内所有容器统计覆盖率。
+
+这不是数量输入语法扩展；普通数字输入框仍使用其原有数字格式器和解析器。公共 Mixin 在物理客户端启用，专用服务端不启用；集成服务端与客户端共享的格式化类属于文本显示接口。不会改变库存、提取数量、合成计算或同步协议。JVM 默认 Locale 和 Java 全局格式器不修改。
+
+## 版本基线
+
+已核对：AE2 **rv3-beta-1073-GTNH**、AE2 Fluid Crafting **1.5.110-gtnh**、GregTech **5.09.54.183**、ModularUI **1.3.4**、ModularUI2 **2.3.91-1.7.10**、GTNHLib **0.11.51**、ChromaticTooltips **1.0.36-GTNH**、ChromaticTooltipsCompat **1.0.38-GTNH**。
+
+可选库按是否加载启用，实际验证环境为上述固定 GTNH 基线；不宣称兼容这些 mod 的所有历史或未来版本。
 
 ## 构建与验证
 
 ```powershell
 ./scripts/build-ae-chinese-numbers.ps1
-```
-
-脚本委托 `scripts/build.ps1` 使用 Java 25 运行 Gradle，保持模板的 Jabel / Java 17 编译工具链及 Java 8 API、字节码；测试使用 Java 25。执行 Spotless、这个 mod 及其测试的 Checkstyle、`testAeChineseNumbers` 与 `aeChineseNumbersJar --offline`；离线模式需要已准备好的项目开发依赖。独立 source set 与 JAR 只打包本 mod 的 9 个类和自身资源，不包含 Factory Automation、AE2、AE2FC、Forge 或 Mixin 的实现类。
-
-已通过格式检查和 5 项测试，覆盖所有单位阈值、截断、正负 long 极值、10,000 个随机数量的误差上界，以及各种像素宽度、字体模式和描边的格子尺寸约束。
-
-```powershell
 ./scripts/research/RunAeChineseNumbersProbe.ps1
 ```
 
-探针使用独立 `modTest` 副本和 Java 25，临时复制成品与仅用于验证的探针，启动完整 GTNH 客户端，到主菜单执行检查后退出并移除两个临时 JAR。它不载入世界或连接服务端。启动参数复用本机 Prism 已解析的 JVM 类路径，使用离线测试身份；不会读取或使用账户令牌。已有 `modTest` 游戏进程或同名测试 JAR 时拒绝覆盖。
+构建通过 `scripts/build.ps1` 使用 Java 25 运行 Gradle；保持 Jabel / Java 17 编译工具链、Java 8 API 和字节码。执行 Spotless、Checkstyle、`testAeChineseNumbers` 与 `aeChineseNumbersJar --offline`。
 
-2026-10-14 最终成品验证结果保存在 `build/verification/ae-chinese-numbers-20261014-161805/`：
+独立 source set 和 JAR 只打包这个 mod 自身的类和资源，不包含 Factory Automation、Minecraft、Forge 或其他 mod 的实现。原版注入使用明确的 MCP/SRG 方法别名；mod 注入使用未混淆的方法名。
 
-- AE 的宽、窄两种格式化入口对 10 个代表数量都返回预期中文数量。
-- 三种字体模式调用实际 `AppEngRenderItem`，生成 `small.png`、`dynamic.png`、`large.png`；已目视核对万、亿、兆、京显示和格子宽度，字体状态恢复，原始 `IAEItemStack` 数量没有改变。
-- 实际 Forge 网络检查器接受不含 `aechinesenumbers` 的远端服务端列表。
-- 实际调用 AE2FC 等级维持终端和 AE 合成树的数量绘制方法，生成 `level.png` 与 `tree.png`，中文单位和缩放已目视核对；实际终端界面交互尚未进行世界内验收。
+9 项单元测试覆盖单位阈值、截断、正负 long 极值、随机数误差与槽位像素约束；新增完整中文数值的 10000 个随机 long 精确还原、稀疏组、小数尾零、BigInteger/BigDecimal、独立格式器状态、模板名称和参数数组，以及提示颜色、标题与组件标识保护。
 
-这次验证确认完整整合包启动、Mixin 应用和原生数量绘制，不等于已遍历所有终端、监控方块及资源包。
+完整游戏探针使用独立 `modTest` 副本和 Java 25，临时安装成品和仅用于验证的探针，启动完整 GTNH 客户端，在主菜单执行实际格式化及绘制后退出，移除两个临时 JAR。探针不加载世界，不连接服务端；使用离线测试身份，不读取或使用账户令牌。
 
-成品 SHA-256：`fa61f21a8d08072e7257888187c6342e55a07d9cd0fe434ff78fbd2c0b575156`。
+0.2.1 验证目录：`build/verification/ae-chinese-numbers-20261014-215526/`。验证覆盖公共格式化、普通流体槽、ModularUI 富文本、ChromaticTooltips 正文、AE 的 27 个完整数字目标及原有终端适配；图片包含 `vanilla.png`、`vanilla_long.png`、`modular.png`、`tooltips.png` 和 GT ME 输入总线/输入仓。新增调用 GT 机器面板的实际物品/流体产量文本方法，验证 `13200 / 127 tick → 1.3万 (2078/s)`、`100000000 / 127 tick → 1亿 (1574.8万/s)`，并验证万/亿/兆/京、正负 long 极值、慢速配方小数及完整悬停明细，绘制结果见 `gt_output.png`。客户端网络检查器验证服务端可不安装本 mod。世界内真实容器交互与各 mod 的覆盖率仍需试玩验收。
+
+0.2.1 成品 SHA-256：`be9e7d09f4f8c87562daa22273ddfcdfc45057eeb593716997dd640056f5c5a1`。检查成品包含 37 个自身类，均为 Java 8 字节码，没有打包其他 mod 的类。
+
+此前 0.1.0、0.1.1、0.1.2 验证分别保存在 `build/verification/ae-chinese-numbers-20261014-161805/`、`ae-chinese-numbers-20261014-175018/`、`ae-chinese-numbers-20261014-181923/`；0.2.0 公共入口验证保存在 `ae-chinese-numbers-20261014-201845/`。0.1.2 的四位逗号分组已被本版本替代。

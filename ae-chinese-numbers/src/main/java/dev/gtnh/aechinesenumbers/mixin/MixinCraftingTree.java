@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import appeng.api.config.TerminalFontSize;
 import appeng.client.gui.AEBaseGui;
 import appeng.client.gui.widgets.GuiCraftingTree;
 import dev.gtnh.aechinesenumbers.ChineseNumberFormat;
@@ -27,8 +26,7 @@ public abstract class MixinCraftingTree {
             GL11.glPushMatrix();
             try {
                 GL11.glTranslatef(0, 0, 100);
-                SlotNumberRenderer
-                    .draw(x, y, text, parent.getFontRenderer(), TerminalFontSize.SMALL, color, false, true);
+                SlotNumberRenderer.draw(x, y, text, parent.getFontRenderer(), true, color, false, true);
             } finally {
                 GL11.glPopMatrix();
             }

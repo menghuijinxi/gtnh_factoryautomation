@@ -1,11 +1,11 @@
 [
   {
     "modid": "aechinesenumbers",
-    "name": "AE Chinese Numbers",
-    "description": "Client display of AE2 quantities in 万 (10^4), 亿 (10^8), 兆 (10^12) and 京 (10^16), with measured slot fitting. For GTNH 2.9.0-RC-1 / AE2 rv3-beta-1073-GTNH. No server installation required.",
-    "version": "0.1.0",
+    "name": "Chinese Numbers",
+    "description": "Client quantity display for vanilla, ModularUI and AE2. Compact slot counts use 万/亿/兆/京; tooltips keep exact remainders. For GTNH 2.9.0-RC-1. No server installation required.",
+    "version": "0.2.1",
     "mcversion": "1.7.10",
     "authorList": ["GTNH Factory Automation contributors"],
-    "dependencies": ["appliedenergistics2"]
+    "dependencies": []
   }
 ]

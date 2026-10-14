@@ -9,9 +9,9 @@ $probeForge = Join-Path $probePrism 'libraries/net/minecraftforge/forge/1.7.10-1
 $probeLwjgl = 'C:/Users/MSI-NB/.gradle/caches/modules-2/files-2.1/org.lwjgl.lwjgl/lwjgl/2.9.4-nightly-20150209/697517568c68e78ae0b4544145af031c81082dfe/lwjgl-2.9.4-nightly-20150209.jar'
 $probeOutput = Join-Path $probeRoot ('build/verification/ae-chinese-numbers-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $probeClasses = Join-Path $probeOutput 'classes'
-$probeProduct = Join-Path $probeRoot 'build/libs/ae-chinese-numbers-0.1.0.jar'
+$probeProduct = Join-Path $probeRoot 'build/libs/ae-chinese-numbers-0.2.1.jar'
 $probeTemporary = Join-Path $probeMods 'ae-chinese-numbers-probe.jar'
-$probeInstalled = Join-Path $probeMods 'ae-chinese-numbers-0.1.0.jar'
+$probeInstalled = Join-Path $probeMods 'ae-chinese-numbers-0.2.1.jar'
 if (Get-CimInstance Win32_Process -Filter "Name = 'java.exe' OR Name = 'javaw.exe'" | Where-Object { $_.CommandLine -like "*$probeGame*" }) { throw 'Test instance is already running' }
 if (Test-Path -LiteralPath $probeTemporary) { throw 'Temporary probe already exists' }
 if (Get-ChildItem -LiteralPath $probeMods -Filter 'ae-chinese-numbers-*.jar') { throw 'Existing Chinese number mod in test copy; review before replacing' }

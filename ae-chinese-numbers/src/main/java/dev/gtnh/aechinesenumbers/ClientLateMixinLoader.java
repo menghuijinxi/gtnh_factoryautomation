@@ -21,13 +21,38 @@ public final class ClientLateMixinLoader implements ILateMixinLoader {
     public List<String> getMixins(Set<String> loadedMods) {
         List<String> mixins = new ArrayList<>();
         // The integrated server shares the transformed classes, but the dedicated server loads no mixins.
-        if (FMLCommonHandler.instance()
+        if (!FMLCommonHandler.instance()
             .getSide()
-            .isClient() && loadedMods.contains("appliedenergistics2")) {
+            .isClient()) return mixins;
+        if (loadedMods.contains("gtnhlib")) mixins.add("MixinLibraryNumbers");
+        if (loadedMods.contains("gregtech")) mixins.add("MixinGregTechNumbers");
+        if (loadedMods.contains("chromatictooltips")) mixins.add("MixinChromaticTooltipLines");
+        if (loadedMods.contains("modularui2")) {
+            mixins.add("MixinModularItemAmounts");
+            mixins.add("MixinModularFluidOverlay");
+            mixins.add("MixinModularFluidTooltip");
+            mixins.add("MixinModularNumbers");
+            mixins.add("MixinModularRichTooltip");
+            mixins.add("MixinModularTooltipContent");
+        }
+        if (loadedMods.contains("modularui")) {
+            mixins.add("MixinLegacyModularNumbers");
+            mixins.add("MixinLegacyModularTooltip");
+        }
+        if (loadedMods.contains("appliedenergistics2")) {
             mixins.add("MixinReadableNumberConverter");
             mixins.add("MixinStackSizeRenderer");
             mixins.add("MixinCraftingTree");
-            if (loadedMods.contains("ae2fc")) mixins.add("MixinLevelTerminal");
+            mixins.add("MixinAeFullNumberGrouping");
+            if (loadedMods.contains("NotEnoughItems")) mixins.add("MixinAeNeiNumberGrouping");
+            if (loadedMods.contains("Waila")) mixins.add("MixinAeWailaNumberGrouping");
+            if (loadedMods.contains("ae2fc")) {
+                mixins.add("MixinLevelTerminal");
+                mixins.add("MixinAe2FcFullNumberGrouping");
+                mixins.add("MixinAe2FcCommaNumberGrouping");
+                if (loadedMods.contains("NotEnoughItems")) mixins.add("MixinAe2FcNeiNumberGrouping");
+                if (loadedMods.contains("Waila")) mixins.add("MixinAe2FcWailaNumberGrouping");
+            }
         }
         return mixins;
     }

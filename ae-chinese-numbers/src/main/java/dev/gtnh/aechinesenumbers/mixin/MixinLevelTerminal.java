@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import appeng.api.config.TerminalFontSize;
 import appeng.core.AEConfig;
 import dev.gtnh.aechinesenumbers.ChineseNumberFormat;
 import dev.gtnh.aechinesenumbers.client.SlotNumberRenderer;
@@ -24,8 +25,15 @@ public abstract class MixinLevelTerminal {
         if (ChineseNumberFormat.hasChineseUnit(text)) {
             GL11.glDisable(GL11.GL_LIGHTING);
             try {
-                SlotNumberRenderer
-                    .draw(0, 0, text, font, AEConfig.instance.getTerminalFontSize(), color, true, alignBottom);
+                SlotNumberRenderer.draw(
+                    0,
+                    0,
+                    text,
+                    font,
+                    AEConfig.instance.getTerminalFontSize() == TerminalFontSize.SMALL,
+                    color,
+                    true,
+                    alignBottom);
             } finally {
                 GL11.glEnable(GL11.GL_LIGHTING);
             }

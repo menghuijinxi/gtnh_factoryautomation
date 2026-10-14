@@ -1,14 +1,25 @@
 package dev.gtnh.aechinesenumbers;
 
 import cpw.mods.fml.common.Mod;
+import cpw.mods.fml.common.SidedProxy;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
 
 @Mod(
     modid = "aechinesenumbers",
-    name = "AE Chinese Numbers",
-    version = "0.1.0",
+    name = "Chinese Numbers",
+    version = "0.2.1",
     acceptedMinecraftVersions = "[1.7.10]",
     acceptableRemoteVersions = "*",
-    dependencies = "required-after:appliedenergistics2@[rv3-beta-1073-GTNH];after:ae2fc")
+    dependencies = "after:appliedenergistics2;after:ae2fc;after:modularui2;after:modularui;after:gtnhlib")
 public final class AeChineseNumbers {
-    // Client display only: no registries, packets, server handlers, or Factory Automation dependency.
+
+    @SidedProxy(
+        clientSide = "dev.gtnh.aechinesenumbers.client.ClientProxy",
+        serverSide = "dev.gtnh.aechinesenumbers.CommonProxy")
+    public static CommonProxy proxy;
+
+    @Mod.EventHandler
+    public void initialize(FMLInitializationEvent event) {
+        proxy.initialize();
+    }
 }

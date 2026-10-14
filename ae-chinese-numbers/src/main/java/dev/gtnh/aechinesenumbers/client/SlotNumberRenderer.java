@@ -4,17 +4,16 @@ import net.minecraft.client.gui.FontRenderer;
 
 import org.lwjgl.opengl.GL11;
 
-import appeng.api.config.TerminalFontSize;
 import dev.gtnh.aechinesenumbers.NumberLayout;
 
 public final class SlotNumberRenderer {
 
     private SlotNumberRenderer() {}
 
-    public static void draw(int x, int y, String text, FontRenderer font, TerminalFontSize fontSize, int color,
-        boolean outlined, boolean alignBottom) {
+    public static void draw(int x, int y, String text, FontRenderer font, boolean small, int color, boolean outlined,
+        boolean alignBottom) {
         int width = font.getStringWidth(text);
-        float scale = NumberLayout.scale(width, fontSize == TerminalFontSize.SMALL, outlined);
+        float scale = NumberLayout.scale(width, small, outlined);
         float drawX = (x + 16f) / scale - width - 1;
         float drawY = alignBottom ? (y + 16f) / scale - font.FONT_HEIGHT - 1 : y / scale + 1;
         GL11.glPushMatrix();

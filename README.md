@@ -49,9 +49,9 @@
 
 文档涵盖技术路线选择、Windows 开发环境、官方 starter、Java 与构建工具、依赖固定、物品和机器配方示例、GT 机器与多方块、兼容性测试、发布和常见问题，并附官方来源。
 
-## AE 中文数量显示（独立客户端 mod）
+## 中文数量显示（独立客户端 mod）
 
-`AE Chinese Numbers 0.1.0` 将 AE 数量显示为万、亿、兆、京，例如 `111000 → 11.1万`，支持到 `long` 最大值 `922.3京`，按实际字体宽度缩放物品格数字。仅客户端安装，无需替换 AE 或安装 Factory Automation。构建：`./scripts/build-ae-chinese-numbers.ps1`；成品：`build/libs/ae-chinese-numbers-0.1.0.jar`。适用于当前固定的 GTNH / AE2 基线，详见[安装、范围与验证记录](docs/AE-Chinese-Numbers.md)。
+`Chinese Numbers 0.2.1` 接入原版物品数量绘制、Forge 物品提示、ModularUI 1/2、GTNHLib 公共数字格式和 ChromaticTooltips 提示正文，保留 AE/AE2FC 自绘适配，并覆盖 GT 机器面板独立的物品/流体产量与速率缩写。槽位使用紧凑中文单位，例如 `111000 → 11.1万`；信息框保留完整数值，例如 `12123 → 1万2123`、`123456789 → 1亿2345万6789`，支持万、亿、兆、京及正负 long 极值。仅客户端安装，AE 已改为可选，不依赖 Factory Automation。构建：`./scripts/build-ae-chinese-numbers.ps1`；成品：`build/libs/ae-chinese-numbers-0.2.1.jar`。升级时移除旧版数量 mod。适用于当前固定的 GTNH 基线，详见[安装、覆盖范围与验证记录](docs/AE-Chinese-Numbers.md)。
 
 ## 默认 Java 环境
 

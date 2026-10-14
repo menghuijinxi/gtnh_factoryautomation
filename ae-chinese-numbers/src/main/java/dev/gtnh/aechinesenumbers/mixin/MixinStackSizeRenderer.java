@@ -22,7 +22,7 @@ public abstract class MixinStackSizeRenderer {
     private static void aechinesenumbers$fit(int x, int y, String text, FontRenderer font, TerminalFontSize fontSize,
         CallbackInfo callback) {
         if (ChineseNumberFormat.hasChineseUnit(text)) {
-            SlotNumberRenderer.draw(x, y, text, font, fontSize, 0xFFFFFF, false, true);
+            SlotNumberRenderer.draw(x, y, text, font, fontSize == TerminalFontSize.SMALL, 0xFFFFFF, false, true);
             callback.cancel();
         }
     }

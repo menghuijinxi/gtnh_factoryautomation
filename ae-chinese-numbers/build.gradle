@@ -1,5 +1,5 @@
 // Independent client artifact. Reuse the pinned toolchain/APIs, never Factory Automation classes.
-def numbersVersion = '0.1.0'
+def numbersVersion = '0.2.1'
 def numbers = sourceSets.create('aeChineseNumbers') {
     java.setSrcDirs(['ae-chinese-numbers/src/main/java'])
     resources.setSrcDirs(['ae-chinese-numbers/src/main/resources'])
@@ -14,7 +14,7 @@ configurations[numbers.annotationProcessorConfigurationName].extendsFrom(configu
 configurations[numbersTest.annotationProcessorConfigurationName].extendsFrom(configurations.testAnnotationProcessor)
 tasks.named(numbers.compileJavaTaskName, JavaCompile) {
     options.release.set(8)
-    // Every injection targets unobfuscated mod methods; no Minecraft refmap is necessary.
+    // Vanilla injections specify MCP/SRG aliases explicitly; mod methods are unobfuscated.
     options.compilerArgs.add('-proc:none')
 }
 def verifyNumbers = tasks.register('testAeChineseNumbers', Test) {
