@@ -96,10 +96,14 @@ public final class BlueprintNetwork {
                     || !BlueprintTool.isTool(player.getHeldItem())
                     || player.openContainer != player.inventoryContainer) continue;
                 ItemStack held = player.getHeldItem();
+                if (BlueprintTool.initializeTranslation(player, held)) {
+                    player.inventory.markDirty();
+                    player.inventoryContainer.detectAndSendChanges();
+                }
                 if (request.action == 11) {
                     try {
                         BlueprintData data = BlueprintImport.validate(BlueprintData.decode(request.preview));
-                        BlueprintTool.save(held, data);
+                        BlueprintTool.save(held, data, player, null);
                         NBTTagCompound tag = BlueprintTool.tag(held);
                         tag.setInteger(
                             "operation",

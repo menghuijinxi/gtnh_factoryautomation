@@ -160,6 +160,7 @@ public final class GuiBlueprint extends GuiContainer {
             operation.displayString = tr("operation_" + summary.getString("operation"));
             mode.displayString = tr(summary.getBoolean("region") ? "mode_region" : "mode_machine");
             focus.displayString = tr(summary.getBoolean("focus") ? "focus_on" : "focus_off");
+            focus.enabled = summary.getBoolean("followRotation");
             place.enabled = summary.getBoolean("saved");
             fixed.enabled = summary.getBoolean("saved") && "copy".equals(summary.getString("operation"));
             fixed.displayString = tr(summary.getBoolean("fixed") ? "fixed_on" : "fixed_off");

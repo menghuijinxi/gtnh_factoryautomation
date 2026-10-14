@@ -51,6 +51,7 @@ public final class ContainerBlueprint extends Container {
         this.owner = owner;
         this.origin = origin;
         dimension = owner == null ? 0 : owner.dimension;
+        if (owner != null) BlueprintTool.initializeTranslation(owner, owner.getHeldItem());
         tool = owner == null ? null : new HeldToolSession(owner.getHeldItem(), owner.inventory.currentItem);
         if (owner != null && !settings) {
             BlueprintData data = BlueprintTool.read(owner.getHeldItem());
@@ -207,6 +208,7 @@ public final class ContainerBlueprint extends Container {
                 tag.setBoolean("region", !tag.getBoolean("region"));
                 tag.removeTag("start");
                 BlueprintTool.write(held, tag);
+                BlueprintTool.initializeTranslation(owner, held);
             } else if (action == 1) BlueprintTool.adjust(held, 6);
             else if (action == 9) BlueprintTool.cycleOperation(held);
             else if (action == 7) BlueprintTool.clear(held);
@@ -236,7 +238,7 @@ public final class ContainerBlueprint extends Container {
             if (owner.openContainer != this || !canUpdateBlueprint()) return false;
             try {
                 BlueprintData data = BlueprintCapture.machine(owner, updateSource);
-                BlueprintTool.save(owner.getHeldItem(), data);
+                BlueprintTool.save(owner.getHeldItem(), data, owner, updateSource);
                 tool.acceptChange(owner.getHeldItem());
                 owner.inventory.markDirty();
                 owner.inventoryContainer.detectAndSendChanges();

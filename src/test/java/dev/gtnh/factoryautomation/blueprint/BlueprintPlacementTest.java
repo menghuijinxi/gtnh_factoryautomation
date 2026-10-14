@@ -486,6 +486,11 @@ public class BlueprintPlacementTest {
             assertFalse(BlueprintTool.fixed(player, held.stack));
             assertEquals(BlueprintOperation.COPY, BlueprintTool.operation(held.stack));
             assertEquals(1, player.messages.size());
+            BlueprintTool.toggleRotationFollow(player, held.stack);
+            assertEquals(source, BlueprintTool.anchor(player, held.stack));
+            player.posX += 12;
+            player.rotationYaw += 180;
+            assertEquals(new BlockPos(source.x + 12, source.y, source.z), BlueprintTool.anchor(player, held.stack));
         } finally {
             GregTechAPI.sBlockMachines = previous;
         }
@@ -578,9 +583,12 @@ public class BlueprintPlacementTest {
             assertFalse(settings.summary.getBoolean("followRotation"));
             assertEquals(initial, BlueprintTool.projectionRotation(fixture.player, held.stack, data));
             fixture.player.rotationYaw = 270;
+            assertEquals(original, BlueprintTool.anchor(fixture.player, held.stack));
             fixture.player.posX += 15;
             assertEquals(initial, BlueprintTool.projectionRotation(fixture.player, held.stack, data));
-            assertNotEquals(original, BlueprintTool.anchor(fixture.player, held.stack));
+            assertEquals(
+                new BlockPos(original.x + 15, original.y, original.z),
+                BlueprintTool.anchor(fixture.player, held.stack));
             BlueprintTool.adjust(held.stack, 7);
             assertEquals(
                 Math.floorMod(initial + 1, 4),
@@ -615,12 +623,15 @@ public class BlueprintPlacementTest {
             tag.setBoolean("region", true);
             BlueprintTool.write(held.stack, tag);
             BlueprintData saved = data(cell(casing, 0), cell(casing, 2));
-            BlueprintTool.save(held.stack, saved);
+            BlockPos source = new BlockPos(-30, 67, 12);
+            BlueprintTool.save(held.stack, saved, fixture.player, source);
             assertFalse(BlueprintTool.followsRotation(held.stack));
             BlockPos original = BlueprintTool.anchor(fixture.player, held.stack);
+            assertEquals(source, original);
             for (int yaw : new int[] { 0, 90, 180, 270 }) {
                 fixture.player.rotationYaw = yaw;
                 assertEquals(0, BlueprintTool.projectionRotation(fixture.player, held.stack, saved));
+                assertEquals(original, BlueprintTool.anchor(fixture.player, held.stack));
             }
             fixture.player.posX += 10;
             assertNotEquals(original, BlueprintTool.anchor(fixture.player, held.stack));
@@ -633,6 +644,144 @@ public class BlueprintPlacementTest {
             assertEquals(pinned, BlueprintTool.anchor(fixture.player, held.stack));
             assertEquals(1, BlueprintTool.projectionRotation(fixture.player, held.stack, saved));
         }
+    }
+
+    @Test
+    public void disabledSnappingPreservesEveryCapturedBlockRelativeToPlayerAcrossMovementAndReload() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.player.capabilities.isCreativeMode = true;
+        fixture.player.posX = -10.3;
+        fixture.player.posZ = 20.8;
+        ItemStack tool = ToolBagTestItems.ordinary(1);
+        NBTTagCompound tag = BlueprintTool.tag(tool);
+        tag.setBoolean("machineFollowRotation", false);
+        BlueprintTool.write(tool, tag);
+        BlueprintData saved = data(
+            cell(casing, new BlockPos(-128, -24, -255)),
+            cell(other, new BlockPos(127, 170, 255)));
+        BlockPos source = new BlockPos(-20, 70, 25);
+        BlueprintTool.save(tool, saved, fixture.player, source);
+        assertEquals(source, BlueprintTool.anchor(fixture.player, tool));
+        for (int yaw : new int[] { 0, 90, 180, 270 }) {
+            fixture.player.rotationYaw = yaw;
+            fixture.player.rotationPitch = yaw - 90;
+            fixture.world.ground = new MovingObjectPosition(yaw, yaw, yaw, 1, Vec3.createVectorHelper(yaw, yaw, yaw));
+            assertEquals(source, BlueprintTool.anchor(fixture.player, tool));
+            assertEquals(0, BlueprintTool.projectionRotation(fixture.player, tool, saved));
+        }
+        assertNull(fixture.world.traceStart);
+        fixture.player.posX -= 17;
+        fixture.player.posZ += 8;
+        field(Entity.class, "boundingBox")
+            .set(fixture.player, fixture.player.boundingBox.getOffsetBoundingBox(0, 5, 0));
+        BlockPos moved = new BlockPos(source.x - 17, source.y + 5, source.z + 8);
+        assertEquals(moved, BlueprintTool.anchor(fixture.player, tool));
+        ItemStack reloaded = tool.copy();
+        BlueprintData restored = BlueprintTool.read(reloaded);
+        assertEquals(moved, BlueprintTool.anchor(fixture.player, reloaded));
+        BlueprintPlan plan = new BlueprintPlan(fixture.player, restored, moved, 0);
+        BlueprintPlacement.execute(fixture.player, plan);
+        for (BlueprintData.Cell cell : restored.cells) {
+            BlockPos original = saved.place(cell.relative, source, 0);
+            BlockPos target = restored.place(cell.relative, moved, 0);
+            assertEquals(new BlockPos(original.x - 17, original.y + 5, original.z + 8), target);
+            assertEquals(
+                cell.block,
+                Block.blockRegistry.getNameForObject(fixture.world.getBlock(target.x, target.y, target.z)));
+        }
+        ClientEyePlayer client = allocate(ClientEyePlayer.class);
+        client.worldObj = fixture.world;
+        field(Entity.class, "boundingBox").set(client, fixture.player.boundingBox);
+        client.posX = fixture.player.posX;
+        client.posZ = fixture.player.posZ;
+        client.posY = fixture.player.posY + 1.62F;
+        client.rotationYaw = 135;
+        assertEquals(moved, BlueprintTool.anchor(client, reloaded));
+    }
+
+    @Test
+    public void relativeProjectionRetainsKeyboardAxesAndResumesFromItsPinnedPosition() throws Exception {
+        Fixture fixture = new Fixture();
+        ItemStack tool = ToolBagTestItems.ordinary(1);
+        NBTTagCompound tag = BlueprintTool.tag(tool);
+        tag.setBoolean("region", true);
+        BlueprintTool.write(tool, tag);
+        BlueprintData saved = data(cell(casing, 0), cell(casing, 4));
+        BlockPos source = new BlockPos(3, 68, -7);
+        BlueprintTool.save(tool, saved, fixture.player, source);
+        fixture.player.rotationYaw = 180;
+        BlueprintTool.adjust(tool, 0);
+        BlueprintTool.adjust(tool, 2);
+        BlueprintTool.adjust(tool, 4);
+        BlockPos adjusted = new BlockPos(source.x + 1, source.y + 1, source.z + 1);
+        assertEquals(adjusted, BlueprintTool.anchor(fixture.player, tool));
+        BlueprintTool.adjust(tool, 7);
+        assertEquals(adjusted, BlueprintTool.anchor(fixture.player, tool));
+        assertEquals(1, BlueprintTool.projectionRotation(fixture.player, tool, saved));
+        assertTrue(BlueprintTool.toggleFixed(fixture.player, tool));
+        fixture.player.posX += 40;
+        fixture.player.rotationYaw = 90;
+        assertEquals(adjusted, BlueprintTool.anchor(fixture.player, tool));
+        assertFalse(BlueprintTool.toggleFixed(fixture.player, tool));
+        assertEquals(adjusted, BlueprintTool.anchor(fixture.player, tool));
+        assertEquals(1, BlueprintTool.projectionRotation(fixture.player, tool, saved));
+        fixture.player.posZ -= 6;
+        assertEquals(new BlockPos(adjusted.x, adjusted.y, adjusted.z - 6), BlueprintTool.anchor(fixture.player, tool));
+    }
+
+    @Test
+    public void legacyRegionInitializesOnceBeforeGuiAndRecaptureReplacesItsTranslationBaseline() throws Exception {
+        Fixture fixture = new Fixture(true);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            NBTTagCompound tag = BlueprintTool.tag(held.stack);
+            tag.setBoolean("region", true);
+            BlueprintTool.write(held.stack, tag);
+            BlueprintData saved = data(cell(casing, 0));
+            BlueprintTool.save(held.stack, saved);
+            FactoryAutomation.blueprintTool.onUpdate(held.stack, fixture.world, fixture.player, 0, true);
+            BlockPos initial = BlueprintTool.anchor(fixture.player, held.stack);
+            fixture.player.posZ += 9;
+            fixture.player.rotationYaw = 180;
+            FactoryAutomation.blueprintTool.onUpdate(held.stack, fixture.world, fixture.player, 0, true);
+            assertEquals(
+                new BlockPos(initial.x, initial.y, initial.z + 9),
+                BlueprintTool.anchor(fixture.player, held.stack));
+            ContainerBlueprint settings = new ContainerBlueprint(true, fixture.player, new BlockPos(0, 0, 0));
+            fixture.player.openContainer = settings;
+            assertTrue(settings.canInteractWith(fixture.player));
+            assertTrue(settings.enchantItem(fixture.player, 1));
+            BlueprintTool.adjust(held.stack, 7);
+            BlueprintTool.adjust(held.stack, 2);
+            BlockPos next = new BlockPos(-16, 90, 31);
+            BlueprintTool.save(held.stack, saved, fixture.player, next);
+            assertEquals(next, BlueprintTool.anchor(fixture.player, held.stack));
+            assertEquals(0, BlueprintTool.projectionRotation(fixture.player, held.stack, saved));
+            assertFalse(BlueprintTool.initializeTranslation(fixture.player, held.stack));
+            tag = BlueprintTool.tag(held.stack);
+            tag.removeTag("regionRelativeProjection");
+            tag.setByteArray("data", new byte[] { 1, 2, 3 });
+            BlueprintTool.write(held.stack, tag);
+            fixture.player.closeScreen();
+            FactoryAutomation.blueprintTool.onUpdate(held.stack, fixture.world, fixture.player, 0, true);
+            assertThrows(IllegalArgumentException.class, () -> BlueprintTool.read(held.stack));
+        }
+    }
+
+    @Test
+    public void importedPreviewUsesOneInitialPositionAndThenOnlyPlayerTranslation() throws Exception {
+        Fixture fixture = new Fixture();
+        ItemStack tool = ToolBagTestItems.ordinary(1);
+        NBTTagCompound tag = BlueprintTool.tag(tool);
+        tag.setBoolean("region", true);
+        BlueprintTool.write(tool, tag);
+        BlueprintData saved = data(cell(casing, new BlockPos(-30, -24, 50)), cell(other, new BlockPos(30, 24, 60)));
+        BlueprintTool.save(tool, saved, fixture.player, null);
+        BlockPos first = BlueprintTool.anchor(fixture.player, tool);
+        assertEquals(64, first.y + saved.rotatedMinimum(0).y);
+        fixture.player.rotationYaw = 180;
+        fixture.player.posX += 10;
+        assertEquals(new BlockPos(first.x + 10, first.y, first.z), BlueprintTool.anchor(fixture.player, tool));
+        assertEquals(0, BlueprintTool.projectionRotation(fixture.player, tool, saved));
     }
 
     @Test
@@ -678,6 +827,9 @@ public class BlueprintPlacementTest {
             assertEquals(5, inventory.getStackInSlot(2).stackSize);
             assertNull(BlueprintTool.start(held.stack, 0));
             assertSame(player.inventoryContainer, player.openContainer);
+            assertEquals(first, BlueprintTool.anchor(player, held.stack));
+            player.rotationYaw = 180;
+            assertEquals(first, BlueprintTool.anchor(player, held.stack));
         }
     }
 
@@ -1305,6 +1457,17 @@ public class BlueprintPlacementTest {
         BlueprintTool.write(tool, disabled);
         tile.setMetaTileID((short) 43);
         assertNotEquals(hit, data.place(relative, BlueprintTool.anchor(fixture.player, tool, data, 0), 0));
+        tile.setMetaTileID((short) 42);
+        disabled.setBoolean("machineFollowRotation", false);
+        BlueprintTool.write(tool, disabled);
+        BlockPos source = new BlockPos(-12, 90, 24);
+        BlueprintTool.save(tool, data, fixture.player, source);
+        assertFalse(BlueprintTool.focusEnabled(tool));
+        assertEquals(source, BlueprintTool.anchor(fixture.player, tool));
+        fixture.player.posX += 4;
+        fixture.player.rotationYaw += 180;
+        assertEquals(new BlockPos(source.x + 4, source.y, source.z), BlueprintTool.anchor(fixture.player, tool));
+        assertNotEquals(hit, data.place(relative, BlueprintTool.anchor(fixture.player, tool), 0));
     }
 
     @Test
@@ -2120,6 +2283,8 @@ public class BlueprintPlacementTest {
             assertEquals(BlueprintOperation.CUT, BlueprintTool.operation(held.stack));
             assertFalse(BlueprintTool.canProject(held.stack));
             BlueprintData moved = BlueprintTool.read(held.stack);
+            BlueprintTool.toggleRotationFollow(fixture.player, held.stack);
+            assertEquals(origin, BlueprintTool.anchor(fixture.player, held.stack));
             assertEquals(3, moved.cells.size());
             assertTrue(
                 moved.cellAt(new BlockPos(1, 0, 0))

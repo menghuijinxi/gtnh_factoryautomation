@@ -55,10 +55,21 @@ public final class BlueprintTool {
         boolean enabled = followsRotation(stack);
         NBTTagCompound tag = tag(stack);
         String prefix = regionMode(stack) ? "region" : "machine";
-        if (enabled) {
+        if (enabled && !tag.hasKey(prefix + "RelativeProjection")) {
             BlueprintData data = read(stack);
             int turns = data == null ? 0 : projectionRotation(player, stack, data);
             tag.setInteger(prefix + "StaticRotation", Math.floorMod(turns - rotation(stack), 4));
+            if (data != null) {
+                BlockPos position = anchor(player, stack, data, turns);
+                int axes = movementAxes(player);
+                BlockPos offset = offset(tag, axes);
+                rememberTranslation(
+                    tag,
+                    prefix,
+                    player,
+                    new BlockPos(position.x - offset.x, position.y - offset.y, position.z - offset.z),
+                    axes);
+            }
         }
         tag.setBoolean(prefix + "FollowRotation", !enabled);
         write(stack, tag);
@@ -89,7 +100,7 @@ public final class BlueprintTool {
     }
 
     public static boolean focusEnabled(ItemStack stack) {
-        return !tag(stack).getBoolean("disableFocus");
+        return followsRotation(stack) && !tag(stack).getBoolean("disableFocus");
     }
 
     public static BlueprintData read(ItemStack stack) {
@@ -112,10 +123,83 @@ public final class BlueprintTool {
         tag.setInteger("count", blueprint.cells.size());
         tag.removeTag("start");
         tag.removeTag("fixed");
+        tag.removeTag("machineRelativeProjection");
+        tag.removeTag("regionRelativeProjection");
         write(stack, tag);
         synchronized (CACHE) {
             CACHE.put(stack, new CachedData(encoded, blueprint));
         }
+    }
+
+    /** Capture the source's position relative to the player, independently of automatic snapping. */
+    public static void save(ItemStack stack, BlueprintData blueprint, EntityPlayer player, BlockPos source) {
+        save(stack, blueprint);
+        adjust(stack, 6);
+        NBTTagCompound tag = tag(stack);
+        tag.setInteger("machineStaticRotation", 0);
+        tag.setInteger("regionStaticRotation", 0);
+        // NEI imports have no real source position. Give them an initial position once, then translate it.
+        if (source == null) source = BlueprintGeometry.inFront(
+            player.posX,
+            (int) Math.floor(player.boundingBox.minY),
+            player.posZ,
+            player.rotationYaw,
+            blueprint.rotatedMinimum(0),
+            blueprint.rotatedMaximum(0),
+            0,
+            0,
+            0);
+        for (String prefix : new String[] { "machine", "region" })
+            rememberTranslation(tag, prefix, player, source, movementAxes(player));
+        write(stack, tag);
+    }
+
+    /** Migrate older tools once on the server, before a GUI takes its item snapshot. */
+    public static boolean initializeTranslation(EntityPlayer player, ItemStack stack) {
+        String prefix = regionMode(stack) ? "region" : "machine";
+        NBTTagCompound tag = tag(stack);
+        if (followsRotation(stack) || tag.hasKey(prefix + "RelativeProjection")) return false;
+        BlueprintData data;
+        try {
+            data = read(stack);
+        } catch (RuntimeException failure) {
+            // Holding a legacy tool must not crash a tick. Capture/use reports its existing diagnostic.
+            return false;
+        }
+        if (data == null) return false;
+        int turns = Math.floorMod(tag.getInteger(prefix + "StaticRotation") + rotation(stack), 4);
+        BlockPos position = BlueprintGeometry.inFront(
+            player.posX,
+            (int) Math.floor(player.boundingBox.minY),
+            player.posZ,
+            player.rotationYaw,
+            data.rotatedMinimum(turns),
+            data.rotatedMaximum(turns),
+            0,
+            0,
+            0);
+        rememberTranslation(tag, prefix, player, position, movementAxes(player));
+        write(stack, tag);
+        return true;
+    }
+
+    private static void rememberTranslation(NBTTagCompound tag, String prefix, EntityPlayer player, BlockPos position,
+        int axes) {
+        NBTTagCompound relative = new NBTTagCompound();
+        relative.setDouble("x", position.x - player.posX);
+        relative.setDouble("y", position.y - player.boundingBox.minY);
+        relative.setDouble("z", position.z - player.posZ);
+        relative.setInteger("axes", axes);
+        tag.setTag(prefix + "RelativeProjection", relative);
+    }
+
+    private static int movementAxes(EntityPlayer player) {
+        return Math.floorMod((int) Math.floor(player.rotationYaw / 90 + 0.5), 4);
+    }
+
+    private static BlockPos offset(NBTTagCompound tag, int axes) {
+        return BlueprintGeometry
+            .rotate(new BlockPos(tag.getInteger("left"), tag.getInteger("up"), tag.getInteger("depth")), axes);
     }
 
     public static void clear(ItemStack stack) {
@@ -125,6 +209,8 @@ public final class BlueprintTool {
         tag.removeTag("count");
         tag.removeTag("start");
         tag.removeTag("fixed");
+        tag.removeTag("machineRelativeProjection");
+        tag.removeTag("regionRelativeProjection");
         write(stack, tag);
         synchronized (CACHE) {
             CACHE.remove(stack);
@@ -169,12 +255,35 @@ public final class BlueprintTool {
                 tag.getInteger("fixedAxes"));
             return new BlockPos(position[0] + offset.x, position[1] + offset.y, position[2] + offset.z);
         }
+        NBTTagCompound tag = tag(stack);
+        if (!followsRotation(stack)) {
+            String key = (regionMode(stack) ? "region" : "machine") + "RelativeProjection";
+            if (tag.hasKey(key)) {
+                NBTTagCompound relative = tag.getCompoundTag(key);
+                BlockPos offset = offset(tag, relative.getInteger("axes"));
+                // Block placement uses the grid; retain the captured fractional player position until rounding.
+                return new BlockPos(
+                    (int) Math.floor(player.posX + relative.getDouble("x") + 1.0e-7) + offset.x,
+                    (int) Math.floor(player.boundingBox.minY + relative.getDouble("y") + 1.0e-7) + offset.y,
+                    (int) Math.floor(player.posZ + relative.getDouble("z") + 1.0e-7) + offset.z);
+            }
+            // An unsynchronized legacy tool gets a temporary view without any ground or controller snapping.
+            return BlueprintGeometry.inFront(
+                player.posX,
+                (int) Math.floor(player.boundingBox.minY),
+                player.posZ,
+                player.rotationYaw,
+                data.rotatedMinimum(turns),
+                data.rotatedMaximum(turns),
+                tag.getInteger("left"),
+                tag.getInteger("up"),
+                tag.getInteger("depth"));
+        }
         MovingObjectPosition hit = focusedController(player, stack, data);
         if (hit != null) {
             BlockPos relative = data.rotatedPosition(data.controller.relative, turns);
             return new BlockPos(hit.blockX - relative.x, hit.blockY - relative.y, hit.blockZ - relative.z);
         }
-        NBTTagCompound tag = tag(stack);
         return BlueprintGeometry.inFront(
             player.posX,
             groundHeight(player),
@@ -291,10 +400,20 @@ public final class BlueprintTool {
 
     public static boolean toggleFixed(EntityPlayer player, ItemStack stack) {
         if (fixed(player, stack)) {
+            BlueprintData data = read(stack);
+            int turns = data == null ? 0 : projectionRotation(player, stack, data);
+            BlockPos position = data == null ? null : anchor(player, stack, data, turns);
             NBTTagCompound tag = tag(stack);
             tag.removeTag("fixed");
             write(stack, tag);
             adjust(stack, 6);
+            if (!followsRotation(stack) && position != null) {
+                tag = tag(stack);
+                String prefix = regionMode(stack) ? "region" : "machine";
+                tag.setInteger(prefix + "StaticRotation", turns);
+                rememberTranslation(tag, prefix, player, position, movementAxes(player));
+                write(stack, tag);
+            }
             return false;
         }
         BlueprintData data = read(stack);
@@ -306,7 +425,7 @@ public final class BlueprintTool {
         tag.setIntArray("fixed", new int[] { position.x, position.y, position.z });
         tag.setInteger("fixedDimension", player.dimension);
         tag.setInteger("fixedRotation", turns);
-        tag.setInteger("fixedAxes", Math.floorMod((int) Math.floor(player.rotationYaw / 90 + 0.5), 4));
+        tag.setInteger("fixedAxes", movementAxes(player));
         write(stack, tag);
         return true;
     }

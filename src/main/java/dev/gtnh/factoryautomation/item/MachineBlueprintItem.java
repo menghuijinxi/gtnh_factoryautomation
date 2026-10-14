@@ -3,6 +3,7 @@ package dev.gtnh.factoryautomation.item;
 import java.util.List;
 
 import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
@@ -59,7 +60,7 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
                     BlueprintData data = BlueprintTool.regionMode(stack) ? BlueprintCapture.region(server, start, hit)
                         : BlueprintCapture.machine(server, hit);
                     if (BlueprintTool.operation(stack) == BlueprintOperation.COPY) {
-                        BlueprintTool.save(stack, data);
+                        BlueprintTool.save(stack, data, player, BlueprintTool.regionMode(stack) ? start : hit);
                         player.addChatMessage(
                             new ChatComponentTranslation("factoryautomation.blueprint.saved", data.cells.size()));
                     } else BlueprintRemoval.open(
@@ -104,6 +105,17 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
     private static void sneak(ItemStack stack, EntityPlayer player) {
         BlueprintTool.clear(stack);
         player.addChatMessage(new ChatComponentTranslation("factoryautomation.blueprint.cleared"));
+    }
+
+    @Override
+    public void onUpdate(ItemStack stack, World world, Entity entity, int slot, boolean selected) {
+        if (!world.isRemote && selected
+            && entity instanceof EntityPlayerMP player
+            && player.openContainer == player.inventoryContainer
+            && BlueprintTool.initializeTranslation(player, stack)) {
+            player.inventory.markDirty();
+            player.inventoryContainer.detectAndSendChanges();
+        }
     }
 
     @Override

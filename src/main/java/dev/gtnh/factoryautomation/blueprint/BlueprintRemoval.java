@@ -64,8 +64,7 @@ public final class BlueprintRemoval {
                 approved.data.machineCapture && approved.selection.allSelected(),
                 approved.data.frontFacing);
             prepared = tool.copy();
-            BlueprintTool.save(prepared, captured);
-            BlueprintTool.adjust(prepared, 6);
+            BlueprintTool.save(prepared, captured, player, approved.origin);
         }
         BlueprintPlacement.Result result = BlueprintPlacement.execute(player, approved);
         if (result.complete && prepared != null) tool.setTagCompound(prepared.getTagCompound());
