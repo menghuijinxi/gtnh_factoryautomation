@@ -22,6 +22,7 @@ public final class BlueprintTool {
     private static final String KEY = "factoryBlueprint";
     private static final Map<ItemStack, CachedData> CACHE = new WeakHashMap<>();
     private static final int GROUND_TRACE_DISTANCE = 64;
+    private static final int REGION_POINT_DISTANCE = BlueprintGeometry.PREVIEW_DISTANCE;
 
     private BlueprintTool() {}
 
@@ -42,6 +43,25 @@ public final class BlueprintTool {
 
     public static boolean regionMode(ItemStack stack) {
         return tag(stack).getBoolean("region");
+    }
+
+    public static boolean followsRotation(ItemStack stack) {
+        NBTTagCompound tag = tag(stack);
+        String key = regionMode(stack) ? "regionFollowRotation" : "machineFollowRotation";
+        return tag.hasKey(key) ? tag.getBoolean(key) : !regionMode(stack);
+    }
+
+    public static void toggleRotationFollow(EntityPlayer player, ItemStack stack) {
+        boolean enabled = followsRotation(stack);
+        NBTTagCompound tag = tag(stack);
+        String prefix = regionMode(stack) ? "region" : "machine";
+        if (enabled) {
+            BlueprintData data = read(stack);
+            int turns = data == null ? 0 : projectionRotation(player, stack, data);
+            tag.setInteger(prefix + "StaticRotation", Math.floorMod(turns - rotation(stack), 4));
+        }
+        tag.setBoolean(prefix + "FollowRotation", !enabled);
+        write(stack, tag);
     }
 
     public static BlueprintOperation operation(ItemStack stack) {
@@ -174,22 +194,56 @@ public final class BlueprintTool {
     }
 
     private static MovingObjectPosition trace(EntityPlayer player) {
+        return trace(player, GROUND_TRACE_DISTANCE);
+    }
+
+    private static Vec3 eyes(EntityPlayer player) {
         // Forge 1.7.10 stores a 0.12 default eye offset on the client and 1.62 on the server. Normalize
         // from the feet, retaining changes to eye height, so both sides trace the same block.
-        Vec3 eyes = Vec3.createVectorHelper(
+        return Vec3.createVectorHelper(
             player.posX,
             player.boundingBox.minY + 1.62F + (player.getEyeHeight() - player.getDefaultEyeHeight()),
             player.posZ);
+    }
+
+    private static MovingObjectPosition trace(EntityPlayer player, int distance) {
+        Vec3 eyes = eyes(player);
         Vec3 look = player.getLook(1);
         return player.worldObj.func_147447_a(
             eyes,
-            eyes.addVector(
-                look.xCoord * GROUND_TRACE_DISTANCE,
-                look.yCoord * GROUND_TRACE_DISTANCE,
-                look.zCoord * GROUND_TRACE_DISTANCE),
+            eyes.addVector(look.xCoord * distance, look.yCoord * distance, look.zCoord * distance),
             false,
             true,
             false);
+    }
+
+    /** Both capture and the live selection box use the same block or four-block air endpoint. */
+    public static BlockPos regionPoint(EntityPlayer player) {
+        MovingObjectPosition hit = trace(player, REGION_POINT_DISTANCE);
+        if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK)
+            return new BlockPos(hit.blockX, hit.blockY, hit.blockZ);
+        Vec3 eyes = eyes(player), look = player.getLook(1);
+        return new BlockPos(
+            (int) Math.floor(eyes.xCoord + look.xCoord * REGION_POINT_DISTANCE),
+            (int) Math.floor(eyes.yCoord + look.yCoord * REGION_POINT_DISTANCE),
+            (int) Math.floor(eyes.zCoord + look.zCoord * REGION_POINT_DISTANCE));
+    }
+
+    public static boolean beginAirSelection(EntityPlayer player, ItemStack stack) {
+        if (!isTool(stack) || !regionMode(stack)
+            || tag(stack).hasKey("data")
+            || start(stack, player.dimension) != null
+            || player.isSneaking()) return false;
+        BlockPos point = regionPoint(player);
+        if (!player.worldObj.blockExists(point.x, point.y, point.z)) throw BlueprintState.error("unloaded", point);
+        start(stack, point, player.dimension);
+        player.addChatMessage(
+            new net.minecraft.util.ChatComponentTranslation(
+                "factoryautomation.blueprint.start",
+                point.x,
+                point.y,
+                point.z));
+        return true;
     }
 
     private static MovingObjectPosition focusedController(EntityPlayer player, ItemStack stack, BlueprintData data) {
@@ -211,6 +265,9 @@ public final class BlueprintTool {
 
     public static int projectionRotation(EntityPlayer player, ItemStack stack, BlueprintData data) {
         if (fixed(player, stack)) return Math.floorMod(tag(stack).getInteger("fixedRotation") + rotation(stack), 4);
+        if (!followsRotation(stack)) return Math.floorMod(
+            tag(stack).getInteger((regionMode(stack) ? "region" : "machine") + "StaticRotation") + rotation(stack),
+            4);
         MovingObjectPosition hit = focusedController(player, stack, data);
         if (hit != null) {
             BaseMetaTileEntity base = (BaseMetaTileEntity) player.worldObj

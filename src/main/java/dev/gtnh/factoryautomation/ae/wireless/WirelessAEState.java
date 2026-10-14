@@ -10,6 +10,7 @@ import net.minecraft.tileentity.TileEntity;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.me.helpers.IGridProxyable;
 import appeng.tile.AEBaseTile;
+import appeng.util.SettingsFrom;
 
 /** Ownership and binding only. Inventories, patterns and upgrades are saved by the native device. */
 public final class WirelessAEState implements WirelessEndpoint {
@@ -87,9 +88,10 @@ public final class WirelessAEState implements WirelessEndpoint {
         binding.save(tag);
     }
 
-    public NBTTagCompound settings(NBTTagCompound tag) {
+    public NBTTagCompound settings(NBTTagCompound tag, SettingsFrom from) {
         if (tag == null) tag = new NBTTagCompound();
         write(tag);
+        if (from == SettingsFrom.DISMANTLE_ITEM) tag.removeTag("factoryWireless");
         return tag;
     }
 }

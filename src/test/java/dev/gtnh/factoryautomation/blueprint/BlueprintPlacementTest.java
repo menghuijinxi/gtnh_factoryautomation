@@ -56,6 +56,7 @@ import cpw.mods.fml.common.eventhandler.EventBus;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
+import dev.gtnh.factoryautomation.gui.UpgradeGuiHandler;
 import dev.gtnh.factoryautomation.item.MachineBlueprintItem;
 import dev.gtnh.factoryautomation.network.BlueprintNetwork;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
@@ -418,6 +419,361 @@ public class BlueprintPlacementTest {
         } finally {
             GregTechAPI.sBlockMachines = previousMachineBlock;
         }
+    }
+
+    @Test
+    public void rightClickedControllerOffersUpdateWithoutOverwritingUntilTheButtonIsPressed() throws Exception {
+        Fixture fixture = new Fixture(true);
+        BlueprintPlayer player = (BlueprintPlayer) fixture.player;
+        BlockPos source = new BlockPos(20, 80, -30);
+        RunningTile controller = updateController(fixture, source);
+        BlockPos inventoryPosition = new BlockPos(source.x - 1, source.y, source.z);
+        fixture.world.setBlock(inventoryPosition.x, inventoryPosition.y, inventoryPosition.z, chest, 0, 2);
+        TileEntityChest inventory = (TileEntityChest) fixture.world
+            .getTileEntity(inventoryPosition.x, inventoryPosition.y, inventoryPosition.z);
+        inventory.func_145976_a("Original filters");
+        inventory.setInventorySlotContents(4, ToolBagTestItems.ordinary(2));
+        Block previous = GregTechAPI.sBlockMachines;
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            GregTechAPI.sBlockMachines = casing;
+            BlueprintData old = data(cell(other, 0));
+            BlueprintTool.save(held.stack, old);
+            BlueprintTool.toggleFixed(player, held.stack);
+            BlockPos projection = BlueprintTool.anchor(player, held.stack);
+            assertNotEquals(source, projection);
+            assertTrue(
+                FactoryAutomation.blueprintTool
+                    .onItemUseFirst(held.stack, player, fixture.world, source.x, source.y, source.z, 1, 0, 0, 0));
+            ContainerBlueprint screen = (ContainerBlueprint) player.openContainer;
+            assertEquals(projection, screen.projectionAnchor());
+            assertTrue(screen.summary.getBoolean("canUpdateBlueprint"));
+            assertEquals(old.id, BlueprintTool.read(held.stack).id);
+            assertTrue(screen.enchantItem(player, 3));
+            assertEquals(old.id, BlueprintTool.read(held.stack).id);
+            assertSame(player.inventoryContainer, player.openContainer);
+            FactoryAutomation.blueprintTool
+                .onItemUseFirst(held.stack, player, fixture.world, source.x, source.y, source.z, 1, 0, 0, 0);
+            screen = (ContainerBlueprint) player.openContainer;
+            inventory.func_145976_a("Updated filters");
+            inventory.setInventorySlotContents(4, ToolBagTestItems.ordinary(7));
+            controller.disableBatch = true;
+            assertTrue(screen.enchantItem(player, ContainerBlueprint.UPDATE_BLUEPRINT));
+            BlueprintData updated = BlueprintData.decode(
+                BlueprintTool.read(held.stack)
+                    .encode());
+            assertNotEquals(old.id, updated.id);
+            assertTrue(updated.machineCapture);
+            assertEquals(2, updated.cells.size());
+            assertEquals(42, updated.controller.settings.getInteger("machine"));
+            assertFalse(
+                updated.controller.settings.getCompoundTag("config")
+                    .getBoolean("batchMode"));
+            BlueprintData.Cell contents = updated.cellAt(new BlockPos(-1, 0, 0));
+            assertEquals(
+                "Updated filters",
+                contents.settings.getCompoundTag("config")
+                    .getString("CustomName"));
+            assertEquals(
+                7,
+                BlueprintState.contents(contents.settings)
+                    .get(0).stackSize);
+            assertSame(controller, fixture.world.getTileEntity(source.x, source.y, source.z));
+            assertSame(
+                inventory,
+                fixture.world.getTileEntity(inventoryPosition.x, inventoryPosition.y, inventoryPosition.z));
+            assertEquals(7, inventory.getStackInSlot(4).stackSize);
+            assertSame(player.inventoryContainer, player.openContainer);
+            assertFalse(BlueprintTool.fixed(player, held.stack));
+            assertEquals(BlueprintOperation.COPY, BlueprintTool.operation(held.stack));
+            assertEquals(1, player.messages.size());
+        } finally {
+            GregTechAPI.sBlockMachines = previous;
+        }
+    }
+
+    @Test
+    public void failedBlueprintUpdateKeepsTheOldBlueprintAndReportsTheRejectedPosition() throws Exception {
+        Fixture fixture = new Fixture(true);
+        BlueprintPlayer player = (BlueprintPlayer) fixture.player;
+        BlockPos source = new BlockPos(20, 80, -30);
+        updateController(fixture, source);
+        fixture.world.setBlock(source.x - 1, source.y, source.z, chest, 0, 2);
+        Block previous = GregTechAPI.sBlockMachines;
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            GregTechAPI.sBlockMachines = casing;
+            BlueprintTool.save(held.stack, data(cell(other, 0)));
+            ContainerBlueprint screen = new ContainerBlueprint(false, player, new BlockPos(0, 64, 0));
+            player.openContainer = screen;
+            screen.offerBlueprintUpdate(source);
+            NBTTagCompound before = (NBTTagCompound) held.stack.getTagCompound()
+                .copy();
+            fixture.world.denied = new BlockPos(source.x - 1, source.y, source.z);
+            assertTrue(screen.enchantItem(player, ContainerBlueprint.UPDATE_BLUEPRINT));
+            assertEquals(before, held.stack.getTagCompound());
+            assertSame(screen, player.openContainer);
+            assertEquals("factoryautomation.blueprint.permission", screen.summary.getString("status"));
+            assertEquals(fixture.world.denied.toString(), screen.summary.getString("position"));
+            assertFalse(player.messages.isEmpty());
+            assertSame(chest, fixture.world.getBlock(source.x - 1, source.y, source.z));
+        } finally {
+            GregTechAPI.sBlockMachines = previous;
+        }
+    }
+
+    @Test
+    public void blueprintUpdateRequiresTheClickedControllerAndAnUnchangedOpenToolSession() throws Exception {
+        Fixture fixture = new Fixture(true);
+        BlockPos source = new BlockPos(20, 80, -30);
+        updateController(fixture, source);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintData saved = data(cell(other, 0));
+            BlueprintTool.save(held.stack, saved);
+            for (BlueprintOperation operation : BlueprintOperation.values()) {
+                ContainerBlueprint screen = operation == BlueprintOperation.COPY
+                    ? new ContainerBlueprint(false, fixture.player, new BlockPos(0, 64, 0))
+                    : new ContainerBlueprint(fixture.player, saved, source, operation);
+                fixture.player.openContainer = screen;
+                assertFalse(screen.enchantItem(fixture.player, ContainerBlueprint.UPDATE_BLUEPRINT));
+                screen.offerBlueprintUpdate(new BlockPos(0, 64, 0));
+                assertFalse(screen.enchantItem(fixture.player, ContainerBlueprint.UPDATE_BLUEPRINT));
+                if (operation != BlueprintOperation.COPY) {
+                    screen.offerBlueprintUpdate(source);
+                    assertFalse(screen.enchantItem(fixture.player, ContainerBlueprint.UPDATE_BLUEPRINT));
+                }
+            }
+            ContainerBlueprint screen = new ContainerBlueprint(false, fixture.player, new BlockPos(0, 64, 0));
+            fixture.player.openContainer = screen;
+            screen.offerBlueprintUpdate(source);
+            fixture.player.openContainer = fixture.player.inventoryContainer;
+            assertFalse(screen.enchantItem(fixture.player, ContainerBlueprint.UPDATE_BLUEPRINT));
+            fixture.player.openContainer = screen;
+            fixture.player.inventory.currentItem = 1;
+            fixture.player.inventory.setInventorySlotContents(1, held.stack.copy());
+            assertFalse(screen.enchantItem(fixture.player, ContainerBlueprint.UPDATE_BLUEPRINT));
+            fixture.player.inventory.currentItem = 0;
+            NBTTagCompound original = (NBTTagCompound) held.stack.getTagCompound()
+                .copy();
+            BlueprintTool.adjust(held.stack, 0);
+            assertFalse(screen.enchantItem(fixture.player, ContainerBlueprint.UPDATE_BLUEPRINT));
+            held.stack.setTagCompound(original);
+            updateController(fixture, source);
+            assertFalse(screen.enchantItem(fixture.player, ContainerBlueprint.UPDATE_BLUEPRINT));
+            assertEquals(saved.id, BlueprintTool.read(held.stack).id);
+        }
+    }
+
+    @Test
+    public void rotationFollowKeepsSeparatePersistedDefaultsAndManualRotationForEachCaptureMode() throws Exception {
+        Fixture fixture = new Fixture(true);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            BlueprintData data = data(cell(casing, 0), cell(casing, 3));
+            BlueprintTool.save(held.stack, data);
+            ContainerBlueprint settings = new ContainerBlueprint(true, fixture.player, new BlockPos(0, 0, 0));
+            fixture.player.openContainer = settings;
+            fixture.player.rotationYaw = 90;
+            assertTrue(BlueprintTool.followsRotation(held.stack));
+            int initial = BlueprintTool.projectionRotation(fixture.player, held.stack, data);
+            BlockPos original = BlueprintTool.anchor(fixture.player, held.stack);
+            assertTrue(settings.enchantItem(fixture.player, ContainerBlueprint.FOLLOW_ROTATION));
+            assertFalse(settings.summary.getBoolean("followRotation"));
+            assertEquals(initial, BlueprintTool.projectionRotation(fixture.player, held.stack, data));
+            fixture.player.rotationYaw = 270;
+            fixture.player.posX += 15;
+            assertEquals(initial, BlueprintTool.projectionRotation(fixture.player, held.stack, data));
+            assertNotEquals(original, BlueprintTool.anchor(fixture.player, held.stack));
+            BlueprintTool.adjust(held.stack, 7);
+            assertEquals(
+                Math.floorMod(initial + 1, 4),
+                BlueprintTool.projectionRotation(fixture.player, held.stack, data));
+            // Restore the session's manual offset before testing a different settings button.
+            BlueprintTool.adjust(held.stack, 6);
+            assertTrue(settings.enchantItem(fixture.player, 0));
+            assertTrue(BlueprintTool.regionMode(held.stack));
+            assertFalse(BlueprintTool.followsRotation(held.stack));
+            assertEquals(0, BlueprintTool.projectionRotation(fixture.player, held.stack, data));
+            assertTrue(settings.enchantItem(fixture.player, ContainerBlueprint.FOLLOW_ROTATION));
+            assertTrue(BlueprintTool.followsRotation(held.stack));
+            assertTrue(settings.enchantItem(fixture.player, 0));
+            assertFalse(BlueprintTool.followsRotation(held.stack));
+            assertEquals(initial, BlueprintTool.projectionRotation(fixture.player, held.stack, data));
+            ItemStack restored = held.stack.copy();
+            BlueprintTool.clear(restored);
+            BlueprintTool.save(restored, data);
+            assertFalse(BlueprintTool.followsRotation(restored));
+            NBTTagCompound tag = BlueprintTool.tag(restored);
+            tag.setBoolean("region", true);
+            BlueprintTool.write(restored, tag);
+            assertTrue(BlueprintTool.followsRotation(restored));
+        }
+    }
+
+    @Test
+    public void regionDefaultKeepsCapturedOrientationAndStillAllowsManualRotationAndMovement() throws Exception {
+        Fixture fixture = new Fixture(true);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            NBTTagCompound tag = BlueprintTool.tag(held.stack);
+            tag.setBoolean("region", true);
+            BlueprintTool.write(held.stack, tag);
+            BlueprintData saved = data(cell(casing, 0), cell(casing, 2));
+            BlueprintTool.save(held.stack, saved);
+            assertFalse(BlueprintTool.followsRotation(held.stack));
+            BlockPos original = BlueprintTool.anchor(fixture.player, held.stack);
+            for (int yaw : new int[] { 0, 90, 180, 270 }) {
+                fixture.player.rotationYaw = yaw;
+                assertEquals(0, BlueprintTool.projectionRotation(fixture.player, held.stack, saved));
+            }
+            fixture.player.posX += 10;
+            assertNotEquals(original, BlueprintTool.anchor(fixture.player, held.stack));
+            BlueprintTool.adjust(held.stack, 7);
+            assertEquals(1, BlueprintTool.projectionRotation(fixture.player, held.stack, saved));
+            BlueprintTool.toggleFixed(fixture.player, held.stack);
+            BlockPos pinned = BlueprintTool.anchor(fixture.player, held.stack);
+            fixture.player.posX += 20;
+            fixture.player.rotationYaw = 180;
+            assertEquals(pinned, BlueprintTool.anchor(fixture.player, held.stack));
+            assertEquals(1, BlueprintTool.projectionRotation(fixture.player, held.stack, saved));
+        }
+    }
+
+    @Test
+    public void emptyRegionCanStartInAirAndFinishWithOrdinaryAirUseIncludingContents() throws Exception {
+        Fixture fixture = new Fixture(true);
+        BlueprintPlayer player = (BlueprintPlayer) fixture.player;
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            NBTTagCompound tag = BlueprintTool.tag(held.stack);
+            tag.setBoolean("region", true);
+            BlueprintTool.write(held.stack, tag);
+            player.posX = player.posZ = 0.5;
+            FactoryAutomation.blueprintTool.onItemRightClick(held.stack, fixture.world, player);
+            assertTrue(((ContainerBlueprint) player.openContainer).settings);
+            assertNull(BlueprintTool.start(held.stack, 0));
+            player.closeScreen();
+            BlockPos first = BlueprintTool.regionPoint(player);
+            assertTrue(BlueprintTool.beginAirSelection(player, held.stack));
+            assertEquals(new BlockPos(0, 65, 4), first);
+            assertEquals(first, BlueprintTool.start(held.stack, 0));
+            fixture.world.setBlock(first.x + 1, first.y, first.z, chest, 0, 2);
+            TileEntityChest inventory = (TileEntityChest) fixture.world.getTileEntity(first.x + 1, first.y, first.z);
+            inventory.setInventorySlotContents(2, ToolBagTestItems.ordinary(5));
+            player.posX += 2;
+            BlockPos second = BlueprintTool.regionPoint(player);
+            assertEquals(new BlockPos(2, 65, 4), second);
+            FactoryAutomation.blueprintTool.onItemRightClick(held.stack, fixture.world, player);
+            BlueprintData captured = BlueprintData.decode(
+                BlueprintTool.read(held.stack)
+                    .encode());
+            assertEquals(3, captured.cells.size());
+            assertFalse(captured.machineCapture);
+            assertTrue(
+                captured.cells.get(0)
+                    .air());
+            assertTrue(
+                captured.cellAt(new BlockPos(2, 0, 0))
+                    .air());
+            assertEquals(
+                5,
+                BlueprintState.contents(captured.cellAt(new BlockPos(1, 0, 0)).settings)
+                    .get(0).stackSize);
+            assertSame(inventory, fixture.world.getTileEntity(first.x + 1, first.y, first.z));
+            assertEquals(5, inventory.getStackInSlot(2).stackSize);
+            assertNull(BlueprintTool.start(held.stack, 0));
+            assertSame(player.inventoryContainer, player.openContainer);
+        }
+    }
+
+    @Test
+    public void airSelectionRequestCannotOverrideSavedBlueprintOrExistingStartAndChecksHeldSlot() throws Exception {
+        Fixture fixture = new Fixture(true);
+        CapturingHandler handler = allocate(CapturingHandler.class);
+        handler.packets = new ArrayList<>();
+        handler.playerEntity = fixture.player;
+        field(NetHandlerPlayServer.class, "netManager").set(handler, allocate(OpenBlueprintConnection.class));
+        @SuppressWarnings("unchecked")
+        Map<NetHandlerPlayServer, ConcurrentLinkedQueue<BlueprintNetwork.Request>> pending = (Map<NetHandlerPlayServer, ConcurrentLinkedQueue<BlueprintNetwork.Request>>) field(
+            BlueprintNetwork.class,
+            "PENDING").get(null);
+        ConcurrentLinkedQueue<BlueprintNetwork.Request> queue = new ConcurrentLinkedQueue<>();
+        pending.put(handler, queue);
+        try (RemovalTool held = new RemovalTool(fixture)) {
+            NBTTagCompound tag = BlueprintTool.tag(held.stack);
+            tag.setBoolean("region", true);
+            BlueprintTool.write(held.stack, tag);
+            BlueprintNetwork input = new BlueprintNetwork();
+            TickEvent.ServerTickEvent tick = new TickEvent.ServerTickEvent(TickEvent.Phase.END);
+            BlueprintNetwork.Request request = new BlueprintNetwork.Request();
+            request.action = 13;
+            request.slot = 1;
+            queue.add(request);
+            input.tick(tick);
+            assertNull(BlueprintTool.start(held.stack, 0));
+            request.slot = 0;
+            queue.add(request);
+            input.tick(tick);
+            BlockPos first = BlueprintTool.start(held.stack, 0);
+            assertNotNull(first);
+            fixture.player.posX += 20;
+            queue.add(request);
+            input.tick(tick);
+            assertEquals(first, BlueprintTool.start(held.stack, 0));
+            BlueprintData saved = data(cell(casing, 0));
+            BlueprintTool.save(held.stack, saved);
+            queue.add(request);
+            input.tick(tick);
+            assertNull(BlueprintTool.start(held.stack, 0));
+            assertEquals(saved.id, BlueprintTool.read(held.stack).id);
+            request.action = 12;
+            queue.add(request);
+            input.tick(tick);
+            assertTrue(BlueprintTool.fixed(fixture.player, held.stack));
+            assertNull(BlueprintTool.start(held.stack, 0));
+        } finally {
+            pending.remove(handler);
+        }
+    }
+
+    @Test
+    public void airSelectionUsesTheSameEyePointOnClientAndServerIncludingNegativeCoordinatesAndPitch()
+        throws Exception {
+        Fixture fixture = new Fixture(true);
+        fixture.player.posX = -10.5;
+        fixture.player.posZ = -0.5;
+        fixture.player.rotationYaw = 90;
+        fixture.player.rotationPitch = -45;
+        BlockPos server = BlueprintTool.regionPoint(fixture.player);
+        ClientEyePlayer client = allocate(ClientEyePlayer.class);
+        client.worldObj = fixture.world;
+        client.posX = fixture.player.posX;
+        client.posZ = fixture.player.posZ;
+        client.rotationYaw = fixture.player.rotationYaw;
+        client.rotationPitch = fixture.player.rotationPitch;
+        client.eyeHeight = client.getDefaultEyeHeight();
+        field(Entity.class, "boundingBox").set(client, fixture.player.boundingBox);
+        assertEquals(server, BlueprintTool.regionPoint(client));
+        assertEquals(new BlockPos(-14, 68, -1), server);
+        fixture.world.ground = new MovingObjectPosition(-12, 67, -1, 1, Vec3.createVectorHelper(-12, 67, -1));
+        assertEquals(new BlockPos(-12, 67, -1), BlueprintTool.regionPoint(client));
+        assertEquals(BlueprintTool.regionPoint(client), BlueprintTool.regionPoint(fixture.player));
+    }
+
+    private static RunningTile updateController(Fixture fixture, BlockPos source) throws Exception {
+        String threadName = Thread.currentThread()
+            .getName();
+        RunningController machine;
+        try {
+            Thread.currentThread()
+                .setName("Server thread");
+            machine = new RunningController(true);
+        } finally {
+            Thread.currentThread()
+                .setName(threadName);
+        }
+        RunningTile tile = allocate(RunningTile.class);
+        tile.setMetaTileID((short) 42);
+        field(BaseMetaTileEntity.class, "mMetaTileEntity").set(tile, machine);
+        machine.setBaseMetaTileEntity(tile);
+        fixture.world.setBlock(source.x, source.y, source.z, casing, 0, 2);
+        fixture.world.setTileEntity(source.x, source.y, source.z, tile);
+        return tile;
     }
 
     @Test
@@ -2084,6 +2440,10 @@ public class BlueprintPlacementTest {
         final EntityPlayerMP player;
 
         Fixture() throws Exception {
+            this(false);
+        }
+
+        Fixture(boolean captureGui) throws Exception {
             world = allocate(TestWorld.class);
             world.blocks = new HashMap<>();
             world.metadata = new HashMap<>();
@@ -2091,12 +2451,59 @@ public class BlueprintPlacementTest {
             world.dirtyChunk = allocate(net.minecraft.world.chunk.Chunk.class);
             world.capturedBlockSnapshots = new ArrayList<>();
             field(World.class, "provider").set(world, new WorldProviderSurface());
-            player = ToolBagTestItems.player();
+            if (captureGui) {
+                BlueprintPlayer capture = allocate(BlueprintPlayer.class);
+                capture.messages = new ArrayList<>();
+                capture.inventory = new net.minecraft.entity.player.InventoryPlayer(capture);
+                capture.capabilities = new net.minecraft.entity.player.PlayerCapabilities();
+                capture.inventoryContainer = new net.minecraft.inventory.Container() {
+
+                    @Override
+                    public boolean canInteractWith(EntityPlayer owner) {
+                        return true;
+                    }
+                };
+                capture.openContainer = capture.inventoryContainer;
+                net.minecraft.entity.DataWatcher watcher = new net.minecraft.entity.DataWatcher(capture);
+                watcher.addObject(0, (byte) 0);
+                field(Entity.class, "dataWatcher").set(capture, watcher);
+                player = capture;
+            } else player = ToolBagTestItems.player();
             player.worldObj = world;
             field(Entity.class, "boundingBox")
                 .set(player, AxisAlignedBB.getBoundingBox(-0.3, 64, -0.3, 0.3, 65.8, 0.3));
             player.posY = 64;
             player.eyeHeight = player.getDefaultEyeHeight();
+        }
+    }
+
+    private static final class BlueprintPlayer extends EntityPlayerMP {
+
+        java.util.List<IChatComponent> messages;
+
+        private BlueprintPlayer() {
+            super(null, null, null, null);
+        }
+
+        @Override
+        public java.util.UUID getUniqueID() {
+            return new java.util.UUID(0, 1);
+        }
+
+        @Override
+        public void openGui(Object mod, int id, World world, int x, int y, int z) {
+            openContainer = (net.minecraft.inventory.Container) new UpgradeGuiHandler()
+                .getServerGuiElement(id, this, world, x, y, z);
+        }
+
+        @Override
+        public void addChatMessage(IChatComponent message) {
+            messages.add(message);
+        }
+
+        @Override
+        public void closeScreen() {
+            openContainer = inventoryContainer;
         }
     }
 
@@ -2154,10 +2561,15 @@ public class BlueprintPlacementTest {
         private final IStructureDefinition<RunningController> definition;
 
         RunningController() {
+            this(false);
+        }
+
+        RunningController(boolean includeInventory) {
             super("blueprint_running_test");
             definition = StructureDefinition.<RunningController>builder()
-                .addShape("main", new String[][] { { "A" } })
+                .addShape("main", new String[][] { { includeInventory ? "AB" : "A" } })
                 .addElement('A', StructureUtility.ofBlock(casing, 0))
+                .addElement('B', StructureUtility.ofBlock(chest, 0))
                 .build();
         }
 
@@ -2196,6 +2608,8 @@ public class BlueprintPlacementTest {
 
     private static final class RunningTile extends BaseMetaTileEntity {
 
+        boolean disableBatch;
+
         @Override
         public boolean privateAccess() {
             return false;
@@ -2219,7 +2633,7 @@ public class BlueprintPlacementTest {
         @Override
         public void writeToNBT(NBTTagCompound tag) {
             ((RunningController) getMetaTileEntity()).saveNBTData(tag);
-            tag.setBoolean("batchMode", true);
+            tag.setBoolean("batchMode", !disableBatch);
             tag.setBoolean("mLockedToSingleRecipe", true);
             tag.setLong("mStoredEnergy", 12345);
         }

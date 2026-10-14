@@ -20,6 +20,7 @@ import dev.gtnh.factoryautomation.blueprint.BlueprintOperation;
 import dev.gtnh.factoryautomation.blueprint.BlueprintRemoval;
 import dev.gtnh.factoryautomation.blueprint.BlueprintSummary;
 import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
+import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
 public final class MachineBlueprintItem extends Item implements appeng.api.implementations.ICraftingPatternItem {
@@ -46,6 +47,8 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
             else if (BlueprintTool.canProject(stack) && BlueprintTool.read(stack) != null) {
                 BlockPos anchor = BlueprintTool.anchor(player, stack);
                 player.openGui(FactoryAutomation.instance, 6, world, anchor.x, anchor.y, anchor.z);
+                if (player.openContainer instanceof ContainerBlueprint confirmation)
+                    confirmation.offerBlueprintUpdate(new BlockPos(x, y, z));
             } else {
                 BlockPos hit = new BlockPos(x, y, z);
                 BlockPos start = BlueprintTool.start(stack, world.provider.dimensionId);
@@ -87,7 +90,11 @@ public final class MachineBlueprintItem extends Item implements appeng.api.imple
     public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
         if (!world.isRemote) {
             if (player.isSneaking()) sneak(stack, player);
-            else player.openGui(FactoryAutomation.instance, 5, world, 0, 0, 0);
+            else if (player instanceof EntityPlayerMP server && BlueprintTool.regionMode(stack)
+                && BlueprintTool.start(stack, player.dimension) != null) {
+                    BlockPos hit = BlueprintTool.regionPoint(player);
+                    onItemUseFirst(stack, server, world, hit.x, hit.y, hit.z, 1, 0, 0, 0);
+                } else player.openGui(FactoryAutomation.instance, 5, world, 0, 0, 0);
             player.inventory.markDirty();
             player.inventoryContainer.detectAndSendChanges();
         }

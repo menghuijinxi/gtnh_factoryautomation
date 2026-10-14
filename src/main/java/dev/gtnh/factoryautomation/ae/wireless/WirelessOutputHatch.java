@@ -73,6 +73,6 @@ public final class WirelessOutputHatch extends MTEHatchOutputME implements Wirel
     @Override
     public void setItemNBT(NBTTagCompound tag) {
         super.setItemNBT(tag);
-        binding.save(tag);
+        tag.removeTag("factoryWireless");
     }
 }

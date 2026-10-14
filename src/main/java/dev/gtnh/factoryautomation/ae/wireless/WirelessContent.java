@@ -21,6 +21,7 @@ public final class WirelessContent {
     private WirelessContent() {}
 
     public static void preInit(File configDirectory) {
+        WirelessPlacementBinding.init();
         Configuration config = new Configuration(new File(configDirectory, "factoryautomation-wireless.cfg"));
         config.load();
         firstId = config.getInt(

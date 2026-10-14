@@ -8,6 +8,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
+import dev.gtnh.factoryautomation.blueprint.BlueprintCapture;
 import dev.gtnh.factoryautomation.blueprint.BlueprintCrafting;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
 import dev.gtnh.factoryautomation.blueprint.BlueprintOperation;
@@ -20,8 +21,13 @@ import dev.gtnh.factoryautomation.blueprint.BlueprintTool;
 import dev.gtnh.factoryautomation.item.HeldToolSession;
 import dev.gtnh.factoryautomation.network.BlueprintNetwork;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 
 public final class ContainerBlueprint extends Container {
+
+    public static final int UPDATE_BLUEPRINT = 8;
+    public static final int FOLLOW_ROTATION = 16;
 
     public final boolean settings;
     public NBTTagCompound summary = new NBTTagCompound();
@@ -37,6 +43,8 @@ public final class ContainerBlueprint extends Container {
     private BlueprintSelection selection;
     private BlueprintData removalData;
     private BlueprintOperation operation = BlueprintOperation.COPY;
+    private BlockPos updateSource;
+    private BaseMetaTileEntity updateController;
 
     public ContainerBlueprint(boolean settings, EntityPlayerMP owner, BlockPos origin) {
         this.settings = settings;
@@ -60,6 +68,27 @@ public final class ContainerBlueprint extends Container {
 
     public BlockPos projectionAnchor() {
         return settings || removalData != null ? null : origin;
+    }
+
+    /** Remember the clicked controller, which can be far from the projection's build anchor. */
+    public void offerBlueprintUpdate(BlockPos source) {
+        if (owner == null || settings || removalData != null || owner.openContainer != this || !canInteractWith(owner))
+            return;
+        if (owner.worldObj.getTileEntity(source.x, source.y, source.z) instanceof BaseMetaTileEntity base
+            && base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>) {
+            updateSource = source;
+            updateController = base;
+            refresh();
+        }
+    }
+
+    private boolean canUpdateBlueprint() {
+        return updateSource != null && owner != null
+            && !settings
+            && removalData == null
+            && owner.worldObj.blockExists(updateSource.x, updateSource.y, updateSource.z)
+            && owner.worldObj.getTileEntity(updateSource.x, updateSource.y, updateSource.z) == updateController
+            && updateController.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>;
     }
 
     public void lockProjectionRotation(int rotation) {
@@ -115,6 +144,7 @@ public final class ContainerBlueprint extends Container {
             summary.setInteger("window", windowId);
             summary.setBoolean("settings", true);
             summary.setBoolean("region", BlueprintTool.regionMode(owner.getHeldItem()));
+            summary.setBoolean("followRotation", BlueprintTool.followsRotation(owner.getHeldItem()));
             summary.setString(
                 "operation",
                 BlueprintTool.operation(owner.getHeldItem())
@@ -159,6 +189,7 @@ public final class ContainerBlueprint extends Container {
                         .copy());
         }
         if (!craftFailure.isEmpty()) summary.setString("craftStatus", craftFailure);
+        if (!settings) summary.setBoolean("canUpdateBlueprint", canUpdateBlueprint());
         BlueprintNetwork.send(owner, summary);
     }
 
@@ -180,6 +211,7 @@ public final class ContainerBlueprint extends Container {
             else if (action == 9) BlueprintTool.cycleOperation(held);
             else if (action == 7) BlueprintTool.clear(held);
             else if (action == 8) BlueprintTool.toggleFixed(owner, held);
+            else if (action == FOLLOW_ROTATION) BlueprintTool.toggleRotationFollow(owner, held);
             else if (action == 5) {
                 NBTTagCompound tag = BlueprintTool.tag(held);
                 tag.setBoolean("disableFocus", !tag.getBoolean("disableFocus"));
@@ -200,6 +232,27 @@ public final class ContainerBlueprint extends Container {
             owner.inventory.markDirty();
             owner.inventoryContainer.detectAndSendChanges();
             refresh();
+        } else if (action == UPDATE_BLUEPRINT) {
+            if (owner.openContainer != this || !canUpdateBlueprint()) return false;
+            try {
+                BlueprintData data = BlueprintCapture.machine(owner, updateSource);
+                BlueprintTool.save(owner.getHeldItem(), data);
+                tool.acceptChange(owner.getHeldItem());
+                owner.inventory.markDirty();
+                owner.inventoryContainer.detectAndSendChanges();
+                owner.addChatMessage(
+                    new net.minecraft.util.ChatComponentTranslation(
+                        "factoryautomation.blueprint.updated",
+                        data.cells.size()));
+                owner.closeScreen();
+            } catch (RuntimeException failure) {
+                buildFailure = BlueprintSummary.error(windowId, failure);
+                craftFailure = "";
+                refresh();
+                for (net.minecraft.util.IChatComponent message : BlueprintSummary.chatMessages(failure))
+                    owner.addChatMessage(message);
+                FactoryAutomation.LOG.warn("Blueprint update rejected at {}", updateSource, failure);
+            }
         } else if (action == 6 && approved != null && !approved.removing()) {
             craftFailure = "";
             refresh();

@@ -4,20 +4,26 @@ import static org.junit.Assert.*;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.util.HashSet;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.config.Configuration;
 
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+
+import com.gtnewhorizon.gtnhlib.keybind.SyncedKeybind;
 
 import appeng.api.implementations.items.IMemoryCard;
 import appeng.api.implementations.items.MemoryCardMessages;
@@ -37,10 +43,43 @@ public class WirelessPlacementBindingTest {
         .create(UUID.randomUUID());
     private Field minecraftHome;
     private Object originalHome;
+    private static Object previousLeftControl;
+    private static Object previousRightControl;
 
     @BeforeClass
     public static void initializeBagFixtures() throws ReflectiveOperationException {
         ToolBagTestItems.initializeVanillaHelper();
+        Field left = field(WirelessPlacementBinding.class, "leftControl");
+        Field right = field(WirelessPlacementBinding.class, "rightControl");
+        previousLeftControl = left.get(null);
+        previousRightControl = right.get(null);
+        left.set(null, syncedControl());
+        right.set(null, syncedControl());
+    }
+
+    @AfterClass
+    public static void restoreSyncedControls() throws ReflectiveOperationException {
+        field(WirelessPlacementBinding.class, "leftControl").set(null, previousLeftControl);
+        field(WirelessPlacementBinding.class, "rightControl").set(null, previousRightControl);
+    }
+
+    private static SyncedKeybind syncedControl() throws ReflectiveOperationException {
+        // Bypass only the constructor's launcher-side detection. Exercise the real server mapping and packet
+        // activation.
+        Class<?> allocator = Class.forName("sun.misc.Unsafe");
+        Object unsafe = field(allocator, "theUnsafe").get(null);
+        SyncedKeybind key = (SyncedKeybind) allocator.getMethod("allocateInstance", Class.class)
+            .invoke(unsafe, SyncedKeybind.class);
+        field(SyncedKeybind.class, "serverMapping").set(key, new WeakHashMap<>());
+        field(SyncedKeybind.class, "playerListeners").set(key, new WeakHashMap<>());
+        field(SyncedKeybind.class, "globalListeners").set(key, new HashSet<>());
+        return key;
+    }
+
+    private static Field field(Class<?> type, String name) throws ReflectiveOperationException {
+        Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
     }
 
     @Before
@@ -210,6 +249,57 @@ public class WirelessPlacementBindingTest {
         assertEquals(network.id, selectedNetwork(player));
         assertSame(selected, player.inventory.getStackInSlot(2));
         assertEquals(5, selected.stackSize);
+    }
+
+    @Test
+    public void eitherControlKeySkipsLooseAndBagCardsOnlyForThePressingPlayer() throws Exception {
+        EntityPlayerMP player = ToolBagTestItems.player();
+        EntityPlayerMP teammate = ToolBagTestItems.player();
+        player.setEntityId(101);
+        teammate.setEntityId(102);
+        ItemStack loose = card(network);
+        ItemStack bag = bag(card(network));
+        player.inventory.setInventorySlotContents(5, loose);
+        player.inventory.setInventorySlotContents(12, bag);
+        teammate.inventory.setInventorySlotContents(3, card(network));
+        NBTTagCompound original = (NBTTagCompound) bag.getTagCompound()
+            .copy();
+        for (String key : new String[] { "leftControl", "rightControl" }) {
+            player.inventory.setInventorySlotContents(5, loose);
+            assertSame(loose, WirelessPlacementBinding.placementCard(player));
+            control(key, player, true);
+            assertNull(WirelessPlacementBinding.placementCard(player));
+            assertNotNull(WirelessPlacementBinding.placementCard(teammate));
+            player.inventory.setInventorySlotContents(5, null);
+            assertNull(WirelessPlacementBinding.placementCard(player));
+            // Holding Ctrl skips automatic placement binding, not explicit memory-card use or normal scanning.
+            assertNotNull(WirelessPlacementBinding.firstCard(player));
+            control(key, player, false);
+            assertNotNull(WirelessPlacementBinding.placementCard(player));
+        }
+        assertEquals(original, bag.getTagCompound());
+        assertEquals(1, loose.stackSize);
+    }
+
+    @Test
+    public void controlPlacementDoesNotEvenReadTheCarriedInventory() throws Exception {
+        EntityPlayerMP player = ToolBagTestItems.player();
+        control("leftControl", player, true);
+        try {
+            player.inventory = null; // Any inventory/card scan would fail here.
+            assertNull(WirelessPlacementBinding.placementCard(player));
+        } finally {
+            control("leftControl", player, false);
+        }
+    }
+
+    private static void control(String key, EntityPlayerMP player, boolean down) throws Exception {
+        Field field = WirelessPlacementBinding.class.getDeclaredField(key);
+        field.setAccessible(true);
+        java.lang.reflect.Method activate = SyncedKeybind.class
+            .getDeclaredMethod("serverActivate", boolean.class, EntityPlayerMP.class);
+        activate.setAccessible(true);
+        activate.invoke(field.get(null), down, player);
     }
 
     @Test

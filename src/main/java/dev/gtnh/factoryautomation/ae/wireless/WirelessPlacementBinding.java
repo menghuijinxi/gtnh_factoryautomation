@@ -5,11 +5,16 @@ import java.util.List;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.config.Configuration;
 import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.event.world.BlockEvent;
+
+import org.lwjgl.input.Keyboard;
+
+import com.gtnewhorizon.gtnhlib.keybind.SyncedKeybind;
 
 import dev.gtnh.factoryautomation.gui.ContainerWireless;
 import dev.gtnh.factoryautomation.toolbag.ToolBagContents;
@@ -20,8 +25,16 @@ public final class WirelessPlacementBinding {
 
     private static boolean enabled = true;
     private static final List<Placement> pending = new ArrayList<>();
+    private static SyncedKeybind leftControl;
+    private static SyncedKeybind rightControl;
 
     private WirelessPlacementBinding() {}
+
+    /** Register on both sides in the same lifecycle phase so GTNHLib can synchronize the modifier. */
+    public static void init() {
+        leftControl = SyncedKeybind.create(Keyboard.KEY_LCONTROL);
+        rightControl = SyncedKeybind.create(Keyboard.KEY_RCONTROL);
+    }
 
     public static void configure(Configuration config) {
         enabled = config.getBoolean(
@@ -55,6 +68,12 @@ public final class WirelessPlacementBinding {
         return null;
     }
 
+    static ItemStack placementCard(EntityPlayer player) {
+        if (player instanceof EntityPlayerMP && leftControl != null
+            && (leftControl.isKeyDown(player) || rightControl.isKeyDown(player))) return null;
+        return firstCard(player);
+    }
+
     public static void placed(BlockEvent.PlaceEvent event) {
         if (dev.gtnh.factoryautomation.blueprint.BlueprintPlacement.active()) return;
         if (!enabled || event.isCanceled() || event.world.isRemote || event.player == null) return;
@@ -68,7 +87,7 @@ public final class WirelessPlacementBinding {
     private static void queue(BlockEvent.PlaceEvent event, int x, int y, int z) {
         WirelessBinding binding = WirelessRuntime.binding(event.world.getTileEntity(x, y, z));
         if (binding == null) return;
-        ItemStack card = firstCard(event.player);
+        ItemStack card = placementCard(event.player);
         if (card != null) pending.add(new Placement(event, binding, card.copy()));
     }
 

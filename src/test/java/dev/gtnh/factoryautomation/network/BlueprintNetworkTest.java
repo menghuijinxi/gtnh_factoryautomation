@@ -15,8 +15,16 @@ public class BlueprintNetworkTest {
         BlueprintNetwork.Request result = roundTrip(new BlueprintNetwork.Request(12, 8));
         assertEquals(12, result.action);
         assertEquals(8, result.slot);
-        assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(13, 8)));
+        assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(14, 8)));
         assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(12, 9)));
+    }
+
+    @Test
+    public void airSelectionRequestKeepsItsActionAndHeldSlot() {
+        BlueprintNetwork.Request result = roundTrip(new BlueprintNetwork.Request(13, 8));
+        assertEquals(13, result.action);
+        assertEquals(8, result.slot);
+        assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(13, 9)));
     }
 
     @Test

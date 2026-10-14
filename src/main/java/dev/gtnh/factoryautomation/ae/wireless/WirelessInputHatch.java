@@ -73,6 +73,6 @@ public final class WirelessInputHatch extends MTEHatchInputME implements Wireles
     @Override
     public void setItemNBT(NBTTagCompound tag) {
         super.setItemNBT(tag);
-        binding.save(tag);
+        tag.removeTag("factoryWireless");
     }
 }

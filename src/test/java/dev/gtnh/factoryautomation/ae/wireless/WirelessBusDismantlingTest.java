@@ -100,9 +100,17 @@ public class WirelessBusDismantlingTest {
                 owner.toString(),
                 returned.getTagCompound()
                     .getString("factoryWirelessOwner"));
+            assertFalse(
+                returned.getTagCompound()
+                    .hasKey("factoryWireless"));
+            assertEquals(
+                network,
+                bus.wirelessState()
+                    .binding()
+                    .network());
             assertEquals(
                 binding,
-                returned.getTagCompound()
+                bus.downloadSettings(SettingsFrom.MEMORY_CARD)
                     .getCompoundTag("factoryWireless"));
             List<ItemStack> upgrades = new ArrayList<>();
             bus.getDrops(null, 10, 64, 20, upgrades);

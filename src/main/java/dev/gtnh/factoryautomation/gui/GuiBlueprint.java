@@ -33,6 +33,8 @@ public final class GuiBlueprint extends GuiContainer {
     private GuiButton craft;
     private GuiButton fixed;
     private GuiButton operation;
+    private GuiButton update;
+    private GuiButton followRotation;
     private final GuiButton[] choices = new GuiButton[5];
     private Integer lockedRotation;
 
@@ -40,7 +42,7 @@ public final class GuiBlueprint extends GuiContainer {
         super(container);
         this.container = container;
         xSize = container.settings ? 300 : 380;
-        ySize = container.settings ? 310 : 286;
+        ySize = container.settings ? 326 : 286;
     }
 
     @Override
@@ -58,9 +60,20 @@ public final class GuiBlueprint extends GuiContainer {
             fixed = new GuiButton(8, guiLeft + 15, guiTop + 122, 132, 20, "");
             buttonList.add(fixed);
             buttonList.add(new GuiButton(7, guiLeft + 153, guiTop + 122, 132, 20, tr("clear")));
-            place = new GuiButton(4, guiLeft + 15, guiTop + 245, xSize - 30, 20, tr("place"));
+            followRotation = new GuiButton(ContainerBlueprint.FOLLOW_ROTATION, guiLeft + 15, guiTop + 150, 132, 20, "");
+            buttonList.add(followRotation);
+            place = new GuiButton(4, guiLeft + 15, guiTop + 261, xSize - 30, 20, tr("place"));
             buttonList.add(place);
         } else {
+            update = new GuiButton(
+                ContainerBlueprint.UPDATE_BLUEPRINT,
+                guiLeft + xSize - 112,
+                guiTop + 10,
+                100,
+                18,
+                tr("update"));
+            update.visible = false;
+            buttonList.add(update);
             buttonList.add(new GuiButton(10 + ALL_SECTION, guiLeft + 12, guiTop + 60, 36, 20, tr("section_5")));
             for (int i = 0; i < 5; i++) buttonList.add(
                 new GuiButton(10 + i, guiLeft + 52 + i * 60, guiTop + 60, i == 4 ? 76 : 56, 20, tr("section_" + i)));
@@ -150,7 +163,11 @@ public final class GuiBlueprint extends GuiContainer {
             place.enabled = summary.getBoolean("saved");
             fixed.enabled = summary.getBoolean("saved") && "copy".equals(summary.getString("operation"));
             fixed.displayString = tr(summary.getBoolean("fixed") ? "fixed_on" : "fixed_off");
+            followRotation.displayString = tr(
+                summary.getBoolean("followRotation") ? "rotation_follow_on" : "rotation_follow_off");
         } else {
+            update.visible = !removing() && summary.getBoolean("canUpdateBlueprint");
+            update.enabled = update.visible;
             confirm.enabled = summary.getBoolean("ready");
             confirm.displayString = tr(
                 removing() ? "confirm_" + summary.getString("operation")
@@ -185,8 +202,14 @@ public final class GuiBlueprint extends GuiContainer {
         NBTTagCompound summary = container.summary;
         if (container.settings) {
             fontRendererObj
-                .drawSplitString(tr("operation_hint_" + summary.getString("operation")), 15, 159, xSize - 30, 0xBCD7E6);
-            fontRendererObj.drawSplitString(tr("keys"), 15, 217, xSize - 30, 0x65D8BE);
+                .drawSplitString(tr("operation_hint_" + summary.getString("operation")), 15, 178, xSize - 30, 0xBCD7E6);
+            fontRendererObj.drawSplitString(tr("keys"), 15, 233, xSize - 30, 0x65D8BE);
+            int localX = mouseX - guiLeft, localY = mouseY - guiTop;
+            if (localX >= 15 && localX < 147 && localY >= 150 && localY < 170) drawHoveringText(
+                fontRendererObj.listFormattedStringToWidth(tr("rotation_follow_hint"), xSize - 40),
+                localX,
+                localY,
+                fontRendererObj);
             return;
         }
         fontRendererObj.drawString(
@@ -246,6 +269,12 @@ public final class GuiBlueprint extends GuiContainer {
         fontRendererObj.drawString((page + 1) + "/" + pages, xSize - 82, 207, 0xBCD7E6);
         String craftStatus = summary.getString("craftStatus");
         int localX = mouseX - guiLeft, localY = mouseY - guiTop;
+        if (update.visible && localX >= xSize - 112 && localX < xSize - 12 && localY >= 10 && localY < 28)
+            drawHoveringText(
+                fontRendererObj.listFormattedStringToWidth(tr("update_hint"), xSize - 40),
+                localX,
+                localY,
+                fontRendererObj);
         if (!removing() && localX >= 12 && localX < 150 && localY >= 229 && localY < 249) {
             List<String> details = new ArrayList<>(
                 fontRendererObj.listFormattedStringToWidth(tr("craft_hint"), xSize - 40));

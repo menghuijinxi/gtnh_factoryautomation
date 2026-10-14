@@ -77,7 +77,7 @@ public final class TileWirelessEnergyReceiver extends AENetworkTile implements W
 
     @Override
     public NBTTagCompound downloadSettings(SettingsFrom from) {
-        return wireless.settings(super.downloadSettings(from));
+        return wireless.settings(super.downloadSettings(from), from);
     }
 
     @Override

@@ -19,7 +19,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
-import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
@@ -99,11 +98,17 @@ public final class BlueprintClient {
             || mc.currentScreen != null
             || !held()
             || !GuiScreen.isCtrlKeyDown()) return;
+        ItemStack held = mc.thePlayer.getHeldItem();
+        boolean saved = BlueprintTool.tag(held)
+            .hasKey("data");
+        if (!saved && BlueprintTool.regionMode(held) && BlueprintTool.start(held, mc.thePlayer.dimension) != null)
+            return;
         // Consume the mouse press before vanilla sends its block/air use packet. Holding the button
         // must not also open a confirmation screen or repeatedly toggle the projection.
         event.setCanceled(true);
         KeyBinding.setKeyBindState(event.button - 100, false);
-        BlueprintNetwork.request(12, mc.thePlayer.inventory.currentItem);
+        BlueprintNetwork
+            .request(!saved && BlueprintTool.regionMode(held) ? 13 : 12, mc.thePlayer.inventory.currentItem);
     }
 
     @SubscribeEvent
@@ -216,10 +221,7 @@ public final class BlueprintClient {
             if (data == null) {
                 BlockPos first = BlueprintTool.start(mc.thePlayer.getHeldItem(), mc.thePlayer.dimension);
                 if (first == null || !BlueprintTool.regionMode(mc.thePlayer.getHeldItem())) return;
-                MovingObjectPosition hit = mc.objectMouseOver;
-                BlockPos last = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
-                    ? new BlockPos(hit.blockX, hit.blockY, hit.blockZ)
-                    : first;
+                BlockPos last = BlueprintTool.regionPoint(mc.thePlayer);
                 state.disableTextures();
                 boolean valid = regionValid(first, last);
                 int color = valid ? 0x88D8FF : 0xFF7777;
@@ -339,7 +341,10 @@ public final class BlueprintClient {
                 .key();
             first = tr("operation_" + operation) + " · "
                 + tr(BlueprintTool.regionMode(mc.thePlayer.getHeldItem()) ? "mode_region" : "mode_machine");
-            second = start == null ? tr("operation_hint_" + operation) : tr("select_end") + " " + start;
+            second = start == null ? tr(
+                BlueprintTool.regionMode(mc.thePlayer.getHeldItem()) ? "region_start_hint"
+                    : "operation_hint_" + operation)
+                : tr("select_end") + " " + start;
         } else {
             first = StatCollector.translateToLocal(data.name) + " · " + data.cells.size();
             int[] p = summary.getIntArray("origin");

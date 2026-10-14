@@ -68,7 +68,7 @@ public final class WirelessNativeTiles {
 
         @Override
         public NBTTagCompound downloadSettings(SettingsFrom from) {
-            return wireless.settings(super.downloadSettings(from));
+            return wireless.settings(super.downloadSettings(from), from);
         }
 
         @Override
@@ -133,7 +133,7 @@ public final class WirelessNativeTiles {
 
         @Override
         public NBTTagCompound downloadSettings(SettingsFrom from) {
-            return wireless.settings(super.downloadSettings(from));
+            return wireless.settings(super.downloadSettings(from), from);
         }
 
         @Override
@@ -198,7 +198,7 @@ public final class WirelessNativeTiles {
 
         @Override
         public NBTTagCompound downloadSettings(SettingsFrom from) {
-            return wireless.settings(super.downloadSettings(from));
+            return wireless.settings(super.downloadSettings(from), from);
         }
 
         @Override
@@ -263,7 +263,7 @@ public final class WirelessNativeTiles {
 
         @Override
         public NBTTagCompound downloadSettings(SettingsFrom from) {
-            return wireless.settings(super.downloadSettings(from));
+            return wireless.settings(super.downloadSettings(from), from);
         }
 
         @Override
@@ -328,7 +328,7 @@ public final class WirelessNativeTiles {
 
         @Override
         public NBTTagCompound downloadSettings(SettingsFrom from) {
-            return wireless.settings(super.downloadSettings(from));
+            return wireless.settings(super.downloadSettings(from), from);
         }
 
         @Override

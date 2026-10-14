@@ -138,6 +138,17 @@ public final class BlueprintNetwork {
                             player.addChatMessage(line);
                         FactoryAutomation.LOG.warn("Blueprint projection toggle rejected", failure);
                     }
+                } else if (request.action == 13) {
+                    try {
+                        if (BlueprintTool.beginAirSelection(player, held)) {
+                            player.inventory.markDirty();
+                            player.inventoryContainer.detectAndSendChanges();
+                        }
+                    } catch (RuntimeException failure) {
+                        for (net.minecraft.util.IChatComponent line : BlueprintSummary.chatMessages(failure))
+                            player.addChatMessage(line);
+                        FactoryAutomation.LOG.warn("Blueprint air selection rejected", failure);
+                    }
                 } else if (request.action == -1 && BlueprintTool.canProject(held)) {
                     long now = player.worldObj.getTotalWorldTime();
                     Long last = LAST_QUERY.get(handler);
@@ -191,7 +202,7 @@ public final class BlueprintNetwork {
         public void fromBytes(ByteBuf buffer) {
             action = buffer.readByte();
             slot = buffer.readUnsignedByte();
-            if (action < -1 || action > 12 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
+            if (action < -1 || action > 13 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
             if (action == 10) {
                 window = buffer.readUnsignedByte();
                 group = buffer.readInt();

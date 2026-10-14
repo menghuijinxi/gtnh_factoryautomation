@@ -74,6 +74,6 @@ public final class WirelessCraftingInput extends MTEHatchCraftingInputME impleme
     @Override
     public void setItemNBT(NBTTagCompound tag) {
         super.setItemNBT(tag);
-        binding.save(tag);
+        tag.removeTag("factoryWireless");
     }
 }

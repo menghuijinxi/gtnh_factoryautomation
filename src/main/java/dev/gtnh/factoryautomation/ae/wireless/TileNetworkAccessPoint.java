@@ -214,13 +214,6 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         ItemStack item = new ItemStack(WirelessContent.accessPoint);
         NBTTagCompound tag = new NBTTagCompound();
         tag.setInteger(COLOR_TAG, color.ordinal());
-        if (network != null && world != null && owner != null) {
-            NBTTagCompound saved = new NBTTagCompound();
-            saved.setString("network", network.toString());
-            saved.setString("world", world.toString());
-            saved.setString("owner", owner.toString());
-            tag.setTag("factoryWireless", saved);
-        }
         item.setTagCompound(tag);
         return item;
     }

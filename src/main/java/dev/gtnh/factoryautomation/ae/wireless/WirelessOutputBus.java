@@ -73,6 +73,6 @@ public final class WirelessOutputBus extends MTEHatchOutputBusME implements Wire
     @Override
     public void setItemNBT(NBTTagCompound tag) {
         super.setItemNBT(tag);
-        binding.save(tag);
+        tag.removeTag("factoryWireless");
     }
 }

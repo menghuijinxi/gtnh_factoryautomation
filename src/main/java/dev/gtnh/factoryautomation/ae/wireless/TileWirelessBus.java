@@ -146,7 +146,7 @@ public final class TileWirelessBus extends TileCableBus implements WirelessDevic
 
     @Override
     public NBTTagCompound downloadSettings(SettingsFrom from) {
-        return wireless.settings(part() == null ? null : part().downloadSettings(from));
+        return wireless.settings(part() == null ? null : part().downloadSettings(from), from);
     }
 
     @Override

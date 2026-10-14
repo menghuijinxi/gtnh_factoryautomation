@@ -50,6 +50,12 @@ public class BlockNetworkAccessPointTest {
             NBTTagCompound tag = new NBTTagCompound();
             tag.setInteger("factoryAccessColor", color.ordinal());
             tag.setString("owner", OWNER.toString());
+            UUID network = UUID.randomUUID();
+            tag.setString("network", network.toString());
+            tag.setString(
+                "world",
+                UUID.randomUUID()
+                    .toString());
             point.readFromNBT(tag);
             assertEquals(color, point.getColor());
             assertEquals(
@@ -61,6 +67,12 @@ public class BlockNetworkAccessPointTest {
             TileNetworkAccessPoint loaded = new TileNetworkAccessPoint();
             loaded.readFromNBT(saved);
             assertEquals(color, loaded.getColor());
+            assertEquals(network, loaded.network());
+            assertFalse(
+                point.drop()
+                    .getTagCompound()
+                    .hasKey("factoryWireless"));
+            assertEquals(network, point.network());
             assertEquals(
                 color.ordinal(),
                 point.drop()
