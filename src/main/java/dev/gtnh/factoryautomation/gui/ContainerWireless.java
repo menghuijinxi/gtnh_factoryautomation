@@ -24,6 +24,7 @@ public final class ContainerWireless extends Container {
     private final EntityPlayerMP owner;
     private final TileEntity tile;
     private final WirelessBinding binding;
+    private List<NetworkDirectory.Entry> catalogEntries;
 
     public ContainerWireless() {
         this(null, null);
@@ -87,7 +88,7 @@ public final class ContainerWireless extends Container {
             else if (data.directory()
                 .delete(id)) data.markDirty();
             else error = "denied";
-        } else if (request.action != WirelessRequest.LIST) error = "denied";
+        } else if (!WirelessRequest.lists(request.action)) error = "denied";
         return snapshot(request, error);
     }
 
@@ -120,15 +121,32 @@ public final class ContainerWireless extends Container {
         result.totalChannels = usage.total;
         result.error = error;
         result.search = NetworkDirectory.cleanName(request.search);
-        List<NetworkDirectory.Entry> entries = tile instanceof TileNetworkAccessPoint point
-            ? WirelessRuntime.visibleEntries(point, owner, result.search)
-            : WirelessRuntime.visibleEntries(owner, result.search);
+        result.catalog = request.action == WirelessRequest.CATALOG;
+        if (result.catalog && (request.page == 0 || catalogEntries == null)) {
+            // Keep stable page boundaries during one refresh. Permissions are rechecked before each row is sent.
+            catalogEntries = tile instanceof TileNetworkAccessPoint point
+                ? WirelessRuntime.visibleEntries(point, owner, "")
+                : WirelessRuntime.visibleEntries(owner, "");
+        }
+        List<NetworkDirectory.Entry> entries = result.catalog ? catalogEntries
+            : tile instanceof TileNetworkAccessPoint point ? WirelessRuntime.visibleEntries(point, owner, result.search)
+                : WirelessRuntime.visibleEntries(owner, result.search);
         result.total = entries.size();
-        int lastPage = Math.max(0, (entries.size() - 1) / WirelessSnapshot.PAGE_SIZE);
+        int pageSize = result.catalog ? WirelessSnapshot.CATALOG_PAGE_SIZE : WirelessSnapshot.PAGE_SIZE;
+        int lastPage = Math.max(0, (entries.size() - 1) / pageSize);
         result.page = Math.max(0, Math.min(request.page, lastPage));
-        int start = result.page * WirelessSnapshot.PAGE_SIZE;
-        for (int i = start; i < Math.min(start + WirelessSnapshot.PAGE_SIZE, entries.size()); i++) {
+        int start = result.page * pageSize;
+        for (int i = start; i < Math.min(start + pageSize, entries.size()); i++) {
             NetworkDirectory.Entry entry = entries.get(i);
+            if (result.catalog) {
+                entry = WirelessNetworkData.get()
+                    .directory()
+                    .get(entry.id);
+                boolean visible = tile instanceof TileNetworkAccessPoint point
+                    ? WirelessRuntime.visible(point, owner, entry)
+                    : WirelessRuntime.visible(entry, owner);
+                if (!visible) continue;
+            }
             int points = WirelessRuntime.pointCount(entry.id);
             int loaded = WirelessRuntime.accesses(entry.id)
                 .size();

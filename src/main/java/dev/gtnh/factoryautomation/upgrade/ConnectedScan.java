@@ -11,7 +11,7 @@ public final class ConnectedScan {
 
     public static final int MIN_CHAIN_RADIUS = 1;
     public static final int MAX_CHAIN_RADIUS = 8;
-    public static final int MAX_SCAN_POSITIONS = 32768;
+    public static final int MAX_SCAN_POSITIONS = 262144;
 
     public interface Access {
 

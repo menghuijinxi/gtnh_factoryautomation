@@ -1,7 +1,10 @@
 package dev.gtnh.factoryautomation.gui;
 
+import java.io.File;
+import java.util.List;
 import java.util.function.Consumer;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.inventory.GuiContainer;
@@ -21,6 +24,8 @@ import dev.gtnh.factoryautomation.network.WirelessSnapshot;
 public final class GuiWireless extends GuiContainer {
 
     private final Consumer<WirelessRequest> sender;
+    private final WirelessSearchHistory history;
+    private final WirelessCatalog catalog = new WirelessCatalog(WirelessNameSearch::matches);
     private GuiTextField search;
     private GuiTextField number;
     private GuiTextField name;
@@ -45,12 +50,17 @@ public final class GuiWireless extends GuiContainer {
     private String serverName = "";
 
     public GuiWireless() {
-        this(WirelessNetwork::request);
+        this(WirelessNetwork::request, HistoryHolder.history);
     }
 
     public GuiWireless(Consumer<WirelessRequest> sender) {
+        this(sender, new WirelessSearchHistory(null));
+    }
+
+    GuiWireless(Consumer<WirelessRequest> sender, WirelessSearchHistory history) {
         super(new ContainerWireless());
         this.sender = sender;
+        this.history = history;
         xSize = 300;
         ySize = 278;
     }
@@ -61,7 +71,7 @@ public final class GuiWireless extends GuiContainer {
 
     @Override
     public void initGui() {
-        String query = search == null ? "" : search.getText();
+        String query = search == null ? history.query() : search.getText();
         String editedNumber = number == null ? "" : number.getText();
         String editedName = name == null ? "" : name.getText();
         super.initGui();
@@ -98,10 +108,18 @@ public final class GuiWireless extends GuiContainer {
     }
 
     public void receive(WirelessSnapshot message) {
-        if (message.window != inventorySlots.windowId || !message.search.equals(search.getText())) return;
+        if (message.window != inventorySlots.windowId || search == null) return;
+        if (message.catalog) {
+            if (!catalog.accept(message)) return;
+            ticks = 0;
+            // A partial refresh must not erase the last complete page or expose more than six GUI rows.
+            message.rows.clear();
+            if (snapshot != null) message.rows.addAll(snapshot.rows);
+            message.total = snapshot == null ? 0 : snapshot.total;
+        }
         boolean networkChanged = initializedFields && !message.network.equals(fieldsNetwork);
         snapshot = message;
-        page = message.page;
+        if (!message.catalog && !catalog.ready()) page = message.page;
         String receivedNumber = message.number == 0 ? "" : Integer.toString(message.number);
         if (!initializedFields || networkChanged
             || number.getText()
@@ -116,7 +134,35 @@ public final class GuiWireless extends GuiContainer {
         serverNumber = receivedNumber;
         serverName = message.name;
         if (networkChanged) joinNetwork = "";
+        filterRows();
+        if (message.catalog && catalog.loading()) requestCatalogPage();
+        else if (!message.catalog) refreshCatalog();
+        else ticks = 0;
+    }
+
+    private void filterRows() {
+        if (snapshot != null && catalog.ready()) {
+            List<WirelessSnapshot.Row> filtered = catalog.search(search.getText());
+            snapshot.total = filtered.size();
+            page = Math.max(0, Math.min(page, Math.max(0, (filtered.size() - 1) / WirelessSnapshot.PAGE_SIZE)));
+            snapshot.page = page;
+            snapshot.rows.clear();
+            int start = page * WirelessSnapshot.PAGE_SIZE;
+            snapshot.rows
+                .addAll(filtered.subList(start, Math.min(start + WirelessSnapshot.PAGE_SIZE, filtered.size())));
+        }
         refreshButtons();
+    }
+
+    private void refreshCatalog() {
+        ticks = 0;
+        catalog.begin();
+        requestCatalogPage();
+    }
+
+    private void requestCatalogPage() {
+        sender.accept(
+            new WirelessRequest(inventorySlots.windowId, WirelessRequest.CATALOG, catalog.page(), "", "", 0, ""));
     }
 
     private void refreshButtons() {
@@ -194,7 +240,9 @@ public final class GuiWireless extends GuiContainer {
         search.updateCursorCounter();
         number.updateCursorCounter();
         name.updateCursorCounter();
-        if (++ticks % 20 == 0) send(WirelessRequest.LIST, "");
+        if (++ticks >= (catalog.loading() ? 100 : 20)) {
+            refreshCatalog();
+        }
     }
 
     @Override
@@ -219,7 +267,7 @@ public final class GuiWireless extends GuiContainer {
             } else send(WirelessRequest.BIND, row.network);
         } else if (button == previous || button == next) {
             page += button == previous ? -1 : 1;
-            send(WirelessRequest.LIST, "");
+            filterRows();
         } else if (button == save) {
             send(WirelessRequest.RENAME, "");
         } else if (button == join && !joinNetwork.isEmpty()) {
@@ -256,9 +304,10 @@ public final class GuiWireless extends GuiContainer {
         consumed |= name.textboxKeyTyped(typed, key);
         if (!oldSearch.equals(search.getText())) {
             page = 0;
-            snapshot = null;
-            refreshButtons();
-            send(WirelessRequest.LIST, "");
+            history.remember(search.getText());
+            deleteNetwork = "";
+            joinNetwork = "";
+            filterRows();
         }
         if (!consumed && !search.isFocused() && !number.isFocused() && !name.isFocused()) super.keyTyped(typed, key);
     }
@@ -273,6 +322,8 @@ public final class GuiWireless extends GuiContainer {
 
     @Override
     public void onGuiClosed() {
+        if (search != null) history.remember(search.getText());
+        history.save();
         Keyboard.enableRepeatEvents(false);
         super.onGuiClosed();
     }
@@ -395,5 +446,11 @@ public final class GuiWireless extends GuiContainer {
             0xB8DDB5);
         String count = (page + 1) + " / " + pages + "  (" + snapshot.total + ")";
         fontRendererObj.drawString(count, (xSize - fontRendererObj.getStringWidth(count)) / 2, 264, 0xFFFFFF);
+    }
+
+    private static final class HistoryHolder {
+
+        private static final WirelessSearchHistory history = new WirelessSearchHistory(
+            new File(Minecraft.getMinecraft().mcDataDir, "config/factoryautomation-client.cfg"));
     }
 }

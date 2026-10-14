@@ -252,15 +252,20 @@ public final class WirelessRuntime {
     public static List<NetworkDirectory.Entry> visibleEntries(TileNetworkAccessPoint point, EntityPlayer player,
         String search) {
         List<NetworkDirectory.Entry> entries = new ArrayList<>();
-        for (NetworkDirectory.Entry entry : visibleEntries(player, search)) {
-            if (entry.id.equals(point.network()) || point.mayJoin(entry.id, player)
-                .isEmpty()
-                || WirelessNetworkData.get()
-                    .directory()
-                    .resolve(entry.id) == null && pointCount(entry.id) == 0)
-                entries.add(entry);
+        for (NetworkDirectory.Entry entry : WirelessNetworkData.get()
+            .directory()
+            .entries()) {
+            if (visible(point, player, entry)) entries.add(entry);
         }
-        return entries;
+        return NetworkDirectory.search(entries, search);
+    }
+
+    public static boolean visible(TileNetworkAccessPoint point, EntityPlayer player, NetworkDirectory.Entry entry) {
+        return visible(entry, player) && (entry.id.equals(point.network()) || point.mayJoin(entry.id, player)
+            .isEmpty()
+            || WirelessNetworkData.get()
+                .directory()
+                .resolve(entry.id) == null && pointCount(entry.id) == 0);
     }
 
     public static WirelessBinding binding(TileEntity tile) {

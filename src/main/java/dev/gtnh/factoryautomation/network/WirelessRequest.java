@@ -15,6 +15,7 @@ public final class WirelessRequest implements IMessage {
     public static final int DELETE = 5;
     public static final int JOIN = 6;
     public static final int OPEN_SELECTOR = 7;
+    public static final int CATALOG = 8;
     public int window;
     public int action;
     public int page;
@@ -26,7 +27,11 @@ public final class WirelessRequest implements IMessage {
     public WirelessRequest() {}
 
     public static WirelessRequest coalesce(WirelessRequest previous, WirelessRequest next) {
-        return next.action == LIST && previous != null && previous.action != LIST ? previous : next;
+        return lists(next.action) && previous != null && !lists(previous.action) ? previous : next;
+    }
+
+    public static boolean lists(int action) {
+        return action == LIST || action == CATALOG;
     }
 
     public WirelessRequest(int window, int action, int page, String search, String network, int number, String name) {

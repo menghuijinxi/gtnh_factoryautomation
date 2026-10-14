@@ -312,6 +312,12 @@ public class WirelessPermissionsTest {
         WirelessSnapshot search = container.handle(new WirelessRequest(0, WirelessRequest.LIST, 20, "其他", "", 0, ""));
         assertEquals(0, search.total);
         assertEquals(0, search.page);
+        WirelessSnapshot catalog = container.handle(new WirelessRequest(0, WirelessRequest.CATALOG, 0, "", "", 0, ""));
+        assertTrue(catalog.catalog);
+        assertEquals(3, catalog.total);
+        assertFalse(
+            catalog.rows.stream()
+                .anyMatch(row -> row.network.equals(foreign.id.toString())));
         TileWirelessEnergyReceiver receiver = receiver(3);
         WirelessSnapshot deviceList = new ContainerWireless(teammate, receiver)
             .handle(request(WirelessRequest.LIST, "", 0, ""));
@@ -365,6 +371,35 @@ public class WirelessPermissionsTest {
             2,
             data.directory()
                 .pointCount(replacement.id));
+    }
+
+    @Test
+    public void catalogPagesHaveStableBoundariesAndRecheckPermissionsBeforeSendingRows() throws Exception {
+        for (int i = 0; i < 128; i++) data.directory()
+            .create(placer.getUniqueID());
+        NetworkDirectory.Entry remote = data.directory()
+            .create(placer.getUniqueID());
+        FakeGrid remoteGrid = new FakeGrid();
+        point(1, remote.id, placer, remoteGrid);
+        TileWirelessEnergyReceiver receiver = receiver(3);
+        ContainerWireless container = new ContainerWireless(teammate, receiver);
+        WirelessSnapshot first = container.handle(new WirelessRequest(0, WirelessRequest.CATALOG, 0, "", "", 0, ""));
+        assertEquals(130, first.total);
+        assertEquals(128, first.rows.size());
+        remoteGrid.secure();
+        // A newly allocated number belongs to the next refresh, so it cannot shift this refresh's pages.
+        data.directory()
+            .create(placer.getUniqueID());
+        WirelessSnapshot second = container.handle(new WirelessRequest(0, WirelessRequest.CATALOG, 1, "", "", 0, ""));
+        assertEquals(130, second.total);
+        assertEquals(1, second.rows.size());
+        assertEquals(129, second.rows.get(0).number);
+        assertFalse(
+            second.rows.stream()
+                .anyMatch(row -> row.network.equals(remote.id.toString())));
+        WirelessSnapshot refreshed = container
+            .handle(new WirelessRequest(0, WirelessRequest.CATALOG, 0, "", "", 0, ""));
+        assertEquals(130, refreshed.total);
     }
 
     @Test

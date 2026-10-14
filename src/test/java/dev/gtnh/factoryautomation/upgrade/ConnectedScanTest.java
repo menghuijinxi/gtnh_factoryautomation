@@ -3,6 +3,7 @@ package dev.gtnh.factoryautomation.upgrade;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -64,6 +65,75 @@ public class ConnectedScanTest {
             UpgradeException.class,
             () -> ConnectedScan.scan(origin, access(group), 1, 32));
         assertEquals(UpgradeFailure.TOO_LARGE, e.failure);
+    }
+
+    @Test
+    public void enlargedBlockLimitScansAnEntireLargeMachineAndRejectsOverflow() throws Exception {
+        Set<BlockPos> group = new HashSet<>();
+        for (int x = 0; x < 32; x++) {
+            for (int y = 0; y < 32; y++) {
+                for (int z = 0; z < 16; z++) group.add(new BlockPos(x, origin.y + y, z));
+            }
+        }
+        assertEquals(UpgradeService.MAX_BLOCKS, group.size());
+        assertEquals(
+            group,
+            new HashSet<>(
+                ConnectedScan.scan(origin, access(group), UpgradeService.MAX_BLOCKS, UpgradeService.MAX_RADIUS)));
+        group.add(new BlockPos(32, origin.y, 0));
+        assertEquals(
+            UpgradeFailure.TOO_LARGE,
+            assertThrows(
+                UpgradeException.class,
+                () -> ConnectedScan
+                    .scan(origin, access(group), UpgradeService.MAX_BLOCKS, UpgradeService.MAX_RADIUS)).failure);
+    }
+
+    @Test
+    public void enlargedExtentIncludesDistantEdgesAndRejectsOverflow() throws Exception {
+        Set<BlockPos> group = new HashSet<>();
+        for (int offset = 0; offset <= UpgradeService.MAX_RADIUS; offset++) {
+            group.add(new BlockPos(offset, origin.y, 0));
+            group.add(new BlockPos(0, origin.y, -offset));
+        }
+        assertEquals(
+            group,
+            new HashSet<>(
+                ConnectedScan.scan(origin, access(group), UpgradeService.MAX_BLOCKS, UpgradeService.MAX_RADIUS)));
+        group.add(new BlockPos(UpgradeService.MAX_RADIUS + 1, origin.y, 0));
+        assertEquals(
+            UpgradeFailure.TOO_FAR,
+            assertThrows(
+                UpgradeException.class,
+                () -> ConnectedScan
+                    .scan(origin, access(group), UpgradeService.MAX_BLOCKS, UpgradeService.MAX_RADIUS)).failure);
+    }
+
+    @Test
+    public void enlargedWorkBudgetScansLargeMachinesWithGaps() throws Exception {
+        Set<BlockPos> group = new HashSet<>();
+        for (int x = 0; x < 64; x++) {
+            for (int z = 0; z < 64; z++) group.add(new BlockPos(x * 2, origin.y, z * 2));
+        }
+        int[] inspected = { 0 };
+        ConnectedScan.Access recording = new ConnectedScan.Access() {
+
+            @Override
+            public boolean loaded(BlockPos p) {
+                inspected[0]++;
+                return true;
+            }
+
+            @Override
+            public boolean matches(BlockPos p) {
+                return group.contains(p);
+            }
+        };
+        assertEquals(
+            group,
+            new HashSet<>(
+                ConnectedScan.scan(origin, recording, UpgradeService.MAX_BLOCKS, UpgradeService.MAX_RADIUS, 2)));
+        assertTrue(inspected[0] > 32768);
     }
 
     @Test
@@ -201,12 +271,15 @@ public class ConnectedScanTest {
 
             @Override
             public boolean matches(BlockPos p) {
-                return p.x % 8 == 0 && p.y % 8 == 0 && p.z % 8 == 0 && p.within(origin, 24);
+                return p.x % 8 == 0 && p.y % 8 == 0 && p.z % 8 == 0 && p.within(origin, 64);
             }
         };
         assertEquals(
             UpgradeFailure.SCAN_LIMIT,
-            assertThrows(UpgradeException.class, () -> ConnectedScan.scan(origin, sparse, 512, 32, 8)).failure);
+            assertThrows(
+                UpgradeException.class,
+                () -> ConnectedScan
+                    .scan(origin, sparse, UpgradeService.MAX_BLOCKS, UpgradeService.MAX_RADIUS, 8)).failure);
         assertEquals(ConnectedScan.MAX_SCAN_POSITIONS, inspected[0]);
     }
 

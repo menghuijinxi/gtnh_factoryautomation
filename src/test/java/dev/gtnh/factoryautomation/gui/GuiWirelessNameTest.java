@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -118,6 +119,53 @@ public class GuiWirelessNameTest {
         assertEquals("主网络", fixture.last().name);
     }
 
+    @Test
+    public void typingAndClearingSearchKeepHeaderControlsAndNameDraftVisible() throws Exception {
+        Fixture fixture = new Fixture();
+        String id = UUID.randomUUID()
+            .toString();
+        fixture.gui.receive(fixture.snapshot(id, 5, "旧名称"));
+        fixture.name.setText("未保存的名字");
+        fixture.search.setFocused(true);
+        fixture.type('b', 0);
+        WirelessSnapshot unchanged = (WirelessSnapshot) get(GuiWireless.class, fixture.gui, "snapshot");
+        assertEquals(id, unchanged.network);
+        assertTrue(((GuiButton) get(GuiWireless.class, fixture.gui, "save")).visible);
+        assertTrue(((GuiButton) get(GuiWireless.class, fixture.gui, "save")).enabled);
+        assertEquals("未保存的名字", fixture.name.getText());
+        fixture.type('\b', Keyboard.KEY_BACK);
+        assertEquals("", fixture.search.getText());
+        assertEquals(id, ((WirelessSnapshot) get(GuiWireless.class, fixture.gui, "snapshot")).network);
+    }
+
+    @Test
+    public void catalogSearchFiltersLocallyKeepsQueryAndRejectsAnotherDevicesReply() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.gui.receive(fixture.snapshot("current", 5, "主网络"));
+        WirelessSnapshot catalog = fixture.snapshot("current", 5, "主网络");
+        catalog.catalog = true;
+        catalog.total = 2;
+        catalog.rows.add(new WirelessSnapshot.Row(5, "宝储", "storage", "online", 1, 1, false, true, 12, 32));
+        catalog.rows.add(new WirelessSnapshot.Row(6, "矿石处理", "ores", "online"));
+        fixture.gui.receive(catalog);
+        int requests = fixture.requests.size();
+        fixture.search.setFocused(true);
+        fixture.type('宝', 0);
+        WirelessSnapshot view = (WirelessSnapshot) get(GuiWireless.class, fixture.gui, "snapshot");
+        assertEquals(1, view.total);
+        assertEquals("storage", view.rows.get(0).network);
+        assertEquals(12, view.rows.get(0).usedChannels);
+        assertEquals(requests, fixture.requests.size());
+        WirelessSnapshot foreign = fixture.snapshot("other", 9, "另一个设备");
+        foreign.window++;
+        fixture.gui.receive(foreign);
+        assertEquals("current", view.network);
+        assertEquals("宝", fixture.search.getText());
+        fixture.type('\b', Keyboard.KEY_BACK);
+        assertEquals(2, view.total);
+        assertEquals(requests, fixture.requests.size());
+    }
+
     private static final class Fixture {
 
         final List<WirelessRequest> requests = new ArrayList<>();
@@ -157,7 +205,27 @@ public class GuiWirelessNameTest {
         void type(char typed, int key) throws Exception {
             Method method = GuiWireless.class.getDeclaredMethod("keyTyped", char.class, int.class);
             method.setAccessible(true);
-            method.invoke(gui, typed, key);
+            if (key != Keyboard.KEY_BACK) {
+                method.invoke(gui, typed, key);
+                return;
+            }
+            // Vanilla Backspace checks Ctrl; provide only an empty key-state buffer, without a native window.
+            Field created = Keyboard.class.getDeclaredField("created");
+            Field buffer = Keyboard.class.getDeclaredField("keyDownBuffer");
+            created.setAccessible(true);
+            buffer.setAccessible(true);
+            Object previousCreated = created.get(null);
+            ByteBuffer keys = (ByteBuffer) buffer.get(null);
+            byte[] previousKeys = new byte[keys.capacity()];
+            for (int i = 0; i < previousKeys.length; i++) previousKeys[i] = keys.get(i);
+            try {
+                created.setBoolean(null, true);
+                for (int i = 0; i < previousKeys.length; i++) keys.put(i, (byte) 0);
+                method.invoke(gui, typed, key);
+            } finally {
+                created.set(null, previousCreated);
+                for (int i = 0; i < previousKeys.length; i++) keys.put(i, previousKeys[i]);
+            }
         }
 
         void save() throws Exception {
@@ -177,6 +245,12 @@ public class GuiWirelessNameTest {
         Field field = type.getDeclaredField(name);
         field.setAccessible(true);
         field.set(object, value);
+    }
+
+    private static Object get(Class<?> type, Object object, String name) throws Exception {
+        Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(object);
     }
 
     private static <T> T allocate(Class<T> type) throws Exception {

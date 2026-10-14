@@ -15,8 +15,8 @@ import dev.gtnh.factoryautomation.item.ToolSettings;
 
 public final class UpgradeService {
 
-    public static final int MAX_BLOCKS = 512;
-    public static final int MAX_RADIUS = 32;
+    public static final int MAX_BLOCKS = 16384;
+    public static final int MAX_RADIUS = 256;
     private final GregTechUpgradeDetector detector;
 
     public UpgradeService(GregTechUpgradeDetector detector) {

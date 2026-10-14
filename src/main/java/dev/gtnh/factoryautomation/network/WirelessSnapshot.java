@@ -10,6 +10,8 @@ import io.netty.buffer.ByteBuf;
 public final class WirelessSnapshot implements IMessage {
 
     public static final int PAGE_SIZE = 6;
+    public static final int CATALOG_PAGE_SIZE = 128;
+    public boolean catalog;
     public int window;
     public int page;
     public int total;
@@ -32,6 +34,7 @@ public final class WirelessSnapshot implements IMessage {
     public void fromBytes(ByteBuf buffer) {
         window = buffer.readInt();
         page = buffer.readInt();
+        catalog = buffer.readBoolean();
         total = buffer.readInt();
         number = buffer.readInt();
         accessPoints = buffer.readInt();
@@ -48,7 +51,8 @@ public final class WirelessSnapshot implements IMessage {
         search = ByteBufUtils.readUTF8String(buffer);
         rows.clear();
         int count = buffer.readUnsignedByte();
-        if (count > PAGE_SIZE) throw new IllegalArgumentException("Wireless snapshot exceeds page size");
+        if (count > (catalog ? CATALOG_PAGE_SIZE : PAGE_SIZE))
+            throw new IllegalArgumentException("Wireless snapshot exceeds page size");
         for (int i = 0; i < count; i++) {
             rows.add(
                 new Row(
@@ -69,6 +73,7 @@ public final class WirelessSnapshot implements IMessage {
     public void toBytes(ByteBuf buffer) {
         buffer.writeInt(window);
         buffer.writeInt(page);
+        buffer.writeBoolean(catalog);
         buffer.writeInt(total);
         buffer.writeInt(number);
         buffer.writeInt(accessPoints);

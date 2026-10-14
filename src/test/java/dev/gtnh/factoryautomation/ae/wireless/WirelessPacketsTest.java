@@ -23,6 +23,10 @@ public class WirelessPacketsTest {
         back.action = WirelessRequest.RETURN_HATCH;
         assertSame(back, WirelessRequest.coalesce(back, list));
         assertSame(back, WirelessRequest.coalesce(bind, back));
+        WirelessRequest catalog = new WirelessRequest();
+        catalog.action = WirelessRequest.CATALOG;
+        assertSame(bind, WirelessRequest.coalesce(bind, catalog));
+        assertSame(catalog, WirelessRequest.coalesce(list, catalog));
     }
 
     @Test
@@ -120,6 +124,29 @@ public class WirelessPacketsTest {
             assertTrue(loaded.rows.get(1).canDelete);
             assertFalse(loaded.rows.get(1).canJoin);
             assertEquals("待删除", loaded.rows.get(1).name);
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    public void catalogPacketCarriesABoundedBatchBeyondTheSixDisplayedRows() {
+        WirelessSnapshot original = new WirelessSnapshot();
+        original.catalog = true;
+        original.page = 2;
+        original.total = 500;
+        for (int i = 0; i < WirelessSnapshot.CATALOG_PAGE_SIZE; i++)
+            original.rows.add(new WirelessSnapshot.Row(257 + i, "编号" + i, "network" + i, "online"));
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            original.toBytes(buffer);
+            WirelessSnapshot loaded = new WirelessSnapshot();
+            loaded.fromBytes(buffer);
+            assertTrue(loaded.catalog);
+            assertEquals(128, loaded.rows.size());
+            assertEquals(2, loaded.page);
+            assertEquals(500, loaded.total);
+            assertEquals("编号127", loaded.rows.get(127).name);
         } finally {
             buffer.release();
         }
