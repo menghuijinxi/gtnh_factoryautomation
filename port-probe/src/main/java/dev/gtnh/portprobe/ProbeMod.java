@@ -78,6 +78,14 @@ public final class ProbeMod {
             "general",
             true,
             "Log HTTP detection and requests, at most once per second per log type.");
+        ProbeSettings.presentationImageCacheMiB = config.getInt(
+            "imageCacheMiB",
+            "presentations",
+            1024,
+            16,
+            65536,
+            "PNG disk cache budget in MiB. Least recently used images are reclaimed and requested again on demand. "
+                + "Names, descriptions and player preferences are retained. Restart required.");
         excludedIds = new HashSet<>(
             Arrays.asList(
                 config.getStringList(
@@ -189,7 +197,7 @@ public final class ProbeMod {
             Object save = invoke(world, "getSaveHandler", "func_72860_G", new Class<?>[0]);
             File directory = (File) invoke(save, "getWorldDirectory", "func_75765_b", new Class<?>[0]);
             webAuth = WebAuth.configure(game, directory.toPath());
-            dev.gtnh.portprobe.api.web.WebPresentation.start(directory.toPath());
+            dev.gtnh.portprobe.api.web.WebPresentation.start(game);
             dev.gtnh.portprobe.api.web.WebOrders.start(directory.toPath());
             dev.gtnh.portprobe.api.web.WebRecipes.start();
             // Native client presentations supply names, tooltips and icons; no server resource adapters run.

@@ -7,11 +7,12 @@ import org.apache.logging.log4j.Logger;
 
 public final class ProbeSettings {
 
-    public static final String VERSION = "0.7.12";
+    public static final String VERSION = "0.7.16";
     public static final Logger LOG = LogManager.getLogger("SinglePortHttpProbe");
     public static volatile boolean enabled = true;
     public static volatile boolean logRequests = true;
     public static volatile int downloadBytesPerSecond = 2 * 1024 * 1024;
+    public static volatile int presentationImageCacheMiB = 1024;
     private static final AtomicLong lastDetectionLog = new AtomicLong();
     private static final AtomicLong lastRequestLog = new AtomicLong();
     private static final AtomicLong lastTlsLog = new AtomicLong();

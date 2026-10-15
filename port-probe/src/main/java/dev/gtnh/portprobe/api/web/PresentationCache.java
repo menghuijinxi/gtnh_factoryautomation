@@ -30,22 +30,27 @@ public final class PresentationCache {
         public final UUID player;
         public final String image;
         public final PresentationData data;
+        private final boolean publicItem;
 
-        Entry(UUID player, String image, PresentationData data) {
+        Entry(UUID player, String image, PresentationData data, boolean publicItem) {
             this.player = player;
             this.image = image;
             this.data = data;
+            this.publicItem = publicItem;
         }
     }
 
     private final Path directory;
     private final long capacity;
+    private final long compactThreshold;
+    private long nextCompaction;
     private long size;
     private final Map<UUID, Boolean> enabled = new HashMap<>();
     private final Map<UUID, Map<String, Entry>> players = new HashMap<>();
     private final Map<String, Entry> shared = new HashMap<>();
     private final Map<String, java.util.LinkedHashMap<UUID, Entry>> sharedSources = new HashMap<>();
     private final Set<String> images = new HashSet<>();
+    private final java.util.LinkedHashMap<String, Long> imageSizes = new java.util.LinkedHashMap<>(64, .75F, true);
     private final java.util.LinkedHashMap<String, byte[]> imageMemory = new java.util.LinkedHashMap<>(64, .75F, true);
     private int memoryBytes;
 
@@ -62,9 +67,15 @@ public final class PresentationCache {
         }
     }
 
-    public PresentationCache(Path world, long capacity) throws IOException {
-        this.directory = world.resolve("data/singleport-presentations");
+    public PresentationCache(Path game, long capacity) throws IOException {
+        this(game, capacity, 67108864);
+    }
+
+    PresentationCache(Path game, long capacity, long compactThreshold) throws IOException {
+        this.directory = game.resolve("cache/singleport-presentations");
         this.capacity = capacity;
+        this.compactThreshold = compactThreshold;
+        this.nextCompaction = compactThreshold;
         Files.createDirectories(directory.resolve("images"));
         try (java.nio.file.DirectoryStream<Path> files = Files
             .newDirectoryStream(directory.resolve("images"), "*.png")) {
@@ -74,36 +85,54 @@ public final class PresentationCache {
                     .replaceFirst("\\.png$", "");
                 if (PresentationData.validHash(hash) && Files.size(file) <= PresentationData.MAX_PNG) {
                     images.add(hash);
-                    size += Files.size(file);
+                    long bytes = Files.size(file);
+                    imageSizes.put(hash, bytes);
+                    size += bytes;
                 }
             }
         }
+        // File timestamps retain approximate recency across restarts; reads update the in-memory order.
+        java.util.List<String> ordered = new java.util.ArrayList<>(images);
+        Map<String, Long> modified = new HashMap<>();
+        for (String hash : ordered) modified.put(
+            hash,
+            Files.getLastModifiedTime(imagePath(hash))
+                .toMillis());
+        ordered.sort(java.util.Comparator.comparingLong(modified::get));
+        imageSizes.clear();
+        for (String hash : ordered) imageSizes.put(hash, Files.size(imagePath(hash)));
         Path journal = directory.resolve("index.jsonl");
         if (Files.exists(journal)) {
             // Ignore an incomplete final record left by a terminated process.
-            try (java.io.RandomAccessFile reader = new java.io.RandomAccessFile(journal.toFile(), "rw")) {
-                long complete = 0;
-                for (String line; (line = reader.readLine()) != null;) {
-                    long next = reader.getFilePointer();
-                    reader.seek(next - 1);
-                    if (reader.read() != '\n') {
-                        reader.setLength(complete);
-                        break;
+            long complete = 0, position = 0;
+            try (java.io.InputStream reader = Files.newInputStream(journal)) {
+                java.io.ByteArrayOutputStream line = new java.io.ByteArrayOutputStream();
+                byte[] block = new byte[32768];
+                for (int count; (count = reader.read(block)) != -1;) {
+                    for (int i = 0; i < count; i++) {
+                        position++;
+                        if (block[i] == '\n') {
+                            if (line.size() > 16384) throw new IOException("presentation_index_too_large");
+                            try {
+                                restore(
+                                    new JsonParser().parse(new String(line.toByteArray(), StandardCharsets.UTF_8))
+                                        .getAsJsonObject());
+                            } catch (RuntimeException invalid) {
+                                throw new IOException("presentation_index_invalid", invalid);
+                            }
+                            line.reset();
+                            complete = position;
+                        } else if (line.size() <= 16384) line.write(block[i]);
                     }
-                    reader.seek(next);
-                    if (line.length() > 16384) throw new IOException("presentation_index_too_large");
-                    try {
-                        JsonObject record = new JsonParser()
-                            .parse(new String(line.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8))
-                            .getAsJsonObject();
-                        restore(record);
-                    } catch (RuntimeException invalid) {
-                        throw new IOException("presentation_index_invalid", invalid);
-                    }
-                    complete = next;
                 }
             }
+            if (complete != position) try (java.nio.channels.SeekableByteChannel writer = Files
+                .newByteChannel(journal, StandardOpenOption.WRITE)) {
+                    writer.truncate(complete);
+                }
         }
+        if (Files.exists(journal) && Files.size(journal) >= compactThreshold) compact();
+        makeRoom(0);
     }
 
     public synchronized boolean enabled(UUID player) {
@@ -112,19 +141,19 @@ public final class PresentationCache {
 
     public synchronized Entry own(UUID player, String key) {
         Map<String, Entry> entries = players.get(player);
-        return entries == null ? null : entries.get(key);
+        return availableImage(entries == null ? null : entries.get(key));
     }
 
     public synchronized Entry shared(String key) {
-        return shared.get(key);
+        return availableImage(shared.get(key));
     }
 
     public synchronized Entry shared(String key, UUID excludedPlayer) {
         Entry selected = shared.get(key);
-        if (selected == null || !selected.player.equals(excludedPlayer)) return selected;
+        if (selected == null || !selected.player.equals(excludedPlayer)) return availableImage(selected);
         Map<UUID, Entry> sources = sharedSources.get(key);
         if (sources != null)
-            for (Entry entry : sources.values()) if (!entry.player.equals(excludedPlayer)) return entry;
+            for (Entry entry : sources.values()) if (!entry.player.equals(excludedPlayer)) return availableImage(entry);
         return null;
     }
 
@@ -132,11 +161,39 @@ public final class PresentationCache {
         return images.contains(hash);
     }
 
+    public synchronized void usedImage(String hash) {
+        imageSizes.get(hash);
+    }
+
     public synchronized Entry sharedImage(String key, UUID excludedPlayer) {
         Map<UUID, Entry> sources = sharedSources.get(key);
         if (sources != null) for (Entry entry : sources.values())
-            if (!entry.player.equals(excludedPlayer) && !entry.image.isEmpty()) return entry;
+            if (!entry.player.equals(excludedPlayer) && images.contains(entry.image)) return entry;
         return null;
+    }
+
+    private Entry availableImage(Entry entry) {
+        return entry == null || entry.image.isEmpty() || images.contains(entry.image) ? entry
+            : new Entry(entry.player, "", entry.data, entry.publicItem);
+    }
+
+    private Path imagePath(String hash) {
+        return directory.resolve("images/" + hash + ".png");
+    }
+
+    /** Reclaim PNGs only. Their names/descriptions and provider preferences remain available. */
+    private synchronized void makeRoom(long incoming) throws IOException {
+        if (incoming > capacity) throw new IOException("presentation_cache_full");
+        while (size + incoming > capacity && !imageSizes.isEmpty()) {
+            String oldest = imageSizes.keySet()
+                .iterator()
+                .next();
+            Files.deleteIfExists(imagePath(oldest));
+            size -= imageSizes.remove(oldest);
+            images.remove(oldest);
+            byte[] memory = imageMemory.remove(oldest);
+            if (memory != null) memoryBytes -= memory.length;
+        }
     }
 
     /** Text is independent of rendering, but updating it must retain the player's previous PNG. */
@@ -179,8 +236,8 @@ public final class PresentationCache {
             throw new IOException("invalid_presentation");
         if (!hasImage(image)) {
             validatePng(png, image);
-            if (size + png.length > capacity) throw new IOException("presentation_cache_full");
-            Path target = directory.resolve("images/" + image + ".png");
+            makeRoom(png.length);
+            Path target = imagePath(image);
             Path temporary = directory.resolve("images/" + image + ".tmp");
             Files.write(temporary, png);
             try {
@@ -190,6 +247,7 @@ public final class PresentationCache {
             }
             synchronized (this) {
                 images.add(image);
+                imageSizes.put(image, (long) png.length);
                 size += png.length;
             }
         }
@@ -208,25 +266,22 @@ public final class PresentationCache {
         }
     }
 
-    public byte[] image(String hash) throws IOException {
+    public synchronized byte[] image(String hash) throws IOException {
         if (!hasImage(hash)) throw new IOException("icon_unavailable");
-        synchronized (this) {
-            byte[] cached = imageMemory.get(hash);
-            if (cached != null) return cached;
-        }
-        Path path = directory.resolve("images/" + hash + ".png");
+        imageSizes.get(hash);
+        byte[] cached = imageMemory.get(hash);
+        if (cached != null) return cached;
+        Path path = imagePath(hash);
         if (Files.size(path) > PresentationData.MAX_PNG) throw new IOException("icon_unavailable");
         byte[] bytes = Files.readAllBytes(path);
-        synchronized (this) {
-            if (!imageMemory.containsKey(hash)) {
-                imageMemory.put(hash, bytes);
-                memoryBytes += bytes.length;
-                while (memoryBytes > 8388608) {
-                    String oldest = imageMemory.keySet()
-                        .iterator()
-                        .next();
-                    memoryBytes -= imageMemory.remove(oldest).length;
-                }
+        if (!imageMemory.containsKey(hash)) {
+            imageMemory.put(hash, bytes);
+            memoryBytes += bytes.length;
+            while (memoryBytes > 8388608) {
+                String oldest = imageMemory.keySet()
+                    .iterator()
+                    .next();
+                memoryBytes -= imageMemory.remove(oldest).length;
             }
         }
         return bytes;
@@ -238,12 +293,63 @@ public final class PresentationCache {
 
     private void append(String records) throws IOException {
         Path journal = directory.resolve("index.jsonl");
-        if (Files.exists(journal) && Files.size(journal) > 67108864) throw new IOException("presentation_cache_full");
-        Files.write(
-            journal,
-            records.getBytes(StandardCharsets.UTF_8),
-            StandardOpenOption.CREATE,
-            StandardOpenOption.APPEND);
+        byte[] bytes = records.getBytes(StandardCharsets.UTF_8);
+        if (Files.exists(journal) && Files.size(journal) + bytes.length >= nextCompaction) compact();
+        Files.write(journal, bytes, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    }
+
+    /** The threshold triggers compaction, never rejection of a valid current catalog. */
+    private void compact() throws IOException {
+        java.util.List<SnapshotEntry> rows = new java.util.ArrayList<>();
+        Map<UUID, Boolean> preferences;
+        synchronized (this) {
+            preferences = new HashMap<>(enabled);
+            // Preserve each key's public source order, including its original preferred provider.
+            for (Map.Entry<String, java.util.LinkedHashMap<UUID, Entry>> sources : sharedSources.entrySet())
+                for (Entry entry : sources.getValue()
+                    .values()) rows.add(new SnapshotEntry(sources.getKey(), entry));
+            for (Map<String, Entry> entries : players.values()) for (Map.Entry<String, Entry> row : entries.entrySet())
+                if (!row.getValue().publicItem) rows.add(new SnapshotEntry(row.getKey(), row.getValue()));
+        }
+        Path temporary = directory.resolve("index.jsonl.tmp"), journal = directory.resolve("index.jsonl");
+        try (java.io.BufferedWriter writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
+            for (Map.Entry<UUID, Boolean> preference : preferences.entrySet()) {
+                JsonObject record = new JsonObject();
+                record.addProperty(
+                    "player",
+                    preference.getKey()
+                        .toString());
+                record.addProperty("enabled", preference.getValue());
+                writer.write(record.toString());
+                writer.newLine();
+            }
+            for (SnapshotEntry row : rows) {
+                JsonObject record = row.entry.data.json();
+                record.addProperty("player", row.entry.player.toString());
+                record.addProperty("key", row.key);
+                record.addProperty("image", row.entry.image);
+                record.addProperty("shared", row.entry.publicItem);
+                writer.write(record.toString());
+                writer.newLine();
+            }
+        }
+        try {
+            Files.move(temporary, journal, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+            Files.move(temporary, journal, StandardCopyOption.REPLACE_EXISTING);
+        }
+        nextCompaction = Math.max(compactThreshold, Files.size(journal) * 2);
+    }
+
+    private static final class SnapshotEntry {
+
+        final String key;
+        final Entry entry;
+
+        SnapshotEntry(String key, Entry entry) {
+            this.key = key;
+            this.entry = entry;
+        }
     }
 
     private void restore(JsonObject record) {
@@ -263,8 +369,13 @@ public final class PresentationCache {
                 .getAsString();
         if (!PresentationData.validHash(key) || !image.isEmpty() && !PresentationData.validHash(image))
             throw new IllegalArgumentException();
-        if (!image.isEmpty() && !images.contains(image)) return;
-        Entry entry = new Entry(player, image, PresentationData.parse(record));
+        // Eviction or a missing PNG must never discard translated/searchable text.
+        Entry entry = new Entry(
+            player,
+            image,
+            PresentationData.parse(record),
+            record.get("shared")
+                .getAsBoolean());
         players.computeIfAbsent(player, ignored -> new HashMap<>())
             .put(key, entry);
         Entry fallback = shared.get(key);
@@ -273,6 +384,19 @@ public final class PresentationCache {
             sharedSources.computeIfAbsent(key, ignored -> new java.util.LinkedHashMap<>())
                 .put(player, entry);
             if (fallback == null || fallback.player.equals(player)) shared.put(key, entry);
+        } else {
+            java.util.LinkedHashMap<UUID, Entry> sources = sharedSources.get(key);
+            if (sources != null) {
+                sources.remove(player);
+                if (sources.isEmpty()) {
+                    sharedSources.remove(key);
+                    shared.remove(key);
+                } else shared.put(
+                    key,
+                    sources.values()
+                        .iterator()
+                        .next());
+            }
         }
     }
 

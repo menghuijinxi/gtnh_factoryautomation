@@ -38,7 +38,7 @@ public final class WebPresentation implements AutoCloseable {
     private long demandSequence;
     private boolean closed;
 
-    private WebPresentation(Path world) {
+    private WebPresentation(Path game) {
         imageIo = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(256), runnable -> {
             Thread thread = new Thread(runnable, "SinglePortPresentationImages");
             thread.setDaemon(true);
@@ -51,8 +51,14 @@ public final class WebPresentation implements AutoCloseable {
         });
         io.execute(() -> {
             try {
-                cache = new PresentationCache(world, 134217728);
-                dev.gtnh.portprobe.ProbeSettings.LOG.info("Player-provided item cache ready; uploads are opt-in");
+                cache = new PresentationCache(
+                    game,
+                    dev.gtnh.portprobe.ProbeSettings.presentationImageCacheMiB * 1048576L);
+                dev.gtnh.portprobe.ProbeSettings.LOG.info(
+                    "Player-provided item cache ready at {}; PNG budget={} MiB with automatic reclamation; uploads are opt-in",
+                    game.resolve("cache/singleport-presentations")
+                        .toAbsolutePath(),
+                    dev.gtnh.portprobe.ProbeSettings.presentationImageCacheMiB);
             } catch (Exception failure) {
                 dev.gtnh.portprobe.ProbeSettings.LOG.error(
                     "Player item cache could not start; default names and placeholders remain available",
@@ -61,9 +67,10 @@ public final class WebPresentation implements AutoCloseable {
         });
     }
 
-    public static void start(Path world) {
+    /** The root is the server game directory, not a world/save directory. */
+    public static void start(Path game) {
         if (active != null) active.close();
-        active = new WebPresentation(world);
+        active = new WebPresentation(game);
     }
 
     public static boolean available() {
@@ -144,6 +151,7 @@ public final class WebPresentation implements AutoCloseable {
                         Map<String, Long> images = imageAccess
                             .computeIfAbsent(player, ignored -> new LinkedHashMap<>());
                         String hash = icon.substring("/api/v1/icons/".length());
+                        if (cache != null) cache.usedImage(hash);
                         if (images.size() >= 8192 && !images.containsKey(hash)) images.remove(
                             images.keySet()
                                 .iterator()
@@ -325,6 +333,9 @@ public final class WebPresentation implements AutoCloseable {
                 return;
             }
             if (action.equals("poll")) {
+                if (!provider.writing && provider.task != null
+                    && !provider.task.demand.publicItem
+                    && !allowed(player, provider.task.demand.key, now)) provider.task = null;
                 if (!provider.writing && provider.task == null
                     && provider.preferText
                     && textBatch(provider, reply, now)) {
@@ -336,8 +347,10 @@ public final class WebPresentation implements AutoCloseable {
                     provider.task = null;
                     for (Demand demand : demands.values()) {
                         if (WebCatalog.isRecipeCategory(demand.key) && !provider.recipeCategories) continue;
-                        if (demand.expires < now || demand.sequence <= provider.connectedSequence
-                            || provider.checked.contains(demand.key)) continue;
+                        if (demand.expires < now || demand.sequence <= provider.connectedSequence) continue;
+                        if (provider.checked.contains(demand.key) && (!provider.confirmedImages.containsKey(demand.key)
+                            || cache.hasImage(provider.confirmedImages.get(demand.key)))) continue;
+                        if (provider.retryAfter.getOrDefault(demand.key, 0L) > now) continue;
                         if (!demand.publicItem && !allowed(player, demand.key, now)) continue;
                         boolean personal = demand.users.contains(player);
                         PresentationCache.Entry fallback = cache.sharedImage(demand.key, null);
@@ -359,6 +372,14 @@ public final class WebPresentation implements AutoCloseable {
                         break;
                     }
                 }
+                // A client may time out or lose local work while this lease is still live. Re-send it
+                // on poll so it can restart begin/chunk, rather than silently withholding work for 120s.
+                if (!reply.has("task") && !provider.writing && provider.task != null && provider.task.expires >= now) {
+                    JsonObject descriptor = WebCatalog.presentationTask(provider.task.demand.key);
+                    descriptor.addProperty("token", provider.task.token);
+                    descriptor.addProperty("presentationKey", provider.task.demand.key);
+                    reply.add("task", descriptor);
+                }
                 if (!reply.has("task") && !provider.writing && provider.task == null) textBatch(provider, reply, now);
                 callback.accept(reply.toString());
                 return;
@@ -369,7 +390,7 @@ public final class WebPresentation implements AutoCloseable {
                 || !task.token.equals(WebJson.text(input, "token", "")))
                 throw new IllegalArgumentException("presentation_task_expired");
             if (action.equals("fail")) {
-                provider.checked.add(task.demand.key);
+                failed(provider, task.demand.key);
                 provider.task = null;
                 reply.addProperty("done", true);
             } else if (action.equals("begin")) {
@@ -432,6 +453,14 @@ public final class WebPresentation implements AutoCloseable {
         return false;
     }
 
+    private void failed(Provider provider, String key) {
+        int failures = provider.failures.merge(key, 1, Integer::sum);
+        if (failures >= 3) {
+            provider.checked.add(key);
+            provider.confirmedImages.remove(key);
+        } else provider.retryAfter.put(key, System.currentTimeMillis() + failures * 5000L);
+    }
+
     private int activeTasks() {
         long now = System.currentTimeMillis();
         int count = 0;
@@ -453,6 +482,9 @@ public final class WebPresentation implements AutoCloseable {
                         task.demand.needsShared = task.demand.users.stream()
                             .anyMatch(user -> selectedImage(user, task.demand.key) == null);
                         provider.checked.add(task.demand.key);
+                        provider.confirmedImages.put(task.demand.key, task.image);
+                        provider.failures.remove(task.demand.key);
+                        provider.retryAfter.remove(task.demand.key);
                         provider.task = null;
                         callback.accept("{\"done\":true}");
                     }
@@ -461,7 +493,7 @@ public final class WebPresentation implements AutoCloseable {
                 synchronized (this) {
                     provider.writing = false;
                     provider.task = null;
-                    provider.checked.add(task.demand.key);
+                    failed(provider, task.demand.key);
                 }
                 dev.gtnh.portprobe.ProbeSettings.LOG
                     .warn("Player-provided item cache write failed ({})", failure.getMessage());
@@ -623,6 +655,9 @@ public final class WebPresentation implements AutoCloseable {
         final Object connection;
         final long connectedSequence;
         final Set<String> checked = new HashSet<>();
+        final Map<String, String> confirmedImages = new HashMap<>();
+        final Map<String, Integer> failures = new HashMap<>();
+        final Map<String, Long> retryAfter = new HashMap<>();
         Task task;
         TextTask textTask;
         int textCursor;

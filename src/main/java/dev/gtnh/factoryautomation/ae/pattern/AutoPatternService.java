@@ -38,6 +38,7 @@ public final class AutoPatternService {
         public final ItemStack pattern;
         public final net.minecraft.tileentity.TileEntity machine, destination;
         public final int slot;
+        public int capacityCards;
         public final boolean existing, arcane;
 
         Result(ItemStack pattern, net.minecraft.tileentity.TileEntity machine,
@@ -79,8 +80,35 @@ public final class AutoPatternService {
 
             @Override
             public void returnBlank() {
-                IAEItemStack remainder = inventory
-                    .injectItems(IPatternTerminal.createBlankPattern(), appeng.api.config.Actionable.MODULATE, source);
+                refund(IPatternTerminal.createBlankPattern());
+            }
+
+            @Override
+            public ItemStack capacityCard() {
+                return AEApi.instance()
+                    .definitions()
+                    .materials()
+                    .cardPatternCapacity()
+                    .maybeStack(1)
+                    .orNull();
+            }
+
+            @Override
+            public ItemStack takeCapacityCards(int amount) {
+                IAEItemStack request = appeng.util.item.AEItemStack.create(capacityCard());
+                if (request == null) return null;
+                request.setStackSize(amount);
+                IAEItemStack taken = Platform.poweredExtraction(energy, inventory, request, source);
+                return taken == null ? null : taken.getItemStack();
+            }
+
+            @Override
+            public void returnCapacityCards(ItemStack cards) {
+                if (cards != null) refund(appeng.util.item.AEItemStack.create(cards));
+            }
+
+            private void refund(IAEItemStack item) {
+                IAEItemStack remainder = inventory.injectItems(item, appeng.api.config.Actionable.MODULATE, source);
                 if (remainder != null && remainder.getStackSize() > 0) {
                     // A full network must not destroy the refunded item, including while a web account is offline.
                     PatternTargets.Target target = targets.get(0);
@@ -104,6 +132,16 @@ public final class AutoPatternService {
         boolean takeBlank();
 
         void returnBlank();
+
+        default ItemStack capacityCard() {
+            return null;
+        }
+
+        default ItemStack takeCapacityCards(int amount) {
+            return null;
+        }
+
+        default void returnCapacityCards(ItemStack cards) {}
     }
 
     /** Main-thread transaction, also used by native inventory regression tests. */
@@ -117,27 +155,54 @@ public final class AutoPatternService {
         PatternTargets.Target target = targets.stream()
             .filter(t -> t.slot >= 0 && t.inventory.isItemValidForSlot(t.slot, encoded))
             .findFirst()
-            .orElseThrow(() -> new PatternRecipe.Failure("pattern_interfaces_full"));
+            .orElse(null);
+        PatternCapacity expansion = target == null ? PatternCapacity.find(targets, payment.capacityCard(), encoded)
+            : null;
+        if (target == null) {
+            if (expansion == null) throw new PatternRecipe.Failure("pattern_interfaces_full");
+            target = expansion.target;
+        }
+        int slot = expansion == null ? target.slot : expansion.patternSlot;
         // Native powered extraction consumes exactly one blank only after encoding and destination validation.
         if (!payment.takeBlank()) throw new PatternRecipe.Failure("invalid_or_missing_pattern");
+        ItemStack cards = null;
+        boolean patternWriteAttempted = false;
         try {
+            if (expansion != null) {
+                cards = payment.takeCapacityCards(expansion.slots.size());
+                expansion.install(cards);
+            }
             if (target.provider.getTileEntity()
-                .isInvalid() || target.inventory.getStackInSlot(target.slot) != null)
+                .isInvalid() || target.inventory.getStackInSlot(slot) != null)
                 throw new PatternRecipe.Failure("slot_changed");
-            target.inventory.setInventorySlotContents(target.slot, encoded.copy());
-            if (!samePattern(encoded, target.inventory.getStackInSlot(target.slot)))
+            patternWriteAttempted = true;
+            target.inventory.setInventorySlotContents(slot, encoded.copy());
+            if (!samePattern(encoded, target.inventory.getStackInSlot(slot)))
                 throw new PatternRecipe.Failure("interface_write_failed");
         } catch (RuntimeException failed) {
             // Remove only our own attempted write, never someone else's stack, before returning the paid blank.
-            if (samePattern(encoded, target.inventory.getStackInSlot(target.slot)))
-                target.inventory.setInventorySlotContents(target.slot, null);
-            payment.returnBlank();
+            try {
+                if (patternWriteAttempted && samePattern(encoded, target.inventory.getStackInSlot(slot)))
+                    target.inventory.setInventorySlotContents(slot, null);
+            } catch (RuntimeException cleanup) {
+                failed.addSuppressed(cleanup);
+            }
+            // A provider that refuses rollback keeps its paid pattern/cards; refunding those would duplicate items.
+            if (!patternWriteAttempted || !samePattern(encoded, target.inventory.getStackInSlot(slot))) {
+                try {
+                    if (expansion != null) payment.returnCapacityCards(expansion.rollback(cards, failed));
+                } finally {
+                    payment.returnBlank();
+                }
+            }
             throw failed;
         }
         target.inventory.markDirty();
         target.provider.getTileEntity()
             .markDirty();
-        return result(target, target.slot, encoded, false);
+        Result result = result(target, slot, encoded, false);
+        result.capacityCards = expansion == null ? 0 : expansion.slots.size();
+        return result;
     }
 
     private static Result result(PatternTargets.Target target, int slot, ItemStack pattern, boolean existing) {

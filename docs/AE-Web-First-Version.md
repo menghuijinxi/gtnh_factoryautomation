@@ -6,10 +6,12 @@
 
 | 文件 | 服务器 | 客户端 |
 | --- | --- | --- |
-| `build/libs/singleport-http-probe-0.7.12.jar` | 必须安装 | 不安装 |
-| `build/libs/factoryautomation-0.9.29-dev.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
+| `build/libs/singleport-http-probe-0.7.16.jar` | 必须安装 | 不安装 |
+| `build/libs/factoryautomation-0.9.31-dev.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
 
 停止游戏后替换同 mod 的旧 JAR，保留账号、TLS 配置和存档；直接上传文件，无需压缩包。不要安装 Probe 的 `-dev.jar` 或 Factory Automation 的 `-dev-dev.jar` 开发制品。现有账号继续使用，不增加客户端 URL 配置。
+
+`0.7.16` 起，网页物品图标、名称和描述缓存位于服务器根目录的 `cache/singleport-presentations/`；玩家资料同步开关也保存在其中。旧存档中的 `data/singleport-presentations/` 不再读取，不执行迁移或删除，由服主自行处理。新目录为空时，玩家需要在“网页账号”中重新开启一次资料同步。网页登录账号与密码不受缓存路径调整影响。
 
 `0.6.1` 修复专用服务器查询图标时反射加载客户端 `ModelBiped` 导致的崩溃；图标回退只读取 Item/Block 基类纹理字段，第三方图标/配方和网页请求的类加载错误会被隔离。资源扫描跳过 FML 不存在的虚拟来源及损坏 JAR，继续读取其他 mod 的纹理与中文翻译。
 

@@ -8,9 +8,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 import javax.imageio.ImageIO;
 
@@ -37,23 +40,44 @@ public final class WebPresentationClient {
 
     private static WebPresentationClient active;
     private final AtomicReference<WebPresentationNetwork.Packet> response = new AtomicReference<>();
-    private final ThreadPoolExecutor encoder = new ThreadPoolExecutor(
-        1,
-        1,
-        0,
-        TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(1),
-        runnable -> {
-            Thread thread = new Thread(runnable, "FactoryWebPresentationEncoder");
-            thread.setDaemon(true);
-            return thread;
-        });
+    private final Executor encoder;
+    private final Consumer<WebPresentationNetwork.Packet> transport;
+    private final LongSupplier clock;
+    private final TextReader textReader;
+
+    interface TextReader {
+
+        PresentationData read(JsonObject descriptor) throws Exception;
+    }
+
+    private WebPresentationClient() {
+        this(
+            packet -> WebPresentationNetwork.request(packet.sequence, packet.payload, packet.data),
+            System::currentTimeMillis,
+            descriptor -> new NativePresentationText(descriptor).data,
+            new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), runnable -> {
+                Thread thread = new Thread(runnable, "FactoryWebPresentationEncoder");
+                thread.setDaemon(true);
+                return thread;
+            }));
+    }
+
+    WebPresentationClient(Consumer<WebPresentationNetwork.Packet> transport, LongSupplier clock, TextReader textReader,
+        Executor encoder) {
+        this.transport = transport;
+        this.clock = clock;
+        this.textReader = textReader;
+        this.encoder = encoder;
+    }
+
     private NetworkManager connection;
     private volatile int generation;
     private boolean enabled;
     private boolean known;
     private boolean waiting;
     private boolean delayedRetry;
+    private Boolean toggleTarget;
+    private boolean toggleSent;
     private int sequence;
     private long next;
     private long sent;
@@ -89,21 +113,38 @@ public final class WebPresentationClient {
     }
 
     public static boolean busy() {
-        return active != null && active.waiting;
+        return active != null && !active.canToggle();
     }
 
     public static void toggle() {
-        if (active == null || !active.known || active.waiting) return;
-        ++active.generation;
-        active.task = null;
-        active.png = null;
-        active.encoded = null;
-        active.encoding = false;
-        active.clearTexts();
-        JsonObject input = new JsonObject();
-        input.addProperty("action", "toggle");
-        input.addProperty("enabled", !active.enabled);
-        active.send(input, new byte[0]);
+        if (active != null) active.requestToggle();
+    }
+
+    boolean canToggle() {
+        return known && toggleTarget == null;
+    }
+
+    void accept(WebPresentationNetwork.Packet packet) {
+        response.set(packet);
+    }
+
+    void requestToggle() {
+        if (!canToggle()) return;
+        toggleTarget = !enabled;
+        toggleSent = false;
+        // A retry response has already finished on the server; no need to wait for another one.
+        if (delayedRetry) waiting = delayedRetry = false;
+        next = clock.getAsLong();
+        cancelWork();
+    }
+
+    private void cancelWork() {
+        ++generation;
+        task = null;
+        png = null;
+        encoded = null;
+        encoding = false;
+        clearTexts();
     }
 
     @SubscribeEvent
@@ -117,6 +158,8 @@ public final class WebPresentationClient {
             connection = current;
             ++generation;
             enabled = known = waiting = encoding = delayedRetry = false;
+            toggleTarget = null;
+            toggleSent = false;
             task = outgoing = null;
             png = null;
             encoded = null;
@@ -125,9 +168,34 @@ public final class WebPresentationClient {
             next = 0;
         }
         if (connection == null || mc.thePlayer == null || mc.theWorld == null) return;
-        long now = System.currentTimeMillis();
+        advance();
+    }
+
+    void advance() {
+        long now = clock.getAsLong();
         WebPresentationNetwork.Packet packet = response.getAndSet(null);
         if (packet != null && packet.sequence == sequence && waiting) handle(packet, now);
+        if (waiting && now - sent > 30000) {
+            waiting = delayedRetry = false;
+            known = false;
+            toggleSent = false;
+            cancelWork();
+            next = now + 5000;
+        }
+        if (toggleTarget != null) {
+            if (!waiting && now >= next) {
+                JsonObject input = new JsonObject();
+                input.addProperty("action", "toggle");
+                input.addProperty("enabled", toggleTarget);
+                toggleSent = true;
+                send(input, new byte[0]);
+            }
+            return;
+        }
+        if (delayedRetry && now >= next) {
+            delayedRetry = false;
+            send(outgoing, outgoingBytes);
+        }
         Encoded result = encoded;
         if (result != null) {
             encoded = null;
@@ -148,14 +216,6 @@ public final class WebPresentationClient {
                     send(input, new byte[0]);
                 }
             }
-        }
-        if (waiting && now - sent > 30000) {
-            waiting = delayedRetry = false;
-            known = false;
-            clearTexts();
-            task = null;
-            png = null;
-            next = now + 5000;
         }
         if (waiting || encoding || task != null || now < next) return;
         if (textTasks != null && enabled) {
@@ -178,21 +238,38 @@ public final class WebPresentationClient {
         try {
             JsonObject input = new JsonParser().parse(packet.payload)
                 .getAsJsonObject();
+            if (toggleTarget != null) {
+                // The in-flight data response only releases the transport. Control always goes next.
+                next = now;
+                if (!toggleSent) return;
+                if (input.has("enabled") && !input.has("error")) {
+                    enabled = input.get("enabled")
+                        .getAsBoolean();
+                    known = true;
+                    if (enabled == toggleTarget) toggleTarget = null;
+                    toggleSent = false;
+                    return;
+                }
+                toggleSent = false;
+                next = now + 1000;
+                return;
+            }
             if (input.has("error")) {
                 String reason = input.get("error")
                     .getAsString();
+                if (reason.equals("presentation_busy")) {
+                    retry(now);
+                    return;
+                }
                 if (reason.equals("presentation_unavailable") || reason.equals("presentation_loading")) known = false;
-                clearTexts();
-                task = null;
-                png = null;
+                if (reason.equals("presentation_disabled")) enabled = false;
+                FactoryAutomation.LOG.warn("Web item presentation synchronization deferred: {}", reason);
+                cancelWork();
                 next = now + 10000;
                 return;
             }
             if (input.has("retry")) {
-                next = now + 1000;
-                waiting = true;
-                sent = now;
-                delayedRetry = true;
+                retry(now);
                 return;
             }
             if (input.has("enabled")) {
@@ -234,49 +311,58 @@ public final class WebPresentationClient {
                 next = now;
             } else next = now + 500;
         } catch (RuntimeException invalid) {
-            clearTexts();
-            task = null;
-            png = null;
+            FactoryAutomation.LOG.warn("Invalid web item presentation response; synchronization will resume", invalid);
+            cancelWork();
             next = now + 10000;
         }
+    }
+
+    private void retry(long now) {
+        next = now + 1000;
+        waiting = true;
+        sent = now;
+        delayedRetry = true;
     }
 
     @SubscribeEvent
     public void render(TickEvent.RenderTickEvent event) {
         if (event.phase != TickEvent.Phase.END || connection == null) return;
-        if (delayedRetry && System.currentTimeMillis() >= next) {
-            delayedRetry = false;
-            send(outgoing, outgoingBytes);
-        }
-        if (task == null || encoding || waiting || png != null || !enabled) return;
+        if (toggleTarget != null || task == null || encoding || waiting || png != null || !enabled) return;
         try {
             NativePresentationText text = new NativePresentationText(task);
             PresentationData data = text.data;
             BufferedImage image = text.category == null ? NativePresentationRenderer.render(text.item, text.fluid)
                 : text.category.render();
-            int epoch = generation;
-            encoding = true;
-            encoder.execute(() -> {
-                try {
-                    BufferedImage scaled = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
-                    java.awt.Graphics2D graphics = scaled.createGraphics();
-                    graphics
-                        .setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                    graphics.drawImage(image, 0, 0, 128, 128, null);
-                    graphics.dispose();
-                    ByteArrayOutputStream output = new ByteArrayOutputStream();
-                    ImageIO.write(scaled, "png", output);
-                    byte[] bytes = output.toByteArray();
-                    if (bytes.length > PresentationData.MAX_PNG) throw new IllegalArgumentException();
-                    if (epoch == generation) encoded = new Encoded(epoch, bytes, data, false);
-                } catch (Exception invalid) {
-                    if (epoch == generation) encoded = new Encoded(epoch, null, null, true);
-                }
-            });
+            encodeImage(image, data);
         } catch (Exception | LinkageError unavailable) {
-            FactoryAutomation.LOG.debug("Could not generate a requested web item presentation", unavailable);
+            FactoryAutomation.LOG.warn(
+                "Could not generate a requested web item presentation ({})",
+                task.get("presentationKey"),
+                unavailable);
             fail();
         }
+    }
+
+    void encodeImage(BufferedImage image, PresentationData data) {
+        int epoch = generation;
+        encoding = true;
+        encoder.execute(() -> {
+            try {
+                BufferedImage scaled = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+                java.awt.Graphics2D graphics = scaled.createGraphics();
+                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                graphics.drawImage(image, 0, 0, 128, 128, null);
+                graphics.dispose();
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                ImageIO.write(scaled, "png", output);
+                byte[] bytes = output.toByteArray();
+                if (bytes.length > PresentationData.MAX_PNG) throw new IllegalArgumentException();
+                if (epoch == generation) encoded = new Encoded(epoch, bytes, data, false);
+            } catch (Exception invalid) {
+                FactoryAutomation.LOG.warn("Could not encode a requested web item presentation", invalid);
+                if (epoch == generation) encoded = new Encoded(epoch, null, null, true);
+            }
+        });
     }
 
     private void clearTexts() {
@@ -292,7 +378,7 @@ public final class WebPresentationClient {
             JsonObject descriptor = textTasks.get(textIndex++);
             JsonObject row;
             try {
-                PresentationData data = new NativePresentationText(descriptor).data;
+                PresentationData data = textReader.read(descriptor);
                 row = data.json();
                 row.addProperty("textHash", data.textHash);
             } catch (Exception | LinkageError unsupported) {
@@ -337,8 +423,8 @@ public final class WebPresentationClient {
         outgoing = input;
         outgoingBytes = bytes;
         waiting = true;
-        sent = System.currentTimeMillis();
-        WebPresentationNetwork.request(++sequence, input.toString(), bytes);
+        sent = clock.getAsLong();
+        transport.accept(new WebPresentationNetwork.Packet(++sequence, input.toString(), bytes));
     }
 
     private static final class Encoded {

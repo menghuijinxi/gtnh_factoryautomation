@@ -33,6 +33,7 @@ final class AeWebAutoPattern {
             result.addProperty("existing", installed.existing);
             result.addProperty("arcane", installed.arcane);
             result.addProperty("slot", installed.slot);
+            result.addProperty("capacityCards", installed.capacityCards);
             result.addProperty(
                 "machine",
                 installed.machine.xCoord + ", " + installed.machine.yCoord + ", " + installed.machine.zCoord);

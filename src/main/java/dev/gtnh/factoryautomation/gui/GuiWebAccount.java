@@ -284,7 +284,9 @@ public final class GuiWebAccount extends GuiScreen {
         presentation.enabled = dev.gtnh.factoryautomation.client.WebPresentationClient.known()
             && !dev.gtnh.factoryautomation.client.WebPresentationClient.busy();
         presentation.displayString = text(
-            "presentation." + (dev.gtnh.factoryautomation.client.WebPresentationClient.enabled() ? "on" : "off"));
+            "presentation." + (dev.gtnh.factoryautomation.client.WebPresentationClient.enabled() ? "on" : "off"))
+            + (dev.gtnh.factoryautomation.client.WebPresentationClient.known()
+                && dev.gtnh.factoryautomation.client.WebPresentationClient.busy() ? "..." : "");
         username.updateCursorCounter();
         password.updateCursorCounter();
         confirmation.updateCursorCounter();

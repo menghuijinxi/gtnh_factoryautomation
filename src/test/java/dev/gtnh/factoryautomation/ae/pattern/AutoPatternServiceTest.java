@@ -220,6 +220,26 @@ public class AutoPatternServiceTest {
     }
 
     @Test
+    public void concurrentIdenticalPatternIsPreservedWhenOurWriteNeverStarted() {
+        InventoryBasic inventory = new InventoryBasic("changed", false, 1);
+        PatternTargets.Target target = target(inventory);
+        ItemStack encoded = pattern(), other = encoded.copy();
+        Payment payment = new Payment(1) {
+
+            @Override
+            public boolean takeBlank() {
+                inventory.setInventorySlotContents(0, other);
+                return super.takeBlank();
+            }
+        };
+        failure(
+            "slot_changed",
+            () -> AutoPatternService.installPrepared(Collections.singletonList(target), encoded, payment));
+        assertSame(other, inventory.getStackInSlot(0));
+        assertEquals(1, payment.blanks);
+    }
+
+    @Test
     public void missingAnyRequiredNetworkPermissionStopsBeforeReadingOrWritingStorage() throws Exception {
         for (SecurityPermissions denied : Arrays
             .asList(SecurityPermissions.BUILD, SecurityPermissions.EXTRACT, SecurityPermissions.INJECT)) {

@@ -755,6 +755,138 @@ public class WebPresentationTest {
     }
 
     @Test
+    public void pollingResendsAnUnacknowledgedImageTaskInsteadOfBlockingForTwoMinutes() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        Fluid fluid = new Fluid("web_retry_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(fluid);
+        lookup(player, WebCatalog.describe(new FluidStack(fluid, 1000), 1));
+        JsonObject assigned = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertNotNull(assigned);
+        // The client timed out or discarded a reply, then performed its usual hello/poll recovery.
+        game(player, connection, command("hello"), new byte[0]);
+        JsonObject resumed = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertNotNull("The outstanding lease must be recoverable on the same connection", resumed);
+        assertEquals(assigned.get("token"), resumed.get("token"));
+        byte[] png = PresentationCacheTest.png(0xff22aabb);
+        assertTrue(game(player, connection, begin(resumed, png, "恢复上传"), new byte[0]).has("upload"));
+        JsonObject chunk = command("chunk");
+        chunk.add("token", resumed.get("token"));
+        chunk.addProperty("offset", 0);
+        assertTrue(game(player, connection, chunk, png).has("done"));
+    }
+
+    @Test
+    public void reclaimedImageCanBeRequestedAgainOnSameConnectionAndOptOutStillPersists() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        byte[][] images = { PresentationCacheTest.png(0xff1155aa), PresentationCacheTest.png(0xff2266bb),
+            PresentationCacheTest.png(0xff3377cc) };
+        long capacity = Arrays.stream(images)
+            .mapToLong(image -> image.length)
+            .max()
+            .getAsLong() * 2;
+        java.lang.reflect.Field active = WebPresentation.class.getDeclaredField("active");
+        active.setAccessible(true);
+        java.lang.reflect.Field cache = WebPresentation.class.getDeclaredField("cache");
+        cache.setAccessible(true);
+        cache.set(
+            active.get(null),
+            new PresentationCache(
+                temporary.getRoot()
+                    .toPath(),
+                capacity,
+                100));
+        enable(player, connection, true);
+        JsonObject first = null;
+        for (int i = 0; i < images.length; i++) {
+            Fluid fluid = new Fluid("web_reclaimed_" + UUID.randomUUID());
+            FluidRegistry.registerFluid(fluid);
+            JsonObject item = WebCatalog.describe(new FluidStack(fluid, 1000), 1);
+            if (i == 0) first = item;
+            lookup(player, item);
+            JsonObject task = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+            assertNotNull(task);
+            assertTrue(game(player, connection, begin(task, images[i], "中文物品" + i), new byte[0]).has("upload"));
+            JsonObject chunk = command("chunk");
+            chunk.add("token", task.get("token"));
+            chunk.addProperty("offset", 0);
+            assertTrue(game(player, connection, chunk, images[i]).has("done"));
+        }
+        JsonObject missing = lookup(player, first);
+        assertEquals(
+            "中文物品0",
+            missing.get("name")
+                .getAsString());
+        assertEquals(
+            "",
+            missing.get("icon")
+                .getAsString());
+        JsonObject task = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertNotNull("Reclamation must not leave the item permanently marked checked", task);
+        assertEquals(first.get("presentationKey"), task.get("presentationKey"));
+        assertTrue(game(player, connection, begin(task, images[0], "中文物品0"), new byte[0]).has("upload"));
+        JsonObject chunk = command("chunk");
+        chunk.add("token", task.get("token"));
+        chunk.addProperty("offset", 0);
+        assertTrue(game(player, connection, chunk, images[0]).has("done"));
+        lookup(player, first);
+        assertArrayEquals(
+            images[0],
+            WebPresentation.image(player, PresentationData.hash(images[0]))
+                .get(5, TimeUnit.SECONDS));
+        enable(player, connection, false);
+        WebPresentation.stop();
+        start(player, new Object());
+        assertFalse(
+            game(player, new Object(), command("hello"), new byte[0]).get("enabled")
+                .getAsBoolean());
+    }
+
+    @Test
+    public void transientRenderFailuresAreRetriedWithABoundAndDoNotBlockOtherIcons() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        Fluid fluid = new Fluid("web_render_retry_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(fluid);
+        JsonObject item = WebCatalog.describe(new FluidStack(fluid, 1000), 1);
+        lookup(player, item);
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            JsonObject task = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+            assertNotNull("A transient native render failure must be retried", task);
+            JsonObject failed = command("fail");
+            failed.add("token", task.get("token"));
+            game(player, connection, failed, new byte[0]);
+            assertFalse(
+                "Never retry a broken renderer in a tight loop",
+                game(player, connection, command("poll"), new byte[0]).has("task"));
+            java.lang.reflect.Field active = WebPresentation.class.getDeclaredField("active");
+            active.setAccessible(true);
+            Object service = active.get(null);
+            java.lang.reflect.Field providers = WebPresentation.class.getDeclaredField("providers");
+            providers.setAccessible(true);
+            Object provider = ((java.util.Map<?, ?>) providers.get(service)).get(player);
+            java.lang.reflect.Field retry = provider.getClass()
+                .getDeclaredField("retryAfter");
+            retry.setAccessible(true);
+            ((java.util.Map<?, ?>) retry.get(provider)).clear();
+        }
+        lookup(player, item);
+        assertFalse(
+            "Stop retrying after three failures until reconnect",
+            game(player, connection, command("poll"), new byte[0]).has("task"));
+        Fluid other = new Fluid("web_render_next_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(other);
+        lookup(player, WebCatalog.describe(new FluidStack(other, 1000), 1));
+        assertNotNull(game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task"));
+    }
+
+    @Test
     public void demandDrivenUploadDeduplicatesUntilReconnectAndReusesPngOnTextChange() throws Exception {
         UUID player = UUID.randomUUID();
         Object connection = new Object();
