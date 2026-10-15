@@ -15,7 +15,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.common.tileentities.machines.MTEHatchInputME;
 
-public final class WirelessInputHatch extends MTEHatchInputME implements WirelessHatch {
+public class WirelessInputHatch extends MTEHatchInputME implements WirelessHatch {
 
     private final WirelessBinding binding = new WirelessBinding(new WirelessGtEndpoint(this));
 
@@ -23,7 +23,8 @@ public final class WirelessInputHatch extends MTEHatchInputME implements Wireles
         super(id, advanced, name, displayName);
     }
 
-    private WirelessInputHatch(String name, boolean advanced, int tier, String[] description, ITexture[][][] textures) {
+    protected WirelessInputHatch(String name, boolean advanced, int tier, String[] description,
+        ITexture[][][] textures) {
         super(name, advanced, tier, description, textures);
     }
 

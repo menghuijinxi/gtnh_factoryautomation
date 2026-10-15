@@ -69,6 +69,7 @@ public final class FactoryAutomation {
         ToolBagNetwork.init();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.init();
         WirelessContent.preInit(event.getModConfigurationDirectory());
+        dev.gtnh.factoryautomation.assembly.AssemblyContent.preInit(event.getModConfigurationDirectory());
         dev.gtnh.factoryautomation.ae.web.WebContent.preInit();
         commandItem = new FactoryCommandItem();
         GameRegistry.registerItem(commandItem, "command");
@@ -92,6 +93,7 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         WirelessContent.init();
+        dev.gtnh.factoryautomation.assembly.AssemblyContent.init();
         dev.gtnh.factoryautomation.ae.web.WebContent.init();
         gregtech.api.covers.CoverRegistry.registerCover(
             new ItemStack(machineWebCover),
@@ -154,6 +156,7 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent event) {
         WirelessContent.postInit();
+        dev.gtnh.factoryautomation.assembly.AssemblyContent.postInit();
     }
 
     @Mod.EventHandler
@@ -164,6 +167,7 @@ public final class FactoryAutomation {
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
+        dev.gtnh.factoryautomation.assembly.AssemblyRuntime.clear();
         WirelessNetwork.clear();
         PreviewNetwork.clearServer();
         ToolBagNetwork.clear();
@@ -187,6 +191,7 @@ public final class FactoryAutomation {
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
+        dev.gtnh.factoryautomation.assembly.AssemblyRuntime.clear();
         WirelessNetwork.clear();
         upgrades = null;
         PreviewNetwork.clearServer();

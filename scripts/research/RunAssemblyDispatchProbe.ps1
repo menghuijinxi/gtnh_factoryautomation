@@ -1,0 +1,84 @@
+param([string]$ModVersion = '0.9.30-assembly.5', [switch]$Early, [switch]$PreferCanonicalMclib,
+    [switch]$Production, [int]$Lines = 32, [int]$Crafts = 16, [string]$Recipe = 'Energy_Cluster', [switch]$Cpu, [switch]$Batch, [switch]$RemovalAudit, [switch]$AllRemovalAudit)
+$ErrorActionPreference = 'Stop'
+$probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$probePrism = 'D:/Game/PrismLauncher'
+$probeGame = Join-Path $probePrism 'instances/modTest/.minecraft'
+$probeMods = Join-Path $probeGame 'mods'
+$probeJava = Join-Path $probePrism 'java/java-runtime-epsilon/bin'
+$probeForge = Join-Path $probePrism 'libraries/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10-universal.jar'
+$probeOutput = Join-Path $probeRoot ('build/verification/assembly-dispatch-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$probeClasses = Join-Path $probeOutput 'classes'
+$probeTemporary = Join-Path $probeMods 'assembly-dispatch-probe.jar'
+$probeProduct = Join-Path $probeRoot ('build/libs/factoryautomation-' + $ModVersion + '.jar')
+if (Get-CimInstance Win32_Process -Filter "Name = 'java.exe' OR Name = 'javaw.exe'" | Where-Object { $_.CommandLine -like "*$probeGame*" }) { throw 'Test instance already running' }
+if (Test-Path -LiteralPath $probeTemporary) { throw 'Temporary probe already exists' }
+if (-not (Test-Path -LiteralPath $probeProduct)) { throw 'Build product missing' }
+New-Item -ItemType Directory -Path $probeClasses -Force | Out-Null
+$probeTestedProduct = Join-Path $probeOutput ('tested-' + [IO.Path]::GetFileName($probeProduct))
+Copy-Item -LiteralPath $probeProduct -Destination $probeTestedProduct
+Get-FileHash -LiteralPath $probeTestedProduct -Algorithm SHA256 | Format-List Algorithm,Hash | Out-String | Set-Content (Join-Path $probeOutput 'tested-product-sha256.txt')
+$probeJar = Join-Path $probeOutput 'assembly-dispatch-probe.jar'
+if ($Production) {
+    $probeBuiltJar = Join-Path $probeRoot 'build/libs/assembly-production-probe.jar'
+    if (-not (Test-Path -LiteralPath $probeBuiltJar)) { throw 'Build assemblyProductionJar first' }
+    Copy-Item -LiteralPath $probeBuiltJar -Destination $probeJar
+} else {
+    & (Join-Path $probeJava 'javac.exe') --release 8 -encoding UTF-8 -cp $probeForge -d $probeClasses (Join-Path $PSScriptRoot 'AssemblyDispatchGameProbe.java')
+    if ($LASTEXITCODE -ne 0) { throw 'Probe compilation failed' }
+    & (Join-Path $probeJava 'jar.exe') --create --file $probeJar -C $probeClasses .
+    if ($LASTEXITCODE -ne 0) { throw 'Probe packaging failed' }
+}
+# Reuse only the resolved JVM/classpath; no account data or credentials.
+$probeLine = Get-Content -LiteralPath (Join-Path $probePrism 'logs/PrismLauncher-0.log') | Where-Object { $_ -match 'Debug: "-Duser.language=en.*org.prismlauncher.EntryPoint"' } | Select-Object -Last 1
+if (-not $probeLine) { throw 'No resolved JVM classpath found' }
+$probeCommand = [regex]::Match($probeLine, 'Debug: "(.*)" \(unknown:0\)').Groups[1].Value
+if ($probeCommand.Contains('--accessToken')) { throw 'Unexpected credentials in JVM command' }
+$probeArguments = $probeCommand.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)
+$probeArguments[$probeArguments.Length - 1] = 'com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread'
+$probeArguments = @('-Dassembly.probe.output=' + $probeOutput) + $probeArguments + @('--username','AssemblyProbe','--uuid','00000000000000000000000000000073','--accessToken','0','--version','1.7.10','--gameDir',$probeGame,'--assetsDir',(Join-Path $probePrism 'assets'),'--assetIndex','1.7.10','--userProperties','{}','--userType','legacy','--tweakClass','cpw.mods.fml.common.launcher.FMLTweaker','--width','960','--height','540')
+if ($Early) { $probeArguments = @('-Dassembly.probe.early=true') + $probeArguments }
+if ($PreferCanonicalMclib) { $probeArguments = @('-Dassembly.probe.preferCanonicalMclib=true') + $probeArguments }
+if ($Production) { $probeArguments = @("-Dassembly.probe.lines=$Lines", "-Dassembly.probe.crafts=$Crafts", "-Dassembly.probe.recipe=$Recipe") + $probeArguments }
+if ($Cpu) { $probeArguments = @('-Dassembly.probe.cpu=true') + $probeArguments }
+if ($Batch) { $probeArguments = @('-Dassembly.probe.batch=true') + $probeArguments }
+if ($RemovalAudit) { $probeArguments = @('-Dassembly.probe.removalAudit=true') + $probeArguments }
+if ($AllRemovalAudit) { $probeArguments = @('-Dassembly.probe.allRemovalAudit=true') + $probeArguments }
+$probeBackup = Join-Path $probeOutput 'previous-mods'
+New-Item -ItemType Directory -Path $probeBackup -Force | Out-Null
+foreach ($probeOld in Get-ChildItem -LiteralPath $probeMods -Filter 'factoryautomation-*.jar') {
+    if (-not $probeOld.FullName.StartsWith([IO.Path]::GetFullPath($probeMods), [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected backup path' }
+    Move-Item -LiteralPath $probeOld.FullName -Destination $probeBackup
+}
+$probeInstalled = Join-Path $probeMods ([IO.Path]::GetFileName($probeProduct))
+$probeProcess = $null
+$probeTstConfig = Join-Path $probeGame 'config/TwistSpaceTechnology.cfg'
+$probeOriginalTstConfig = $null
+try {
+    if ($Production) {
+        $probeOriginalTstConfig = [IO.File]::ReadAllBytes($probeTstConfig)
+        [IO.File]::WriteAllBytes((Join-Path $probeOutput 'TwistSpaceTechnology.cfg.original'), $probeOriginalTstConfig)
+        $probeTstText = [IO.File]::ReadAllText($probeTstConfig).Replace('B:Enable_MegaCraftingCenter=true', 'B:Enable_MegaCraftingCenter=false')
+        [IO.File]::WriteAllText($probeTstConfig, $probeTstText)
+        'Temporary test-only configuration: TST Mega Crafting Center disabled to avoid its null-recipe startup failure; original bytes restored in finally.' | Set-Content (Join-Path $probeOutput 'test-configuration.txt')
+    }
+    Copy-Item -LiteralPath $probeTestedProduct -Destination $probeInstalled
+    Copy-Item -LiteralPath $probeJar -Destination $probeTemporary
+    $probeProcess = Start-Process -FilePath (Join-Path $probeJava 'java.exe') -ArgumentList $probeArguments -WorkingDirectory $probeGame -WindowStyle Hidden -RedirectStandardOutput (Join-Path $probeOutput 'stdout.log') -RedirectStandardError (Join-Path $probeOutput 'stderr.log') -PassThru
+    Write-Output "PROBE_PROCESS=$($probeProcess.Id)"
+    Write-Output "PROBE_OUTPUT=$probeOutput"
+    $probeDeadline = (Get-Date).AddMinutes(20)
+    while (-not $probeProcess.HasExited) {
+        if ((Get-Date) -gt $probeDeadline) { Stop-Process -Id $probeProcess.Id; throw 'Probe exceeded twenty minutes' }
+        Start-Sleep -Seconds 2
+        $probeProcess.Refresh()
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $probeOutput 'complete.txt'))) { throw "Game smoke probe failed: $probeOutput" }
+    Get-Content -LiteralPath (Join-Path $probeOutput 'complete.txt')
+} finally {
+    if ($null -ne $probeProcess -and -not $probeProcess.HasExited) { Stop-Process -Id $probeProcess.Id }
+    Remove-Item -LiteralPath $probeTemporary -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $probeInstalled -ErrorAction SilentlyContinue
+    foreach ($probeOld in Get-ChildItem -LiteralPath $probeBackup -Filter '*.jar') { Move-Item -LiteralPath $probeOld.FullName -Destination $probeMods }
+    if ($null -ne $probeOriginalTstConfig) { [IO.File]::WriteAllBytes($probeTstConfig, $probeOriginalTstConfig) }
+}

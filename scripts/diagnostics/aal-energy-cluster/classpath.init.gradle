@@ -1,0 +1,9 @@
+allprojects {
+    def diagnosticProject = project
+    tasks.register('aalDiagnosticClasspath') {
+        doLast {
+            diagnosticProject.file('build/diagnostics/aal-energy-cluster/runtime-classpath.txt').text =
+                diagnosticProject.sourceSets.test.runtimeClasspath.asPath
+        }
+    }
+}

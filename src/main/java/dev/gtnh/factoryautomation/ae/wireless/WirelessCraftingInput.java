@@ -16,7 +16,7 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 
 /** Keep GT's pattern inventories, crafting provider and input mirrors on the shared numbered network. */
-public final class WirelessCraftingInput extends MTEHatchCraftingInputME implements WirelessHatch {
+public class WirelessCraftingInput extends MTEHatchCraftingInputME implements WirelessHatch {
 
     private final WirelessBinding binding = new WirelessBinding(new WirelessGtEndpoint(this));
 
@@ -24,7 +24,8 @@ public final class WirelessCraftingInput extends MTEHatchCraftingInputME impleme
         super(id, name, displayName, fluids);
     }
 
-    WirelessCraftingInput(String name, int tier, String[] description, ITexture[][][] textures, boolean fluids) {
+    protected WirelessCraftingInput(String name, int tier, String[] description, ITexture[][][] textures,
+        boolean fluids) {
         super(name, tier, description, textures, fluids);
     }
 

@@ -24,7 +24,16 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
         if (loadedMods.contains("blockrenderer6343") && FMLCommonHandler.instance()
             .getSide()
             .isClient()) mixins.add("MixinBlueprintNei");
-        if (loadedMods.contains("gregtech")) mixins.add("MixinBlueprintStructureCapture");
+        if (loadedMods.contains("gregtech")) {
+            mixins.add("MixinBlueprintStructureCapture");
+            mixins.add("AccessorAssemblyPatternBuffer");
+            mixins.add("AccessorAssemblyPatternSlot");
+            mixins.add("AccessorAssemblyMultiblock");
+            mixins.add("MixinAssemblyInputOwnership");
+            mixins.add("AccessorAssemblyLine");
+            mixins.add("MixinAssemblyLineDispatch");
+            mixins.add("MixinAssemblyLineSlice");
+        }
         if (loadedMods.contains("appliedenergistics2")) {
             mixins.add("MixinBlueprintCraftingMedium");
             mixins.add("MixinBlueprintFakeCrafting");
