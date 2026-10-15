@@ -15,9 +15,12 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.event.world.BlockEvent;
 
 import appeng.api.util.AEColor;
+import appeng.util.Platform;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.gtnh.factoryautomation.FactoryAutomation;
@@ -33,6 +36,7 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
         setBlockTextureName("appliedenergistics2:Wireless/BlockWirelessConnectorOffTransparent");
         setHardness(2.5F);
         setResistance(10);
+        setHarvestLevel("wrench", 0);
         setCreativeTab(CreativeTabs.tabRedstone);
     }
 
@@ -86,6 +90,10 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX,
         float hitY, float hitZ) {
         ItemStack held = player.getHeldItem();
+        if (player.isSneaking() && Platform.isWrench(player, held, x, y, z)) {
+            if (!world.isRemote) dismantle(world, x, y, z, player);
+            return true;
+        }
         if (held != null && held.getItem() instanceof ItemDye) {
             if (!world.isRemote && world.getTileEntity(x, y, z) instanceof TileNetworkAccessPoint point
                 && point.recolourBlock(
@@ -101,6 +109,18 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
         }
         if (!world.isRemote) player.openGui(FactoryAutomation.instance, 3, world, x, y, z);
         return true;
+    }
+
+    private void dismantle(World world, int x, int y, int z, EntityPlayer player) {
+        if (!(world.getTileEntity(x, y, z) instanceof TileNetworkAccessPoint point)
+            || !world.canMineBlock(player, x, y, z)
+            || !WirelessRuntime.permitted(point.getProxy(), player)) return;
+        int metadata = world.getBlockMetadata(x, y, z);
+        BlockEvent.BreakEvent event = new BlockEvent.BreakEvent(x, y, z, world, this, metadata, player);
+        MinecraftForge.EVENT_BUS.post(event);
+        if (event.isCanceled()) return;
+        ArrayList<ItemStack> drops = getDrops(world, x, y, z, metadata, 0);
+        if (removedByPlayer(world, player, x, y, z, false)) Platform.spawnDrops(world, x, y, z, drops);
     }
 
     @Override

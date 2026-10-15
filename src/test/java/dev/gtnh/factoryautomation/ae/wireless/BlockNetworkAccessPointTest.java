@@ -3,14 +3,22 @@ package dev.gtnh.factoryautomation.ae.wireless;
 import static org.junit.Assert.*;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemDye;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -25,22 +33,181 @@ import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.storage.ISaveHandler;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.event.world.BlockEvent;
 
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import appeng.api.implementations.items.IAEWrench;
 import appeng.api.networking.IGridNode;
 import appeng.api.util.AEColor;
 import appeng.me.helpers.AENetworkProxy;
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.eventhandler.Event;
+import cpw.mods.fml.common.eventhandler.EventBus;
+import cpw.mods.fml.common.eventhandler.EventPriority;
+import cpw.mods.fml.common.eventhandler.IEventListener;
+import cpw.mods.fml.common.eventhandler.ListenerList;
+import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
+import gregtech.common.tools.ToolWrench;
 
 public class BlockNetworkAccessPointTest {
 
     private static final UUID OWNER = UUID.randomUUID();
 
     @BeforeClass
-    public static void registerTestTile() {
+    public static void registerTestTile() throws Exception {
         TileEntity.addMapping(TileNetworkAccessPoint.class, "factoryautomation_test_access_point");
+        ToolBagTestItems.initializeVanillaHelper();
+        // Forge initializes vanilla tool sets on the first BreakEvent, without a game bootstrap here.
+        Map<Field, Object> seeded = new HashMap<>();
+        Block placeholder = new Block(Material.rock) {};
+        try {
+            for (Field field : Blocks.class.getDeclaredFields()) {
+                if (field.getType() == Block.class && field.get(null) == null) {
+                    seeded.put(field, null);
+                    setStatic(field, placeholder);
+                }
+            }
+            for (Class<?> tool : new Class<?>[] { net.minecraft.item.ItemPickaxe.class,
+                net.minecraft.item.ItemSpade.class, net.minecraft.item.ItemAxe.class }) {
+                for (Field field : tool.getDeclaredFields())
+                    if (java.util.Set.class.isAssignableFrom(field.getType())) {
+                        field.setAccessible(true);
+                        ((java.util.Set<?>) field.get(null)).remove(null);
+                    }
+            }
+            Class.forName("net.minecraftforge.common.ForgeHooks");
+        } finally {
+            for (Map.Entry<Field, Object> entry : seeded.entrySet()) setStatic(entry.getKey(), entry.getValue());
+        }
+        Field loaderInstance = Loader.class.getDeclaredField("instance");
+        loaderInstance.setAccessible(true);
+        Object previousLoader = loaderInstance.get(null);
+        Loader loader = allocate(Loader.class);
+        Field namedMods = Loader.class.getDeclaredField("namedMods");
+        namedMods.setAccessible(true);
+        namedMods.set(loader, Collections.emptyMap());
+        try {
+            loaderInstance.set(null, loader);
+            Class.forName("appeng.util.Platform");
+            Class.forName("cpw.mods.fml.common.FMLCommonHandler");
+        } finally {
+            loaderInstance.set(null, previousLoader);
+        }
+    }
+
+    @Test
+    public void sneakingWrenchRemovesImmediatelyAndDropsOneColoredUnboundPoint() throws Exception {
+        BlockNetworkAccessPoint previous = WirelessContent.accessPoint;
+        BlockNetworkAccessPoint block = new BlockNetworkAccessPoint();
+        ItemBlock item = ToolBagTestItems.register(new ItemBlock(block));
+        java.lang.reflect.Method register = Block.blockRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        register.invoke(Block.blockRegistry, Item.getIdFromItem(item), "factoryautomation_test:wrench_point", block);
+        String previousThreadName = Thread.currentThread()
+            .getName();
+        for (boolean creative : new boolean[] { false, true }) {
+            try {
+                Thread.currentThread()
+                    .setName("Server thread");
+                WirelessContent.accessPoint = block;
+                RemovalWorld world = new RemovalWorld(false);
+                world.point = isolatedPoint();
+                NBTTagCompound tag = new NBTTagCompound();
+                tag.setInteger("factoryAccessColor", AEColor.Blue.ordinal());
+                tag.setString(
+                    "network",
+                    UUID.randomUUID()
+                        .toString());
+                world.point.readFromNBT(tag);
+                RemovalPlayer player = (RemovalPlayer) player(world, creative);
+                player.sneaking = true;
+                player.inventory.setInventorySlotContents(0, new ItemStack(new Wrench()));
+                assertTrue(block.onBlockActivated(world, 10, 64, 20, player, 1, 0, 0, 0));
+                assertEquals(1, world.removals);
+                assertArrayEquals(new int[] { 10, 64, 20 }, world.removedPosition);
+                assertEquals(0, player.guiOpens);
+                assertEquals(1, world.drops.size());
+                ItemStack drop = world.drops.get(0);
+                assertSame(item, drop.getItem());
+                assertEquals(1, drop.stackSize);
+                assertEquals(
+                    AEColor.Blue.ordinal(),
+                    drop.getTagCompound()
+                        .getInteger("factoryAccessColor"));
+                assertFalse(
+                    drop.getTagCompound()
+                        .hasKey("factoryWireless"));
+            } finally {
+                WirelessContent.accessPoint = previous;
+                Thread.currentThread()
+                    .setName(previousThreadName);
+            }
+        }
+    }
+
+    @Test
+    public void wrenchRespectsClientAndFailedRemovalAndOrdinaryRightClickOpensGui() throws Exception {
+        for (int scenario = 0; scenario < 4; scenario++) {
+            RemovalWorld world = new RemovalWorld(scenario == 0);
+            world.point = isolatedPoint();
+            world.result = false;
+            world.canMine = scenario != 1;
+            RemovalPlayer player = (RemovalPlayer) player(world, false);
+            player.sneaking = scenario != 3;
+            player.inventory.setInventorySlotContents(0, new ItemStack(new Wrench()));
+            assertTrue(new BlockNetworkAccessPoint().onBlockActivated(world, 0, 64, 0, player, 1, 0, 0, 0));
+            assertEquals(scenario == 2 ? 1 : 0, world.removals);
+            assertEquals(scenario == 3 ? 1 : 0, player.guiOpens);
+            assertTrue(world.drops.isEmpty());
+        }
+    }
+
+    @Test
+    public void cancelledBreakEventPreventsWrenchRemoval() throws Exception {
+        RemovalWorld world = new RemovalWorld(false);
+        world.point = isolatedPoint();
+        RemovalPlayer player = (RemovalPlayer) player(world, false);
+        player.sneaking = true;
+        player.inventory.setInventorySlotContents(0, new ItemStack(new Wrench()));
+        Field busId = EventBus.class.getDeclaredField("busID");
+        busId.setAccessible(true);
+        int id = busId.getInt(MinecraftForge.EVENT_BUS);
+        // The headless JVM does not run Forge's transformer that makes @Cancelable events cancelable.
+        Field cancelled = Event.class.getDeclaredField("isCanceled");
+        cancelled.setAccessible(true);
+        IEventListener cancel = event -> {
+            if (event instanceof BlockEvent.BreakEvent broken && broken.world == world) {
+                try {
+                    cancelled.setBoolean(event, true);
+                } catch (IllegalAccessException exception) {
+                    throw new AssertionError(exception);
+                }
+            }
+        };
+        new BlockEvent.BreakEvent(0, 64, 0, world, new BlockNetworkAccessPoint(), 0, player).getListenerList()
+            .register(id, EventPriority.HIGHEST, cancel);
+        try {
+            assertTrue(new BlockNetworkAccessPoint().onBlockActivated(world, 0, 64, 0, player, 1, 0, 0, 0));
+            assertEquals(0, world.removals);
+            assertTrue(world.drops.isEmpty());
+            assertEquals(0, player.guiOpens);
+        } finally {
+            ListenerList.unregisterAll(id, cancel);
+        }
+    }
+
+    @Test
+    public void gregTechWrenchCanMineAccessPointAndForgeAllowsWrenchHarvesting() throws Exception {
+        BlockNetworkAccessPoint block = new BlockNetworkAccessPoint();
+        EntityPlayer player = player(new RemovalWorld(false), false);
+        player.inventory.setInventorySlotContents(0, new ItemStack(new Wrench()));
+        assertTrue(new ToolWrench().isMinableBlock(block, 0));
+        assertTrue(block.canHarvestBlock(player, 0));
     }
 
     @Test
@@ -198,11 +365,7 @@ public class BlockNetworkAccessPointTest {
 
     private static EntityPlayer player(World world, boolean creative) throws ReflectiveOperationException {
         // EntityPlayer's constructor loads every vanilla crafting recipe. This fixture needs only its game mode.
-        Class<?> allocatorClass = Class.forName("sun.misc.Unsafe");
-        Field instance = allocatorClass.getDeclaredField("theUnsafe");
-        instance.setAccessible(true);
-        EntityPlayer player = (EntityPlayer) allocatorClass.getMethod("allocateInstance", Class.class)
-            .invoke(instance.get(null), RemovalPlayer.class);
+        EntityPlayer player = allocate(RemovalPlayer.class);
         player.worldObj = world;
         player.capabilities = new PlayerCapabilities();
         player.capabilities.isCreativeMode = creative;
@@ -210,10 +373,32 @@ public class BlockNetworkAccessPointTest {
         return player;
     }
 
+    private static <T> T allocate(Class<T> type) throws ReflectiveOperationException {
+        Class<?> allocatorClass = Class.forName("sun.misc.Unsafe");
+        Field instance = allocatorClass.getDeclaredField("theUnsafe");
+        instance.setAccessible(true);
+        return type.cast(
+            allocatorClass.getMethod("allocateInstance", Class.class)
+                .invoke(instance.get(null), type));
+    }
+
     private static final class RemovalPlayer extends EntityPlayer {
+
+        private boolean sneaking;
+        private int guiOpens;
 
         private RemovalPlayer() {
             super(null, null);
+        }
+
+        @Override
+        public boolean isSneaking() {
+            return sneaking;
+        }
+
+        @Override
+        public void openGui(Object mod, int id, World world, int x, int y, int z) {
+            guiOpens++;
         }
 
         @Override
@@ -241,7 +426,9 @@ public class BlockNetworkAccessPointTest {
         private int removals;
         private int[] removedPosition;
         private boolean result = true;
+        private boolean canMine = true;
         private TileNetworkAccessPoint point;
+        private final ArrayList<ItemStack> drops = new ArrayList<>();
 
         private RemovalWorld(boolean remote) {
             super(
@@ -258,6 +445,17 @@ public class BlockNetworkAccessPointTest {
             removals++;
             removedPosition = new int[] { x, y, z };
             return result;
+        }
+
+        @Override
+        public boolean canMineBlock(EntityPlayer player, int x, int y, int z) {
+            return canMine;
+        }
+
+        @Override
+        public boolean spawnEntityInWorld(Entity entity) {
+            drops.add(((EntityItem) entity).getEntityItem());
+            return true;
         }
 
         @Override
@@ -292,5 +490,30 @@ public class BlockNetworkAccessPointTest {
         public Entity getEntityByID(int id) {
             return null;
         }
+    }
+
+    private static final class Wrench extends Item implements IAEWrench {
+
+        private Wrench() {
+            setHarvestLevel("wrench", 0);
+        }
+
+        @Override
+        public boolean canWrench(ItemStack stack, EntityPlayer player, int x, int y, int z) {
+            return true;
+        }
+    }
+
+    private static void setStatic(Field field, Object value) throws Exception {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        Field instance = unsafe.getDeclaredField("theUnsafe");
+        instance.setAccessible(true);
+        Object allocator = instance.get(null);
+        Object base = unsafe.getMethod("staticFieldBase", Field.class)
+            .invoke(allocator, field);
+        long offset = (Long) unsafe.getMethod("staticFieldOffset", Field.class)
+            .invoke(allocator, field);
+        unsafe.getMethod("putObject", Object.class, long.class, Object.class)
+            .invoke(allocator, base, offset, value);
     }
 }

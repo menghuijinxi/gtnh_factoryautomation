@@ -15,7 +15,10 @@ public class BlueprintNetworkTest {
         BlueprintNetwork.Request result = roundTrip(new BlueprintNetwork.Request(12, 8));
         assertEquals(12, result.action);
         assertEquals(8, result.slot);
-        assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(14, 8)));
+        BlueprintNetwork.Request undo = roundTrip(new BlueprintNetwork.Request(14, 8));
+        assertEquals(14, undo.action);
+        assertEquals(8, undo.slot);
+        assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(15, 8)));
         assertThrows(IllegalArgumentException.class, () -> roundTrip(new BlueprintNetwork.Request(12, 9)));
     }
 

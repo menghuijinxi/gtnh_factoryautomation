@@ -35,6 +35,7 @@ public final class GuiBlueprint extends GuiContainer {
     private GuiButton operation;
     private GuiButton update;
     private GuiButton followRotation;
+    private GuiButton confirmPlacement;
     private final GuiButton[] choices = new GuiButton[5];
     private Integer lockedRotation;
 
@@ -62,6 +63,14 @@ public final class GuiBlueprint extends GuiContainer {
             buttonList.add(new GuiButton(7, guiLeft + 153, guiTop + 122, 132, 20, tr("clear")));
             followRotation = new GuiButton(ContainerBlueprint.FOLLOW_ROTATION, guiLeft + 15, guiTop + 150, 132, 20, "");
             buttonList.add(followRotation);
+            confirmPlacement = new GuiButton(
+                ContainerBlueprint.CONFIRM_PLACEMENT,
+                guiLeft + 153,
+                guiTop + 150,
+                132,
+                20,
+                "");
+            buttonList.add(confirmPlacement);
             place = new GuiButton(4, guiLeft + 15, guiTop + 261, xSize - 30, 20, tr("place"));
             buttonList.add(place);
         } else {
@@ -166,6 +175,8 @@ public final class GuiBlueprint extends GuiContainer {
             fixed.displayString = tr(summary.getBoolean("fixed") ? "fixed_on" : "fixed_off");
             followRotation.displayString = tr(
                 summary.getBoolean("followRotation") ? "rotation_follow_on" : "rotation_follow_off");
+            confirmPlacement.displayString = tr(
+                summary.getBoolean("confirmPlacement") ? "confirmation_on" : "confirmation_off");
         } else {
             update.visible = !removing() && summary.getBoolean("canUpdateBlueprint");
             update.enabled = update.visible;
@@ -208,6 +219,11 @@ public final class GuiBlueprint extends GuiContainer {
             int localX = mouseX - guiLeft, localY = mouseY - guiTop;
             if (localX >= 15 && localX < 147 && localY >= 150 && localY < 170) drawHoveringText(
                 fontRendererObj.listFormattedStringToWidth(tr("rotation_follow_hint"), xSize - 40),
+                localX,
+                localY,
+                fontRendererObj);
+            if (localX >= 153 && localX < 285 && localY >= 150 && localY < 170) drawHoveringText(
+                fontRendererObj.listFormattedStringToWidth(tr("confirmation_hint"), xSize - 40),
                 localX,
                 localY,
                 fontRendererObj);

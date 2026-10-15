@@ -28,6 +28,7 @@ public final class ContainerBlueprint extends Container {
 
     public static final int UPDATE_BLUEPRINT = 8;
     public static final int FOLLOW_ROTATION = 16;
+    public static final int CONFIRM_PLACEMENT = 17;
 
     public final boolean settings;
     public NBTTagCompound summary = new NBTTagCompound();
@@ -146,6 +147,7 @@ public final class ContainerBlueprint extends Container {
             summary.setBoolean("settings", true);
             summary.setBoolean("region", BlueprintTool.regionMode(owner.getHeldItem()));
             summary.setBoolean("followRotation", BlueprintTool.followsRotation(owner.getHeldItem()));
+            summary.setBoolean("confirmPlacement", BlueprintTool.confirmsPlacement(owner.getHeldItem()));
             summary.setString(
                 "operation",
                 BlueprintTool.operation(owner.getHeldItem())
@@ -214,6 +216,7 @@ public final class ContainerBlueprint extends Container {
             else if (action == 7) BlueprintTool.clear(held);
             else if (action == 8) BlueprintTool.toggleFixed(owner, held);
             else if (action == FOLLOW_ROTATION) BlueprintTool.toggleRotationFollow(owner, held);
+            else if (action == CONFIRM_PLACEMENT) BlueprintTool.togglePlacementConfirmation(held);
             else if (action == 5) {
                 NBTTagCompound tag = BlueprintTool.tag(held);
                 tag.setBoolean("disableFocus", !tag.getBoolean("disableFocus"));
@@ -226,8 +229,8 @@ public final class ContainerBlueprint extends Container {
                     BlueprintTool.write(held, tag);
                     owner.inventory.markDirty();
                     owner.inventoryContainer.detectAndSendChanges();
-                    BlockPos p = BlueprintTool.anchor(owner, held);
-                    owner.openGui(FactoryAutomation.instance, 6, owner.worldObj, p.x, p.y, p.z);
+                    owner.closeScreen();
+                    BlueprintPlacement.use(owner, null);
                     return true;
                 } else return false;
             tool.acceptChange(held);

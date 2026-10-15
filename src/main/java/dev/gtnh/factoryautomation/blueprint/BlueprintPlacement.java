@@ -12,6 +12,7 @@ import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.BlockSnapshot;
@@ -21,6 +22,7 @@ import com.gtnewhorizon.structurelib.structure.IItemSource;
 
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.ae.wireless.TileNetworkAccessPoint;
+import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
 import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
@@ -40,6 +42,45 @@ public final class BlueprintPlacement {
 
     static boolean partial() {
         return BUILD.get() != null && !BUILD.get().complete;
+    }
+
+    /** All projection placement entry points share the tool's confirmation preference. */
+    public static void use(EntityPlayerMP player, BlockPos updateSource) {
+        ItemStack tool = player.getHeldItem();
+        if (!BlueprintTool.isTool(tool) || !BlueprintTool.canProject(tool)) return;
+        try {
+            BlueprintData data = BlueprintTool.read(tool);
+            if (data == null) return;
+            int rotation = BlueprintTool.projectionRotation(player, tool, data);
+            BlockPos origin = BlueprintTool.anchor(player, tool, data, rotation);
+            if (BlueprintTool.confirmsPlacement(tool)) {
+                player.openGui(FactoryAutomation.instance, 6, player.worldObj, origin.x, origin.y, origin.z);
+                if (updateSource != null && player.openContainer instanceof ContainerBlueprint confirmation)
+                    confirmation.offerBlueprintUpdate(updateSource);
+                return;
+            }
+            BlueprintPlan plan = new BlueprintPlan(player, data, origin, rotation);
+            plan.query(player);
+            if (!plan.bill.sufficient()) {
+                player.addChatMessage(
+                    new ChatComponentTranslation("factoryautomation.blueprint.missing_chat", plan.bill.missing()));
+                for (BlueprintBill.Entry entry : plan.bill.entries)
+                    if (entry.required > entry.available) player.addChatMessage(
+                        new ChatComponentTranslation(
+                            "factoryautomation.blueprint.missing_item",
+                            entry.item.func_151000_E(),
+                            entry.required - entry.available));
+            }
+            Result result = execute(player, plan);
+            player.addChatMessage(
+                new ChatComponentTranslation(
+                    "factoryautomation.blueprint." + (result.complete ? "complete" : "partial"),
+                    result.placed));
+        } catch (RuntimeException failure) {
+            for (net.minecraft.util.IChatComponent line : BlueprintSummary.chatMessages(failure))
+                player.addChatMessage(line);
+            FactoryAutomation.LOG.warn("Blueprint placement rejected", failure);
+        }
     }
 
     public static Result execute(EntityPlayerMP player, BlueprintPlan approved) {
@@ -201,6 +242,9 @@ public final class BlueprintPlacement {
             build.recount();
             if (!player.capabilities.isCreativeMode) unused.addAll(unusedPayments(payments, build.bill));
             payments.clear();
+            // Capture before neighbor callbacks can move items or start work; undo settles subsequent changes.
+            if (plan.removing()) BlueprintUndo.forget(player);
+            else BlueprintUndo.remember(player, backups, build.bill, build.returns);
         } catch (RuntimeException failure) {
             RuntimeException reported = failure;
             try {
@@ -318,7 +362,7 @@ public final class BlueprintPlacement {
         player.inventoryContainer.detectAndSendChanges();
     }
 
-    private static final class Backup {
+    static final class Backup {
 
         final Block block;
         final int meta;

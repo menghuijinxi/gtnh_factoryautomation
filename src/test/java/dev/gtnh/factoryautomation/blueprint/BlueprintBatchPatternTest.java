@@ -689,6 +689,107 @@ public class BlueprintBatchPatternTest {
                 .findPrecise(pattern.getOutputs()[0]));
     }
 
+    @Test
+    public void appendedBatchesUseNativeMergeAndKeepIndependentRequirementsAfterPatternReload() {
+        java.util.UUID owner = java.util.UUID.randomUUID();
+        BlueprintBatchPattern first = new BlueprintBatchPattern(
+            "第一台",
+            Collections.singletonList(ToolBagTestItems.ordinary(5)),
+            owner.toString());
+        BlueprintBatchPattern second = new BlueprintBatchPattern(
+            "第二台",
+            Collections.singletonList(ToolBagTestItems.ordinary(17)),
+            owner.toString(),
+            first.getOutputs()[0]);
+        assertTrue(first.getOutputs()[0].isSameType(second.getOutputs()[0]));
+        assertNotEquals(first, second);
+        assertEquals(first, BlueprintBatchPattern.read(first.getPattern()));
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new BlueprintBatchPattern(
+                "其他玩家",
+                Collections.singletonList(ToolBagTestItems.ordinary(1)),
+                java.util.UUID.randomUUID()
+                    .toString(),
+                first.getOutputs()[0]));
+        SavedCpu cpu = new SavedCpu();
+        cpu.addCrafting(first, 1);
+        cpu.initialize(first.getOutputs()[0].copy());
+        cpu.addCrafting(second, 1);
+        cpu.append(second.getOutputs()[0].copy());
+        assertEquals(2, cpu.pendingPatterns());
+        assertEquals(
+            2,
+            cpu.getFinalMultiOutput()
+                .getStackSize());
+        SavedCpu restored = new SavedCpu();
+        // The unit JVM lacks Forge's NBTTagList access transformer used by native CPU task serialization.
+        // Round-trip persisted patterns, then feed them through the native CPU task map and output merger.
+        BlueprintBatchPattern savedFirst = BlueprintBatchPattern.read(
+            ItemStack.loadItemStackFromNBT(
+                first.getPattern()
+                    .writeToNBT(new NBTTagCompound())));
+        BlueprintBatchPattern savedSecond = BlueprintBatchPattern.read(
+            ItemStack.loadItemStackFromNBT(
+                second.getPattern()
+                    .writeToNBT(new NBTTagCompound())));
+        restored.addCrafting(savedFirst, 1);
+        restored.initialize(savedFirst.getOutputs()[0].copy());
+        restored.addCrafting(savedSecond, 1);
+        restored.append(savedSecond.getOutputs()[0].copy());
+        assertEquals(2, restored.pendingPatterns());
+        assertEquals(22, restored.pendingInputCount());
+        assertEquals(
+            2,
+            restored.getFinalMultiOutput()
+                .getStackSize());
+        restored.finishBatch(first);
+        assertEquals(
+            1,
+            restored.getFinalMultiOutput()
+                .getStackSize());
+        assertTrue(BlueprintBatchPattern.ownedBy(restored.getFinalMultiOutput(), owner));
+    }
+
+    @Test
+    public void nativeConfirmationAcceptsTheBusyCpuForAnAppendedReceiptAndRejectsOtherJobs() throws Exception {
+        net.minecraft.entity.player.EntityPlayerMP player = ToolBagTestItems.player();
+        player.inventory.setInventorySlotContents(0, new ItemStack(FactoryAutomation.blueprintTool));
+        BlueprintBatchPattern first = new BlueprintBatchPattern(
+            "第一台",
+            Collections.singletonList(ToolBagTestItems.ordinary(5)),
+            player.getUniqueID()
+                .toString());
+        BlueprintBatchPattern second = new BlueprintBatchPattern(
+            "第二台",
+            Collections.singletonList(ToolBagTestItems.ordinary(17)),
+            player.getUniqueID()
+                .toString(),
+            first.getOutputs()[0]);
+        appeng.container.implementations.ContainerCraftConfirm screen = new appeng.container.implementations.ContainerCraftConfirm(
+            player.inventory,
+            new BlueprintCrafting.Host(player));
+        screen.bytesUsed = 64;
+        screen.setItemToCraft(second.getOutputs()[0]);
+        NBTTagCompound status = new NBTTagCompound(), output = new NBTTagCompound();
+        first.getOutputs()[0].writeToNBTGeneric(output);
+        status.setTag("crafting", output);
+        status.setBoolean("isBusy", true);
+        status.setBoolean("craftingLinkStandalone", true);
+        status.setLong("storage", 4096);
+        status.setLong("usedStorage", 128);
+        assertTrue(screen.cpuMatches(new appeng.container.implementations.CraftingCPUStatus(status)));
+        status.setLong("storage", 128);
+        assertFalse(screen.cpuMatches(new appeng.container.implementations.CraftingCPUStatus(status)));
+        status.setLong("storage", 4096);
+        status.setBoolean("craftingLinkStandalone", false);
+        assertFalse(screen.cpuMatches(new appeng.container.implementations.CraftingCPUStatus(status)));
+        status.setBoolean("craftingLinkStandalone", true);
+        screen.setItemToCraft(
+            new BlueprintBatchPattern("其他任务", Collections.singletonList(ToolBagTestItems.ordinary(2))).getOutputs()[0]);
+        assertFalse(screen.cpuMatches(new appeng.container.implementations.CraftingCPUStatus(status)));
+    }
+
     private static final class SavedCpu extends CraftingCPUCluster {
 
         SavedCpu() {
@@ -697,6 +798,25 @@ public class BlueprintBatchPatternTest {
 
         void initialize(appeng.api.storage.data.IAEItemStack output) {
             finalOutput.init(output);
+        }
+
+        void append(IAEItemStack output) {
+            finalOutput.merge(output);
+        }
+
+        int pendingPatterns() {
+            return tasks.size();
+        }
+
+        long pendingInputCount() {
+            long count = 0;
+            for (appeng.api.networking.crafting.ICraftingPatternDetails pattern : tasks.keySet())
+                for (IAEStack<?> input : pattern.getCondensedAEInputs()) count += input.getStackSize();
+            return count;
+        }
+
+        void finishBatch(BlueprintBatchPattern pattern) {
+            finalOutput.performFakeCrafting(pattern);
         }
 
         @Override

@@ -72,6 +72,7 @@ public final class BlueprintClient {
     private int ticks;
     private int inspectedTick = -1;
     private boolean renderFailed;
+    private boolean undoDown;
 
     public BlueprintClient() {
         for (int i = 0; i < bindings.length; i++) {
@@ -114,6 +115,11 @@ public final class BlueprintClient {
     @SubscribeEvent
     public void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        boolean undoPressed = Keyboard.isKeyDown(Keyboard.KEY_Z);
+        boolean undo = undoPressed && !undoDown;
+        undoDown = undoPressed;
+        if (undo && held() && mc.currentScreen == null && GuiScreen.isCtrlKeyDown())
+            BlueprintNetwork.request(14, mc.thePlayer.inventory.currentItem);
         if (!held()) {
             data = null;
             encoded = new byte[0];

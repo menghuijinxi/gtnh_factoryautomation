@@ -65,7 +65,6 @@ public final class BlueprintCrafting {
     public static void start(EntityPlayerMP player, BlueprintPlan plan) {
         if (player.capabilities.isCreativeMode || plan.bill.sufficient()) return;
         NativePort port = NativePort.find(player);
-        port.verifyNoActiveBatch();
         Review review = new Review(plan.data.name, plan.bill, port);
         Future<ICraftingJob> future = review.prepare();
         if (future == null) return;
@@ -217,7 +216,6 @@ public final class BlueprintCrafting {
         public void startJob(boolean followCraft) {
             if (player.openContainer != this || !canInteractWith(player)) return;
             try {
-                opening.port.verifyNoActiveBatch();
                 opening.review.validateConfirmation();
                 // Only AE's explicit Start button reaches this call. AE chooses and validates the selected CPU.
                 super.startJob(followCraft);
@@ -437,11 +435,13 @@ public final class BlueprintCrafting {
             return Math.max(0, request.required - available);
         }
 
-        void verifyNoActiveBatch() {
+        private IAEItemStack activeReceipt() {
             ICraftingGrid crafting = grid.getCache(ICraftingGrid.class);
-            for (ICraftingCPU cpu : crafting.getCpus())
-                if (cpu.isBusy() && BlueprintBatchPattern.ownedBy(cpu.getFinalMultiOutput(), player.getUniqueID()))
-                    throw error("active");
+            for (ICraftingCPU cpu : crafting.getCpus()) if (cpu.isBusy() && cpu.isCraftingLinkStandalone()
+                && BlueprintBatchPattern.ownedBy(cpu.getFinalMultiOutput(), player.getUniqueID()))
+                return ((IAEItemStack) cpu.getFinalMultiOutput()).copy()
+                    .setStackSize(1);
+            return null;
         }
 
         @Override
@@ -451,7 +451,8 @@ public final class BlueprintCrafting {
                 name,
                 materials,
                 player.getUniqueID()
-                    .toString());
+                    .toString(),
+                activeReceipt());
             output = pattern.getOutputs()[0].copy();
             return (Future) BlueprintCraftingJob
                 .create(player.worldObj, grid, new PlayerSource(player, currentHost()), pattern)

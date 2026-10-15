@@ -48,14 +48,24 @@ public final class BlueprintTool {
     public static boolean followsRotation(ItemStack stack) {
         NBTTagCompound tag = tag(stack);
         String key = regionMode(stack) ? "regionFollowRotation" : "machineFollowRotation";
-        return tag.hasKey(key) ? tag.getBoolean(key) : !regionMode(stack);
+        return tag.getBoolean(key);
+    }
+
+    public static boolean confirmsPlacement(ItemStack stack) {
+        return !tag(stack).getBoolean("skipPlacementConfirmation");
+    }
+
+    public static void togglePlacementConfirmation(ItemStack stack) {
+        NBTTagCompound tag = tag(stack);
+        tag.setBoolean("skipPlacementConfirmation", confirmsPlacement(stack));
+        write(stack, tag);
     }
 
     public static void toggleRotationFollow(EntityPlayer player, ItemStack stack) {
         boolean enabled = followsRotation(stack);
         NBTTagCompound tag = tag(stack);
         String prefix = regionMode(stack) ? "region" : "machine";
-        if (enabled && !tag.hasKey(prefix + "RelativeProjection")) {
+        if (enabled) {
             BlueprintData data = read(stack);
             int turns = data == null ? 0 : projectionRotation(player, stack, data);
             tag.setInteger(prefix + "StaticRotation", Math.floorMod(turns - rotation(stack), 4));

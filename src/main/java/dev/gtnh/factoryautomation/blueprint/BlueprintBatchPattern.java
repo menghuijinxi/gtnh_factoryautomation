@@ -36,19 +36,36 @@ public final class BlueprintBatchPattern implements ICraftingPatternDetails {
     }
 
     public BlueprintBatchPattern(String name, List<ItemStack> materials, String owner) {
+        this(name, materials, owner, null);
+    }
+
+    public BlueprintBatchPattern(String name, List<ItemStack> materials, String owner, IAEItemStack existingReceipt) {
         NBTTagCompound tag = new NBTTagCompound();
+        tag.setString(
+            "batch",
+            UUID.randomUUID()
+                .toString());
         NBTTagList list = new NBTTagList();
         for (ItemStack item : materials) list.appendTag(BlueprintState.writeItem(item));
         tag.setTag("inputs", list);
-        ItemStack receipt = new ItemStack(Items.paper);
-        receipt.setStackDisplayName(name + " · 蓝图材料备料");
-        receipt.getTagCompound()
-            .setString(
-                RECEIPT,
-                UUID.randomUUID()
-                    .toString());
-        receipt.getTagCompound()
-            .setString("blueprintMaterialOwner", owner);
+        ItemStack receipt;
+        if (existingReceipt != null) {
+            if (!ownedBy(existingReceipt, UUID.fromString(owner)))
+                throw new IllegalArgumentException("Invalid blueprint material owner");
+            receipt = existingReceipt.getItemStack()
+                .copy();
+            receipt.stackSize = 1;
+        } else {
+            receipt = new ItemStack(Items.paper);
+            receipt.setStackDisplayName(name + " · 蓝图材料备料");
+            receipt.getTagCompound()
+                .setString(
+                    RECEIPT,
+                    UUID.randomUUID()
+                        .toString());
+            receipt.getTagCompound()
+                .setString("blueprintMaterialOwner", owner);
+        }
         tag.setTag("output", BlueprintState.writeItem(receipt));
         encoded = new ItemStack(FactoryAutomation.blueprintTool);
         encoded.setTagCompound(new NBTTagCompound());
@@ -189,11 +206,13 @@ public final class BlueprintBatchPattern implements ICraftingPatternDetails {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof BlueprintBatchPattern pattern && outputs[0].equals(pattern.outputs[0]);
+        return other instanceof BlueprintBatchPattern pattern && encoded.getTagCompound()
+            .equals(pattern.encoded.getTagCompound());
     }
 
     @Override
     public int hashCode() {
-        return outputs[0].hashCode();
+        return encoded.getTagCompound()
+            .hashCode();
     }
 }

@@ -72,11 +72,13 @@ public final class BlueprintNetwork {
     public static void clear() {
         PENDING.clear();
         LAST_QUERY.clear();
+        dev.gtnh.factoryautomation.blueprint.BlueprintUndo.clear();
     }
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        dev.gtnh.factoryautomation.blueprint.BlueprintUndo.tick();
         for (Map.Entry<NetHandlerPlayServer, ConcurrentLinkedQueue<Request>> pending : PENDING.entrySet()) {
             NetHandlerPlayServer handler = pending.getKey();
             EntityPlayerMP player = handler.playerEntity;
@@ -126,8 +128,7 @@ public final class BlueprintNetwork {
                     player.inventory.markDirty();
                     player.inventoryContainer.detectAndSendChanges();
                 } else if (request.action == 9 && BlueprintTool.canProject(held)) {
-                    dev.gtnh.factoryautomation.upgrade.BlockPos p = BlueprintTool.anchor(player, held);
-                    player.openGui(FactoryAutomation.instance, 6, player.worldObj, p.x, p.y, p.z);
+                    dev.gtnh.factoryautomation.blueprint.BlueprintPlacement.use(player, null);
                 } else if (request.action == 12 && BlueprintTool.canProject(held)) {
                     try {
                         if (BlueprintTool.read(held) == null) continue;
@@ -142,6 +143,8 @@ public final class BlueprintNetwork {
                             player.addChatMessage(line);
                         FactoryAutomation.LOG.warn("Blueprint projection toggle rejected", failure);
                     }
+                } else if (request.action == 14) {
+                    dev.gtnh.factoryautomation.blueprint.BlueprintUndo.execute(player);
                 } else if (request.action == 13) {
                     try {
                         if (BlueprintTool.beginAirSelection(player, held)) {
@@ -206,7 +209,7 @@ public final class BlueprintNetwork {
         public void fromBytes(ByteBuf buffer) {
             action = buffer.readByte();
             slot = buffer.readUnsignedByte();
-            if (action < -1 || action > 13 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
+            if (action < -1 || action > 14 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
             if (action == 10) {
                 window = buffer.readUnsignedByte();
                 group = buffer.readInt();
