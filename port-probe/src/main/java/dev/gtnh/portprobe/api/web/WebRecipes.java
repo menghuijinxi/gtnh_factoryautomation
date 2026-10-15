@@ -14,6 +14,8 @@ import net.minecraft.item.crafting.FurnaceRecipes;
 import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.item.crafting.ShapedRecipes;
 import net.minecraft.item.crafting.ShapelessRecipes;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.oredict.ShapedOreRecipe;
 import net.minecraftforge.oredict.ShapelessOreRecipe;
 
@@ -26,6 +28,10 @@ public final class WebRecipes {
     public interface Entry {
 
         ItemStack output();
+
+        default FluidStack fluidOutput() {
+            return null;
+        }
 
         JsonObject describe();
 
@@ -50,6 +56,7 @@ public final class WebRecipes {
 
     private static final List<Supplier<Iterator<Entry>>> sources = new ArrayList<>();
     private static final Map<Item, List<Entry>> outputs = new HashMap<>();
+    private static final Map<Fluid, List<Entry>> fluidOutputs = new HashMap<>();
     private static final Map<String, Entry> recipes = new HashMap<>();
     private static final Map<Entry, String> recipeIds = new java.util.IdentityHashMap<>();
     private static String generation;
@@ -87,6 +94,7 @@ public final class WebRecipes {
 
     public static void start() {
         outputs.clear();
+        fluidOutputs.clear();
         recipes.clear();
         recipeIds.clear();
         generation = java.util.UUID.randomUUID()
@@ -121,10 +129,14 @@ public final class WebRecipes {
             }
             try {
                 ItemStack item = entry.output();
-                if (item == null) continue;
-                WebCatalog.publish(item);
+                FluidStack fluid = entry.fluidOutput();
+                if (item == null && (fluid == null || fluid.getFluid() == null)) continue;
+                if (item != null) WebCatalog.publish(item);
+                else WebCatalog.publish(fluid);
                 entry.machinePresentation();
-                outputs.computeIfAbsent(item.getItem(), ignored -> new ArrayList<>())
+                if (item != null) outputs.computeIfAbsent(item.getItem(), ignored -> new ArrayList<>())
+                    .add(entry);
+                else fluidOutputs.computeIfAbsent(fluid.getFluid(), ignored -> new ArrayList<>())
                     .add(entry);
                 String id = generation + ":" + count;
                 recipes.put(id, entry);
@@ -145,21 +157,30 @@ public final class WebRecipes {
     }
 
     public static JsonObject query(JsonObject parameters) {
-        ItemStack selected = WebCatalog.stack(WebJson.text(parameters, "item", ""));
+        String key = WebJson.text(parameters, "item", "");
+        FluidStack selectedFluid = WebCatalog.fluid(key);
+        ItemStack selected = selectedFluid == null ? WebCatalog.stack(key) : null;
         String query = WebJson.text(parameters, "q", "");
         int page = WebJson.integer(parameters, "page", 0, 0, 100000), total = 0;
         JsonArray rows = new JsonArray();
-        for (Entry entry : outputs.getOrDefault(selected.getItem(), java.util.Collections.emptyList())) {
-            ItemStack output = entry.output();
-            if (output.getItemDamage() != selected.getItemDamage() && output.getItemDamage() != 32767) continue;
-            if (output.hasTagCompound() && !ItemStack.areItemStackTagsEqual(output, selected)) continue;
+        List<Entry> candidates = selectedFluid == null
+            ? outputs.getOrDefault(selected.getItem(), java.util.Collections.emptyList())
+            : fluidOutputs.getOrDefault(selectedFluid.getFluid(), java.util.Collections.emptyList());
+        for (Entry entry : candidates) {
+            if (selectedFluid != null) {
+                if (!selectedFluid.isFluidEqual(entry.fluidOutput())) continue;
+            } else {
+                ItemStack output = entry.output();
+                if (output.getItemDamage() != selected.getItemDamage() && output.getItemDamage() != 32767) continue;
+                if (output.hasTagCompound() && !ItemStack.areItemStackTagsEqual(output, selected)) continue;
+            }
             JsonObject machine = entry.machinePresentation();
             if (!query.isEmpty() && !WebSearch.matches(entry.machine(), query)
                 && (machine == null || !WebCatalog.matches(machine, query))) continue;
             if (total++ >= page * 12 && rows.size() < 12) {
                 JsonObject row = entry.describe();
                 row.addProperty("id", recipeIds.get(entry));
-                row.addProperty("autoPattern", entry.nativeRecipe() != null);
+                row.addProperty("autoPattern", entry.nativeRecipe() != null && entry.output() != null);
                 if (machine != null) {
                     row.add("machineDisplay", machine);
                     row.add("machine", machine.get("name"));
@@ -281,6 +302,7 @@ public final class WebRecipes {
 
     public static void clear() {
         outputs.clear();
+        fluidOutputs.clear();
         recipes.clear();
         recipeIds.clear();
         current = null;

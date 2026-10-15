@@ -123,6 +123,19 @@ public class AutoPatternServiceTest {
     }
 
     @Test
+    public void fluidOnlyGoalsAreRejectedBeforeMachineMatchingOrPayment() throws Exception {
+        GTRecipe raw = nativeRecipe(new ItemStack[0], new ItemStack[0], new int[0]);
+        raw.mFluidOutputs = new net.minecraftforge.fluids.FluidStack[] {
+            new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.WATER, 144) };
+        try {
+            PatternRecipe.of(raw, "", null);
+            fail("Fluid recipe browsing must not allow an item-only auto-pattern request");
+        } catch (PatternRecipe.Failure failure) {
+            assertEquals("unsupported_auto_recipe", failure.code);
+        }
+    }
+
+    @Test
     public void successfulInstallationConsumesOneBlankAndRetriesReuseTheSameSlot() {
         ItemStack encoded = pattern();
         InventoryBasic inventory = new InventoryBasic("patterns", false, 3);

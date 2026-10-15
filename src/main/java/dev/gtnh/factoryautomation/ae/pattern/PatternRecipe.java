@@ -48,6 +48,7 @@ public final class PatternRecipe {
     }
 
     public static PatternRecipe of(Object recipe, String mapId, ItemStack goal) throws ReflectiveOperationException {
+        if (goal == null) throw new Failure("unsupported_auto_recipe");
         if (recipe instanceof GTRecipe gt) {
             RecipeMap<?> map = RecipeMap.ALL_RECIPE_MAPS.get(mapId);
             if (map == null || !map.getAllRecipes()

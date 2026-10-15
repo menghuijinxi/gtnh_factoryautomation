@@ -724,7 +724,8 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .recipe-chance{position:absolute;left:2px;top:2px;background:#f9fcffdf;font-size:10px}
 .recipe-arrow{font-size:38px;color:#8aa4b5;flex:none}
 .recipe-fluids{display:grid;grid-template-columns:repeat(2,60px);gap:12px 8px}
-.recipe-fluid{width:60px;text-align:center;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.recipe-fluid{width:60px;min-width:0;padding:0;border:0;border-radius:0;background:transparent;color:inherit;text-align:center;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.recipe-fluid:hover .fluid-tank,.recipe-fluid:focus-visible .fluid-tank{border-color:#16828c}
 .fluid-tank{height:76px;background:linear-gradient(0deg,var(--fluid-color) 80%,#e8eef2 80%);border:2px solid #bdcbd4;display:grid;place-content:center;color:#17354b;margin-bottom:5px}
 .fluid-tank b{font-size:12px;background:#ffffffcc;border-radius:3px;padding:2px}.fluid-tank small{display:block;font-size:10px}
 .recipe-metadata{border-top:1px solid #dce5ec;padding-top:15px;display:flex;flex-wrap:wrap;gap:14px 24px;font-size:14px;color:#587184}.recipe-metadata b{color:#19374a}

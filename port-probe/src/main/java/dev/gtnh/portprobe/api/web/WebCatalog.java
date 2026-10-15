@@ -35,6 +35,13 @@ public final class WebCatalog {
     private WebCatalog() {}
 
     public static JsonObject describe(net.minecraftforge.fluids.FluidStack stack, long count) {
+        String id = key(stack);
+        JsonObject row = defaultFluid(id, stack);
+        row.addProperty("count", Long.toString(count));
+        return WebPresentation.decorate(id, row);
+    }
+
+    public static String key(net.minecraftforge.fluids.FluidStack stack) {
         if (stack == null || stack.getFluid() == null) throw new WebFailure(400, "invalid_fluid");
         String id = PresentationData.hash(
             ("fluid:" + stack.getFluid()
@@ -44,9 +51,7 @@ public final class WebCatalog {
             fluids.put(id, stack.copy());
             presentationKeys.add(id);
         }
-        JsonObject row = defaultFluid(id, stack);
-        row.addProperty("count", Long.toString(count));
-        return WebPresentation.decorate(id, row);
+        return id;
     }
 
     public static String key(ItemStack item) {
@@ -115,6 +120,19 @@ public final class WebCatalog {
         publicVariants.add(key(stack));
     }
 
+    public static void publish(net.minecraftforge.fluids.FluidStack stack) {
+        publicVariants.add(key(stack));
+    }
+
+    /** Accept native fluid identities and older registry-based AE keys; return detached stacks only. */
+    public static net.minecraftforge.fluids.FluidStack fluid(String key) {
+        net.minecraftforge.fluids.FluidStack value = fluids.get(key);
+        if (value == null && key.startsWith("fluid:")) value = fluids.get(key.substring(6));
+        if (value != null) return value.copy();
+        return key.startsWith("fluid:") ? net.minecraftforge.fluids.FluidRegistry.getFluidStack(key.substring(6), 1)
+            : null;
+    }
+
     public static JsonObject describe(ItemStack stack, long count) {
         String id = key(stack);
         JsonObject item = defaultItem(id, stack);
@@ -123,6 +141,8 @@ public final class WebCatalog {
     }
 
     public static JsonObject describe(String key) {
+        net.minecraftforge.fluids.FluidStack fluid = fluid(key);
+        if (fluid != null) return describe(fluid, 1);
         return describe(stack(key), 1);
     }
 
@@ -191,11 +211,13 @@ public final class WebCatalog {
             name = registry;
         }
         JsonObject row = new JsonObject();
-        row.addProperty("key", "fluid:" + registry);
+        row.addProperty("key", "fluid:" + (stack.tag == null ? registry : id));
         row.addProperty("presentationKey", id);
         row.addProperty("registry", registry);
         row.addProperty("name", name == null || name.isEmpty() ? registry : name.replaceAll("§.", ""));
         row.addProperty("fluid", true);
+        row.addProperty("tagged", stack.tag != null);
+        row.addProperty("variant", stack.tag == null ? "" : id.substring(0, 12));
         row.addProperty("icon", "");
         row.add("description", new JsonArray());
         row.addProperty(
@@ -230,7 +252,7 @@ public final class WebCatalog {
 
     public static boolean presentationPublic(String key) {
         if (categories.containsKey(key)) return true;
-        if (fluids.containsKey(key)) return fluids.get(key).tag == null;
+        if (fluids.containsKey(key)) return fluids.get(key).tag == null || publicVariants.contains(key);
         ItemStack stack = stacks.get(key);
         return stack != null && (!stack.hasTagCompound() || publicVariants.contains(key));
     }
@@ -318,6 +340,16 @@ public final class WebCatalog {
                 total++;
             }
         }
+        // Recipe browsing includes fluids explicitly; item-only pattern pickers keep their existing contents.
+        if ("all".equals(WebJson.text(parameters, "type", "item")))
+            for (net.minecraftforge.fluids.FluidStack stack : new ArrayList<>(fluids.values())) {
+                if (stack.tag != null && !publicVariants.contains(key(stack))) continue;
+                JsonObject fluid = describe(stack, 1);
+                if (matches(fluid, query)) {
+                    if (total >= page * limit && result.size() < limit) result.add(fluid);
+                    total++;
+                }
+            }
         JsonObject output = new JsonObject();
         output.add("items", result);
         output.addProperty("total", total);
