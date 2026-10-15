@@ -159,13 +159,14 @@ public final class WebRecipes {
     public static JsonObject query(JsonObject parameters) {
         String key = WebJson.text(parameters, "item", "");
         FluidStack selectedFluid = WebCatalog.fluid(key);
-        ItemStack selected = selectedFluid == null ? WebCatalog.stack(key) : null;
+        ItemStack selected = selectedFluid == null ? WebCatalog.recipeStack(key) : null;
         String query = WebJson.text(parameters, "q", "");
         int page = WebJson.integer(parameters, "page", 0, 0, 100000), total = 0;
         JsonArray rows = new JsonArray();
-        List<Entry> candidates = selectedFluid == null
-            ? outputs.getOrDefault(selected.getItem(), java.util.Collections.emptyList())
-            : fluidOutputs.getOrDefault(selectedFluid.getFluid(), java.util.Collections.emptyList());
+        List<Entry> candidates = selectedFluid != null
+            ? fluidOutputs.getOrDefault(selectedFluid.getFluid(), java.util.Collections.emptyList())
+            : selected == null ? java.util.Collections.emptyList()
+                : outputs.getOrDefault(selected.getItem(), java.util.Collections.emptyList());
         for (Entry entry : candidates) {
             if (selectedFluid != null) {
                 if (!selectedFluid.isFluidEqual(entry.fluidOutput())) continue;

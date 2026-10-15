@@ -271,7 +271,9 @@ final class AeWebPatterns {
                 JsonObject row = values.get(i)
                     .getAsJsonObject();
                 WebJson.integer(row, "count", 1, 1, 1);
-                slots[i] = WebCatalog.stack(WebJson.text(row, "key", ""));
+                String key = WebJson.text(row, "key", "");
+                if (WebCatalog.isResource(key)) throw new WebFailure(400, "unsupported_resource_pattern");
+                slots[i] = WebCatalog.stack(key);
             }
         ItemStack output = dev.gtnh.portprobe.api.web.WebRecipes.craftingOutput(slots, tile.getWorldObj());
         JsonObject result = new JsonObject();
@@ -295,6 +297,8 @@ final class AeWebPatterns {
             if (element.isJsonNull()) continue;
             if (i >= limit) throw new WebFailure(400, "invalid_pattern");
             JsonObject row = element.getAsJsonObject();
+            if (WebCatalog.isResource(WebJson.text(row, "key", "")))
+                throw new WebFailure(400, "unsupported_resource_pattern");
             if (WebJson.text(row, "key", "")
                 .startsWith("fluid:")) throw new WebFailure(400, "unsupported_fluid_pattern");
             int amount = WebJson.integer(row, "count", 1, 1, crafting ? 1 : Integer.MAX_VALUE);

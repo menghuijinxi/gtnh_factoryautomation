@@ -24,8 +24,6 @@ import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.pathing.IPathingGrid;
 import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.PlayerSource;
-import appeng.api.storage.data.IAEFluidStack;
-import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.api.storage.data.IItemList;
 import appeng.me.cache.SecurityCache;
@@ -265,14 +263,7 @@ public final class AeWebServer implements WebDeviceProvider {
     }
 
     static JsonObject describe(IAEStack<?> stack, long count) {
-        if (stack instanceof IAEItemStack) return WebCatalog.describe(((IAEItemStack) stack).getItemStack(), count);
-        if (stack instanceof IAEFluidStack) return WebCatalog.describe(((IAEFluidStack) stack).getFluidStack(), count);
-        JsonObject row = new JsonObject();
-        row.addProperty("count", Long.toString(count));
-        row.addProperty("fluid", true);
-        row.addProperty("name", "不支持的资源类型");
-        row.addProperty("key", "unsupported");
-        return row;
+        return AeWebResources.describe(stack, count);
     }
 
     @Override

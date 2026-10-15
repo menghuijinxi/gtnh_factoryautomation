@@ -228,6 +228,7 @@ public final class WebPresentationClient {
             if (!known) {
                 input.addProperty("textSync", true);
                 input.addProperty("recipeCategories", true);
+                input.addProperty("aeResources", true);
             }
             send(input, new byte[0]);
         }
@@ -331,8 +332,8 @@ public final class WebPresentationClient {
         try {
             NativePresentationText text = new NativePresentationText(task);
             PresentationData data = text.data;
-            BufferedImage image = text.category == null ? NativePresentationRenderer.render(text.item, text.fluid)
-                : text.category.render();
+            BufferedImage image = text.category != null ? text.category.render()
+                : NativePresentationRenderer.render(text.item, text.fluid, text.resourceDraw);
             encodeImage(image, data);
         } catch (Exception | LinkageError unavailable) {
             FactoryAutomation.LOG.warn(

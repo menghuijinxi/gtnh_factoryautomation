@@ -24,6 +24,7 @@ final class NativePresentationText {
     final ItemStack item;
     final FluidStack fluid;
     final NativeRecipeCategory category;
+    final Runnable resourceDraw;
     final PresentationData data;
 
     NativePresentationText(JsonObject descriptor) throws Exception {
@@ -34,6 +35,7 @@ final class NativePresentationText {
                         .getAsString()),
             new net.minecraft.nbt.NBTSizeTracker(1048576)) : null;
         List<String> lines = new ArrayList<>();
+        Runnable draw = null;
         String name;
         if (descriptor.has("recipeCategory")) {
             String id = descriptor.get("recipeCategory")
@@ -55,6 +57,22 @@ final class NativePresentationText {
                 } catch (RuntimeException | LinkageError unsupported) {
                     // A broken machine tooltip must not prevent the category title from being translated.
                 }
+            }
+        } else if (descriptor.has("aeResource")) {
+            NativeAeResource resource = new NativeAeResource(tag);
+            category = null;
+            item = resource.tooltipItem();
+            fluid = null;
+            name = resource.name();
+            draw = resource::draw;
+            if (item != null) try {
+                for (Object line : item.getTooltip(Minecraft.getMinecraft().thePlayer, false)) {
+                    if (lines.size() >= 24) break;
+                    String value = String.valueOf(line);
+                    lines.add(value.length() > 256 ? value.substring(0, 256) : value);
+                }
+            } catch (RuntimeException | LinkageError unavailable) {
+                // Native drawing and localized naming do not require a NEI representation.
             }
         } else if (descriptor.has("fluid")) {
             category = null;
@@ -90,6 +108,7 @@ final class NativePresentationText {
                 // A broken tooltip must not prevent uploading the ordinary localized name.
             }
         }
+        resourceDraw = draw;
         if (name.length() > 256) name = name.substring(0, 256);
         while (true) {
             PresentationData value;

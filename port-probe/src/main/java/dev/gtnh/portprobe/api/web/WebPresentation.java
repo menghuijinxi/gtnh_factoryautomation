@@ -284,6 +284,7 @@ public final class WebPresentation implements AutoCloseable {
                     .getAsBoolean();
                 provider.recipeCategories = input.has("recipeCategories") && input.get("recipeCategories")
                     .getAsBoolean();
+                provider.aeResources = WebJson.bool(input, "aeResources", false);
             }
             JsonObject reply = new JsonObject();
             reply.addProperty("enabled", cache.enabled(player));
@@ -347,6 +348,7 @@ public final class WebPresentation implements AutoCloseable {
                     provider.task = null;
                     for (Demand demand : demands.values()) {
                         if (WebCatalog.isRecipeCategory(demand.key) && !provider.recipeCategories) continue;
+                        if (WebCatalog.isResource(demand.key) && !provider.aeResources) continue;
                         if (demand.expires < now || demand.sequence <= provider.connectedSequence) continue;
                         if (provider.checked.contains(demand.key) && (!provider.confirmedImages.containsKey(demand.key)
                             || cache.hasImage(provider.confirmedImages.get(demand.key)))) continue;
@@ -536,6 +538,7 @@ public final class WebPresentation implements AutoCloseable {
         while (provider.textCursor < WebCatalog.presentationCount() && descriptors.size() < 32 && inspected++ < 64) {
             String key = WebCatalog.presentationKeyAt(provider.textCursor++);
             if (WebCatalog.isRecipeCategory(key) && !provider.recipeCategories) continue;
+            if (WebCatalog.isResource(key) && !provider.aeResources) continue;
             if (!WebCatalog.presentationPublic(key) && !allowed(provider.player, key, now)) continue;
             JsonObject descriptor = WebCatalog.presentationTask(key);
             descriptor.addProperty("presentationKey", key);
@@ -666,6 +669,7 @@ public final class WebPresentation implements AutoCloseable {
         boolean preferText;
         boolean textSync;
         boolean recipeCategories;
+        boolean aeResources;
         boolean writing;
         long trafficTime;
         int traffic;

@@ -58,6 +58,153 @@ public class WebPresentationTest {
     @Rule
     public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test
+    public void nativeResourceUploadsKeepIdentityAndCachedImagesAcrossReconnects() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        NBTTagCompound identity = new NBTTagCompound();
+        identity.setString("StackType", "essentia");
+        identity.setString("AspectTag", "aer");
+        identity.setLong("Cnt", 1);
+        JsonObject defaults = new JsonObject();
+        defaults.addProperty("name", "Aer");
+        defaults.addProperty("registry", "thaumcraft:essentia:aer");
+        defaults.addProperty("resourceType", "essentia");
+        defaults.addProperty("tagged", false);
+        JsonObject item = WebCatalog.describeResource(identity, defaults, null, 9000);
+        lookup(player, item);
+        assertFalse(
+            "Older providers must not receive an unknown descriptor",
+            game(player, connection, command("poll"), new byte[0]).has("task"));
+        JsonObject hello = command("hello");
+        hello.addProperty("aeResources", true);
+        game(player, connection, hello, new byte[0]);
+        JsonObject task = game(player, connection, command("poll"), new byte[0]).getAsJsonObject("task");
+        assertTrue(
+            task.get("aeResource")
+                .getAsBoolean());
+        assertFalse(task.has("fluid"));
+        NBTTagCompound received = net.minecraft.nbt.CompressedStreamTools.func_152457_a(
+            java.util.Base64.getDecoder()
+                .decode(
+                    task.get("nbt")
+                        .getAsString()),
+            new net.minecraft.nbt.NBTSizeTracker(1048576));
+        assertEquals(identity, received);
+        byte[] png = PresentationCacheTest.png(0xffaaffff);
+        game(player, connection, begin(task, png, "风之源质"), new byte[0]);
+        JsonObject chunk = command("chunk");
+        chunk.add("token", task.get("token"));
+        chunk.addProperty("offset", 0);
+        game(player, connection, chunk, png);
+        JsonObject shown = lookup(player, item);
+        assertEquals(
+            "风之源质",
+            shown.get("name")
+                .getAsString());
+        assertEquals(
+            "essentia",
+            shown.get("resourceType")
+                .getAsString());
+        assertEquals(
+            "/api/v1/icons/" + PresentationData.hash(png),
+            shown.get("icon")
+                .getAsString());
+        assertArrayEquals(
+            png,
+            WebPresentation.image(player, PresentationData.hash(png))
+                .get(5, TimeUnit.SECONDS));
+        assertFalse(game(player, connection, command("poll"), new byte[0]).has("task"));
+        WebPresentation.disconnect(player, connection);
+        Object nextConnection = new Object();
+        game(player, nextConnection, hello, new byte[0]);
+        assertEquals(
+            "风之源质",
+            lookup(player, item).get("name")
+                .getAsString());
+        assertNotNull(
+            "Reconnect still schedules the required fresh render",
+            game(player, nextConnection, command("poll"), new byte[0]).getAsJsonObject("task"));
+        WebPresentation.enter(player);
+        try {
+            assertTrue(
+                WebCatalog.matches(
+                    WebCatalog.describe(
+                        item.get("key")
+                            .getAsString()),
+                    "feng"));
+        } finally {
+            WebPresentation.leave();
+        }
+    }
+
+    @Test
+    public void bulkTextSyncIncludesNativeResourcesOnlyForCapableProviders() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        NBTTagCompound identity = new NBTTagCompound();
+        identity.setString("StackType", "future_resource_type");
+        JsonObject defaults = new JsonObject();
+        defaults.addProperty("name", "Future resource");
+        defaults.addProperty("tagged", false);
+        WebCatalog.describeResource(identity, defaults, null, 1);
+        JsonObject hello = command("hello");
+        hello.addProperty("textSync", true);
+        game(player, connection, hello, new byte[0]);
+        assertFalse(game(player, connection, command("poll"), new byte[0]).has("texts"));
+        WebPresentation.disconnect(player, connection);
+        connection = new Object();
+        hello.addProperty("aeResources", true);
+        game(player, connection, hello, new byte[0]);
+        JsonArray texts = game(player, connection, command("poll"), new byte[0]).getAsJsonArray("texts");
+        assertEquals(1, texts.size());
+        assertTrue(
+            texts.get(0)
+                .getAsJsonObject()
+                .get("aeResource")
+                .getAsBoolean());
+    }
+
+    @Test
+    public void privateResourceVariantsAreNotPublishedToOtherProvidersOrThePublicPicker() {
+        NBTTagCompound identity = new NBTTagCompound();
+        identity.setString("StackType", "private_resource");
+        identity.setString("Owner", "private-owner");
+        JsonObject defaults = new JsonObject();
+        defaults.addProperty("tagged", true);
+        defaults.addProperty("name", "Private resource");
+        JsonObject row = WebCatalog.describeResource(identity, defaults, null, 1);
+        String key = row.get("key")
+            .getAsString();
+        assertEquals(
+            key.substring(0, 12),
+            row.get("variant")
+                .getAsString());
+        assertFalse(WebCatalog.presentationPublic(key));
+        JsonObject query = new JsonObject();
+        query.addProperty("type", "all");
+        assertEquals(
+            0,
+            WebCatalog.search(query)
+                .get("total")
+                .getAsInt());
+        identity.setString("Owner", "mutated-caller");
+        assertEquals(
+            "private-owner",
+            WebCatalog.resourceIdentity(key)
+                .getString("Owner"));
+        WebCatalog.resourceIdentity(key)
+            .setString("Owner", "mutated-reader");
+        assertEquals(
+            "private-owner",
+            WebCatalog.resourceIdentity(key)
+                .getString("Owner"));
+    }
+
     @After
     public void stop() {
         WebPresentation.stop();

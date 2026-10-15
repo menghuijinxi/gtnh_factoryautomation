@@ -28,11 +28,60 @@ public final class WebCatalog {
     private static final List<String> presentationKeys = new ArrayList<>();
     private static final Map<String, net.minecraftforge.fluids.FluidStack> fluids = new LinkedHashMap<>();
     private static final Map<String, JsonObject> categories = new LinkedHashMap<>();
+    private static final Map<String, Resource> resources = new LinkedHashMap<>();
     private static final java.util.Set<String> publicVariants = new java.util.HashSet<>();
     private static final Map<String, JsonObject> defaultDescriptions = new java.util.LinkedHashMap<>(64, .75F, true);
     private static final int MAX_ITEMS = 100000;
 
     private WebCatalog() {}
+
+    private static final class Resource {
+
+        final NBTTagCompound identity;
+        final JsonObject defaults;
+        final ItemStack recipeItem;
+
+        Resource(NBTTagCompound identity, JsonObject defaults, ItemStack recipeItem) {
+            this.identity = (NBTTagCompound) identity.copy();
+            this.defaults = copy(defaults);
+            this.recipeItem = recipeItem == null ? null : recipeItem.copy();
+        }
+    }
+
+    /** Optional integrations supply native identities; the standalone HTTP mod does not link their APIs. */
+    public static JsonObject describeResource(NBTTagCompound identity, JsonObject properties, ItemStack recipeItem,
+        long count) {
+        String id = PresentationData.hash(("ae-resource:" + canonical(identity)).getBytes(StandardCharsets.UTF_8));
+        if (!resources.containsKey(id)) {
+            if (resources.size() >= MAX_ITEMS) throw new WebFailure(429, "item_limit");
+            JsonObject row = copy(properties);
+            row.addProperty("key", id);
+            row.addProperty("presentationKey", id);
+            row.addProperty("variant", WebJson.bool(row, "tagged", false) ? id.substring(0, 12) : "");
+            row.addProperty("icon", "");
+            row.add("description", new JsonArray());
+            resources.put(id, new Resource(identity, row, recipeItem));
+            presentationKeys.add(id);
+        }
+        JsonObject row = copy(resources.get(id).defaults);
+        row.addProperty("count", Long.toString(count));
+        return WebPresentation.decorate(id, row);
+    }
+
+    public static boolean isResource(String key) {
+        return resources.containsKey(key);
+    }
+
+    public static NBTTagCompound resourceIdentity(String key) {
+        Resource resource = resources.get(key);
+        return resource == null ? null : (NBTTagCompound) resource.identity.copy();
+    }
+
+    /** Native NEI representations are for recipe lookup only, never substitutes for storage or crafting. */
+    public static ItemStack recipeStack(String key) {
+        Resource resource = resources.get(key);
+        return resource == null ? stack(key) : resource.recipeItem == null ? null : resource.recipeItem.copy();
+    }
 
     public static JsonObject describe(net.minecraftforge.fluids.FluidStack stack, long count) {
         String id = key(stack);
@@ -141,6 +190,11 @@ public final class WebCatalog {
     }
 
     public static JsonObject describe(String key) {
+        if (resources.containsKey(key)) {
+            JsonObject row = copy(resources.get(key).defaults);
+            row.addProperty("count", "1");
+            return WebPresentation.decorate(key, row);
+        }
         net.minecraftforge.fluids.FluidStack fluid = fluid(key);
         if (fluid != null) return describe(fluid, 1);
         return describe(stack(key), 1);
@@ -245,12 +299,14 @@ public final class WebCatalog {
     }
 
     public static JsonObject presentationDefault(String key) {
+        if (resources.containsKey(key)) return copy(resources.get(key).defaults);
         if (categories.containsKey(key)) return copy(categories.get(key));
         if (fluids.containsKey(key)) return defaultFluid(key, fluids.get(key));
         return defaultItem(key, stack(key));
     }
 
     public static boolean presentationPublic(String key) {
+        if (resources.containsKey(key)) return !WebJson.bool(resources.get(key).defaults, "tagged", false);
         if (categories.containsKey(key)) return true;
         if (fluids.containsKey(key)) return fluids.get(key).tag == null || publicVariants.contains(key);
         ItemStack stack = stacks.get(key);
@@ -260,6 +316,11 @@ public final class WebCatalog {
     /** Descriptors carry registry names, never transient numeric item IDs. Called only on the tick thread. */
     public static JsonObject presentationTask(String key) {
         JsonObject task = new JsonObject();
+        if (resources.containsKey(key)) {
+            task.addProperty("aeResource", true);
+            addNbt(task, resources.get(key).identity);
+            return task;
+        }
         if (categories.containsKey(key)) {
             task.add(
                 "recipeCategory",
@@ -285,6 +346,11 @@ public final class WebCatalog {
             task.addProperty("meta", item.getItemDamage());
             tag = item.getTagCompound();
         }
+        addNbt(task, tag);
+        return task;
+    }
+
+    private static void addNbt(JsonObject task, NBTTagCompound tag) {
         if (tag != null) try {
             task.addProperty(
                 "nbt",
@@ -293,7 +359,6 @@ public final class WebCatalog {
         } catch (java.io.IOException invalid) {
             throw new WebFailure(400, "invalid_item");
         }
-        return task;
     }
 
     /** Append-only while a world is running; text sync can cover the catalog without visiting every web page. */
@@ -350,6 +415,14 @@ public final class WebCatalog {
                     total++;
                 }
             }
+        if ("all".equals(WebJson.text(parameters, "type", "item"))) for (String key : resources.keySet()) {
+            if (!presentationPublic(key)) continue;
+            JsonObject resource = describe(key);
+            if (matches(resource, query)) {
+                if (total >= page * limit && result.size() < limit) result.add(resource);
+                total++;
+            }
+        }
         JsonObject output = new JsonObject();
         output.add("items", result);
         output.addProperty("total", total);
@@ -387,6 +460,7 @@ public final class WebCatalog {
         presentationKeys.clear();
         fluids.clear();
         categories.clear();
+        resources.clear();
         publicVariants.clear();
         defaultDescriptions.clear();
     }

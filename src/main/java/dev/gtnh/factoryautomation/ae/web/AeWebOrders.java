@@ -28,7 +28,6 @@ import appeng.api.util.CraftCancelListener;
 import appeng.api.util.CraftCompleteListener;
 import appeng.crafting.MECraftingInventory;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
-import appeng.util.item.AEItemStack;
 import dev.gtnh.portprobe.api.web.WebCatalog;
 import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebJson;
@@ -170,7 +169,7 @@ final class AeWebOrders {
                 tile.getWorldObj(),
                 plan.grid,
                 AeWebServer.source(user, tile),
-                AEItemStack.create(WebCatalog.stack(key))
+                AeWebResources.stack(key)
                     .setStackSize(amount),
                 null);
         if (plan.future == null) throw new WebFailure(503, "calculation_unavailable");
