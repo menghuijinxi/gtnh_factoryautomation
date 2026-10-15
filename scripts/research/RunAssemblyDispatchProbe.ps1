@@ -1,5 +1,5 @@
 param([string]$ModVersion = '0.9.30-assembly.5', [switch]$Early, [switch]$PreferCanonicalMclib,
-    [switch]$Production, [int]$Lines = 32, [int]$Crafts = 16, [string]$Recipe = 'Energy_Cluster', [switch]$Cpu, [switch]$Batch, [switch]$RemovalAudit, [switch]$AllRemovalAudit, [switch]$QuantumBlueprintAudit, [switch]$WirelessBlueprintAudit)
+    [switch]$Production, [int]$Lines = 32, [int]$Crafts = 16, [string]$Recipe = 'Energy_Cluster', [switch]$Cpu, [switch]$Batch, [switch]$RemovalAudit, [switch]$AllRemovalAudit, [switch]$QuantumBlueprintAudit, [switch]$WirelessMultiWorldAudit, [switch]$WirelessConservationAudit, [switch]$WirelessBlueprintAudit)
 $ErrorActionPreference = 'Stop'
 $probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $probePrism = 'D:/Game/PrismLauncher'
@@ -48,6 +48,14 @@ if ($QuantumBlueprintAudit) {
     if (-not $Production) { throw 'Quantum blueprint audit requires the production probe' }
     $probeArguments = @('-Dassembly.probe.quantumBlueprintAudit=true') + $probeArguments
 }
+if ($WirelessMultiWorldAudit) {
+    if (-not $Production) { throw 'Wireless multiworld audit requires the production probe' }
+    $probeArguments = @('-Dassembly.probe.wirelessMultiWorldAudit=true') + $probeArguments
+}
+if ($WirelessConservationAudit) {
+    if (-not $Production) { throw 'Wireless conservation audit requires the production probe' }
+    $probeArguments = @('-Dassembly.probe.wirelessConservationAudit=true') + $probeArguments
+}
 if ($WirelessBlueprintAudit) {
     if (-not $Production) { throw 'Wireless blueprint audit requires the production probe' }
     $probeArguments = @('-Dassembly.probe.wirelessBlueprintAudit=true') + $probeArguments
@@ -85,8 +93,10 @@ try {
     Get-Content -LiteralPath (Join-Path $probeOutput 'complete.txt')
 } finally {
     if ($null -ne $probeProcess -and -not $probeProcess.HasExited) { Stop-Process -Id $probeProcess.Id }
-    Remove-Item -LiteralPath $probeTemporary -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $probeInstalled -ErrorAction SilentlyContinue
+    $probeRetired = Join-Path $probeOutput 'retired-runtime'
+    New-Item -ItemType Directory -Path $probeRetired -Force | Out-Null
+    if (Test-Path -LiteralPath $probeTemporary) { Move-Item -LiteralPath $probeTemporary -Destination $probeRetired }
+    if (Test-Path -LiteralPath $probeInstalled) { Move-Item -LiteralPath $probeInstalled -Destination $probeRetired }
     foreach ($probeOld in Get-ChildItem -LiteralPath $probeBackup -Filter '*.jar') { Move-Item -LiteralPath $probeOld.FullName -Destination $probeMods }
     if ($null -ne $probeOriginalTstConfig) { [IO.File]::WriteAllBytes($probeTstConfig, $probeOriginalTstConfig) }
 }

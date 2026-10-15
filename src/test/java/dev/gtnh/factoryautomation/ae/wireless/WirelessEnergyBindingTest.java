@@ -52,6 +52,7 @@ public class WirelessEnergyBindingTest {
     private FakeEndpoint child;
     private TileNetworkAccessPoint point;
     private WirelessBinding binding;
+    private final Map<Integer, WorldServer> extraDimensions = new HashMap<>();
 
     @BeforeClass
     public static void registerDamageHelperBeforeVanillaItemReferencesAreInitialized() throws Exception {
@@ -89,6 +90,10 @@ public class WirelessEnergyBindingTest {
     public void cleanup() {
         WirelessRuntime.clear();
         if (dimensions == null) return;
+        extraDimensions.forEach((dimension, old) -> {
+            if (old == null) dimensions.remove(dimension);
+            else dimensions.put(dimension, old);
+        });
         if (previous == null) dimensions.remove(0);
         else dimensions.put(0, previous);
     }
@@ -176,6 +181,101 @@ public class WirelessEnergyBindingTest {
     }
 
     @Test
+    public void sameCoordinatesInDifferentDimensionsKeepSeparatePointMemberships() throws Exception {
+        TestWorld other = dimension(4242);
+        NetworkDirectory.Entry second = data.directory()
+            .create(owner);
+        TileNetworkAccessPoint otherPoint = point(other, 0, main, second.id);
+        assertNotEquals(point.location(), otherPoint.location());
+        assertEquals(1, WirelessRuntime.pointCount(id));
+        assertEquals(1, WirelessRuntime.pointCount(second.id));
+        otherPoint.broken();
+        other.tiles.remove(0);
+        assertEquals(0, WirelessRuntime.pointCount(second.id));
+        assertEquals(1, WirelessRuntime.pointCount(id));
+        assertSame(point, WirelessRuntime.access(id));
+    }
+
+    @Test
+    public void crossDimensionPowerDisconnectsOnSourceUnloadAndRecoversFromNewWorldInstance() throws Exception {
+        TestWorld other = dimension(4242);
+        world.tiles.remove(0);
+        WirelessRuntime.remove(point);
+        data.directory()
+            .untrack(point.location());
+        TileNetworkAccessPoint remote = point(other, 0, main, id);
+        binding.tick(new WirelessChannels(), 20);
+        assertSame(main.energy, binding.energySource());
+        dimensions.remove(4242);
+        assertFalse(WirelessRuntime.loaded(remote));
+        assertNull(binding.energySource());
+        assertEquals("offline", binding.status());
+        assertEquals(1, WirelessRuntime.pointCount(id));
+        assertFalse(
+            data.directory()
+                .delete(id));
+        binding.tick(new WirelessChannels(), 40);
+        assertNull(binding.energySource());
+        TestWorld reloaded = newWorld(4242);
+        dimensions.put(4242, reloaded);
+        TileNetworkAccessPoint replacement = point(reloaded, 0, main, id);
+        assertNotSame(other, reloaded);
+        assertFalse(WirelessRuntime.loaded(remote));
+        binding.tick(new WirelessChannels(), 60);
+        assertSame(main.energy, binding.energySource());
+        assertSame(replacement, field(WirelessBinding.class, "targetPoint").get(binding));
+        assertEquals(1, WirelessRuntime.pointCount(id));
+    }
+
+    @Test
+    public void independentSaveRejectsOldBindingEvenWhenNetworkUuidAndCoordinatesAreIdentical() throws Exception {
+        binding.tick(new WirelessChannels(), 20);
+        assertSame(main.energy, binding.energySource());
+        UUID originalSave = data.worldId();
+        TestWorld secondSave = newWorld(0);
+        dimensions.put(0, secondSave);
+        WirelessRuntime.clear();
+        WirelessNetworkData secondData = WirelessNetworkData.get();
+        assertNotEquals(originalSave, secondData.worldId());
+        assertTrue(
+            secondData.directory()
+                .restore(new NetworkDirectory.Entry(id, owner, 1, "Same number")));
+        point(secondSave, 0, main, id);
+        child.tile.setWorldObj(secondSave);
+        secondSave.tiles.put(10, child.tile);
+        binding.tick(new WirelessChannels(), 40);
+        assertNull(binding.energySource());
+        assertEquals("missing", binding.status());
+        assertFalse(WirelessRuntime.loaded(point));
+        dimensions.put(0, world);
+        WirelessRuntime.clear();
+        WirelessRuntime.register(point);
+        child.tile.setWorldObj(world);
+        binding.tick(new WirelessChannels(), 60);
+        assertEquals(
+            originalSave,
+            WirelessNetworkData.get()
+                .worldId());
+        assertSame(main.energy, binding.energySource());
+    }
+
+    private TestWorld dimension(int id) throws Exception {
+        TestWorld result = newWorld(id);
+        extraDimensions.put(id, dimensions.put(id, result));
+        return result;
+    }
+
+    private static TestWorld newWorld(int id) throws Exception {
+        TestWorld result = allocate(TestWorld.class);
+        result.tiles = new HashMap<>();
+        WorldProviderSurface provider = new WorldProviderSurface();
+        provider.dimensionId = id;
+        field(World.class, "provider").set(result, provider);
+        result.mapStorage = new MapStorage(null);
+        return result;
+    }
+
+    @Test
     public void receiverHasSixPhysicalSidesZeroIdleDrawAndNoChannelFlagWhileOtherWirelessDevicesStayIsolated()
         throws Exception {
         TileWirelessEnergyReceiver receiver = new TileWirelessEnergyReceiver();
@@ -219,13 +319,17 @@ public class WirelessEnergyBindingTest {
     }
 
     private TileNetworkAccessPoint point(int x, FakeNode node) throws Exception {
+        return point(world, x, node, id);
+    }
+
+    private TileNetworkAccessPoint point(TestWorld host, int x, FakeNode node, UUID network) throws Exception {
         TileNetworkAccessPoint point = allocate(TileNetworkAccessPoint.class);
-        point.setWorldObj(world);
+        point.setWorldObj(host);
         point.xCoord = x;
-        field(TileNetworkAccessPoint.class, "network").set(point, id);
+        field(TileNetworkAccessPoint.class, "network").set(point, network);
         field(TileNetworkAccessPoint.class, "owner").set(point, owner);
         field(TileNetworkAccessPoint.class, "proxy").set(point, new FakeProxy(node));
-        world.tiles.put(x, point);
+        host.tiles.put(x, point);
         WirelessRuntime.register(point);
         return point;
     }
