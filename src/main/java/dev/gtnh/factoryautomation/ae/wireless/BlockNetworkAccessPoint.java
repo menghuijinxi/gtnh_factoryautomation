@@ -1,6 +1,7 @@
 package dev.gtnh.factoryautomation.ae.wireless;
 
 import java.util.ArrayList;
+import java.util.Locale;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
@@ -29,11 +30,13 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
 
     @SideOnly(Side.CLIENT)
     private IIcon[] colorIcons;
+    @SideOnly(Side.CLIENT)
+    private IIcon[] onlineColorIcons;
 
     public BlockNetworkAccessPoint() {
         super(Material.iron);
         setBlockName("factoryautomation.network_access_point");
-        setBlockTextureName("appliedenergistics2:Wireless/BlockWirelessConnectorOffTransparent");
+        setBlockTextureName("factoryautomation:network_access_point/off_transparent");
         setHardness(2.5F);
         setResistance(10);
         setHarvestLevel("wrench", 0);
@@ -49,10 +52,13 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
     @SideOnly(Side.CLIENT)
     public void registerBlockIcons(IIconRegister register) {
         colorIcons = new IIcon[AEColor.values().length];
+        onlineColorIcons = new IIcon[AEColor.values().length];
         for (AEColor color : AEColor.values()) {
-            colorIcons[color.ordinal()] = register.registerIcon(
-                "appliedenergistics2:Wireless/BlockWirelessConnectorOff" + color.name()
-                    .replace("Gray", "Grey"));
+            String suffix = color.name()
+                .toLowerCase(Locale.ROOT);
+            colorIcons[color.ordinal()] = register.registerIcon("factoryautomation:network_access_point/off_" + suffix);
+            onlineColorIcons[color.ordinal()] = register
+                .registerIcon("factoryautomation:network_access_point/on_" + suffix);
         }
         blockIcon = colorIcons[AEColor.Transparent.ordinal()];
     }
@@ -61,8 +67,14 @@ public final class BlockNetworkAccessPoint extends BlockContainer {
     @SideOnly(Side.CLIENT)
     public IIcon getIcon(IBlockAccess world, int x, int y, int z, int side) {
         TileEntity tile = world.getTileEntity(x, y, z);
-        return tile instanceof TileNetworkAccessPoint point ? colorIcons[point.getColor()
-            .ordinal()] : blockIcon;
+        if (!(tile instanceof TileNetworkAccessPoint point)) return blockIcon;
+        return (point.isOnline() ? onlineColorIcons : colorIcons)[point.getColor()
+            .ordinal()];
+    }
+
+    @Override
+    public int getLightValue(IBlockAccess world, int x, int y, int z) {
+        return world.getTileEntity(x, y, z) instanceof TileNetworkAccessPoint point && point.isOnline() ? 6 : 0;
     }
 
     @Override

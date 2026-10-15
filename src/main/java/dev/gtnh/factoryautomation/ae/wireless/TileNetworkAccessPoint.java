@@ -9,6 +9,7 @@ import net.minecraft.network.NetworkManager;
 import net.minecraft.network.Packet;
 import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.EnumSkyBlock;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import appeng.api.implementations.tiles.IColorableTile;
@@ -24,6 +25,7 @@ import appeng.me.helpers.IGridProxyable;
 public final class TileNetworkAccessPoint extends TileEntity implements IGridProxyable, IColorableTile {
 
     private static final String COLOR_TAG = "factoryAccessColor";
+    private static final String ONLINE_TAG = "factoryAccessOnline";
 
     private final AENetworkProxy proxy = new AENetworkProxy(
         this,
@@ -36,6 +38,7 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
     private boolean ready;
     private int ticks;
     private String status = "offline";
+    private boolean online;
     private AEColor color = AEColor.Transparent;
 
     public TileNetworkAccessPoint() {
@@ -79,6 +82,21 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         return status;
     }
 
+    public boolean isOnline() {
+        return online;
+    }
+
+    private void updateStatus(String next) {
+        status = next;
+        boolean active = "online".equals(next);
+        if (online == active) return;
+        online = active;
+        if (worldObj != null) {
+            worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+            worldObj.updateLightByType(EnumSkyBlock.Block, xCoord, yCoord, zCoord);
+        }
+    }
+
     public NetworkDirectory.Location location() {
         return new NetworkDirectory.Location(worldObj.provider.dimensionId, xCoord, yCoord, zCoord);
     }
@@ -100,6 +118,8 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
                 .equals(world)) network = null;
             proxy.onReady();
             ready = true;
+            // Chunk lighting may still contain the previously saved online block's light.
+            worldObj.updateLightByType(EnumSkyBlock.Block, xCoord, yCoord, zCoord);
         }
         if (network != null) {
             UUID resolved = WirelessNetworkData.get()
@@ -118,7 +138,7 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
                 && !((IPathingGrid) node.getGrid()
                     .getCache(IPathingGrid.class)).isNetworkBooting();
             if (connected && !WirelessRuntime.permitted(this, node.getPlayerID())) {
-                status = "denied";
+                updateStatus("denied");
                 return;
             }
             WirelessNetworkData data = WirelessNetworkData.get();
@@ -130,8 +150,9 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
                     return false;
                 });
             if (selected == null) {
-                status = node != null && !node.getConnections()
-                    .isEmpty() ? "waiting" : "unconnected";
+                updateStatus(
+                    node != null && !node.getConnections()
+                        .isEmpty() ? "waiting" : "unconnected");
                 return;
             }
             network = selected.id;
@@ -144,13 +165,14 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
             .get(network);
         if (entry == null) {
             WirelessRuntime.remove(this);
-            status = "missing";
+            updateStatus("missing");
             return;
         }
         WirelessRuntime.register(this);
-        status = !WirelessRuntime.compatible(this) ? "network_mismatch"
-            : proxy.getNode() != null && proxy.getNode()
-                .isActive() ? "online" : proxy.isPowered() ? "waiting" : "no_power";
+        updateStatus(
+            !WirelessRuntime.compatible(this) ? "network_mismatch"
+                : proxy.getNode() != null && proxy.getNode()
+                    .isActive() ? "online" : proxy.isPowered() ? "waiting" : "no_power");
     }
 
     public String mayJoin(UUID id, EntityPlayer player) {
@@ -221,6 +243,8 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
     @Override
     public void readFromNBT(NBTTagCompound tag) {
         super.readFromNBT(tag);
+        status = "offline";
+        online = false;
         owner = NetworkDirectory.parseId(tag.getString("owner"));
         network = NetworkDirectory.parseId(tag.getString("network"));
         world = NetworkDirectory.parseId(tag.getString("world"));
@@ -268,12 +292,17 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
     public Packet getDescriptionPacket() {
         NBTTagCompound tag = new NBTTagCompound();
         tag.setInteger(COLOR_TAG, color.ordinal());
+        tag.setBoolean(ONLINE_TAG, online);
         return new S35PacketUpdateTileEntity(xCoord, yCoord, zCoord, 0, tag);
     }
 
     @Override
     public void onDataPacket(NetworkManager manager, S35PacketUpdateTileEntity packet) {
-        readColor(packet.func_148857_g());
+        NBTTagCompound tag = packet.func_148857_g();
+        readColor(tag);
+        boolean previous = online;
+        online = tag.getBoolean(ONLINE_TAG);
+        if (previous != online) worldObj.updateLightByType(EnumSkyBlock.Block, xCoord, yCoord, zCoord);
         worldObj.markBlockRangeForRenderUpdate(xCoord, yCoord, zCoord, xCoord, yCoord, zCoord);
     }
 
@@ -282,6 +311,8 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         WirelessRuntime.remove(this);
         proxy.invalidate();
         ready = false;
+        status = "offline";
+        online = false;
         super.invalidate();
     }
 
@@ -293,6 +324,8 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
         proxy.onChunkUnload();
         proxy.readFromNBT(state);
         ready = false;
+        status = "offline";
+        online = false;
         super.onChunkUnload();
     }
 
@@ -317,7 +350,9 @@ public final class TileNetworkAccessPoint extends TileEntity implements IGridPro
     }
 
     @Override
-    public void gridChanged() {}
+    public void gridChanged() {
+        ticks = 19;
+    }
 
     @Override
     public void securityBreak() {
