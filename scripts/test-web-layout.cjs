@@ -15,11 +15,20 @@ for n in range(160):
     source=base[n%len(base)];key=hashlib.sha256(('layout-'+str(n)).encode()).hexdigest()
     m.pngs[key]=m.pngs[source['key']]
     m.ITEMS.append(dict(source,key=key,name=source['name']+' '+str(n+1),icon='/api/v1/icons/'+key))
-m.TASK['materials']=[dict(i,stored='128',active='16',pending='96',unfinished=True) for i in m.ITEMS[:96]]
+m.TASK['materials']=[dict(i,stored='128',active='16' if n%3==0 else '0',pending='96' if n%3==1 else '0',unfinished=n%3!=2) for n,i in enumerate(m.ITEMS[:96])]
+m.TASK['materials'][0]['stored']='1223456789012345678'
+m.TASK['materials'][0]['description']=['机器类型：电路装配线']
 m.TASK['output']=dict(m.TASK['output'],name='Programmable Advanced Buffered Multifluid Dual Input Hatch (LuV)',count='1')
 original=m.Handler.do_GET
 def get(self):
     parsed=urlparse(self.path)
+    if parsed.path.endswith('/views/tasks'):
+        args={k:v[0] for k,v in parse_qs(parsed.query).items()}
+        rows=m.TASK['materials'];word=args.get('materialQ','')
+        if word: rows=[i for i in rows if word in i['name'] or word in '\n'.join(i.get('description',[])) or word=='dianluzhuangpeixian' and i.get('description')]
+        state=args.get('materialFilter','all')
+        if state!='all': rows=[i for i in rows if ('active' if int(i['active']) else 'pending' if int(i['pending']) else 'completed')==state]
+        return self.send(dict(tasks=[dict(m.TASK,materials=rows)],total=1,cpus=[]))
     if parsed.path.endswith('/views/chain'):
         args={k:v[0] for k,v in parse_qs(parsed.query).items()};center=args.get('key',m.ITEMS[1]['key'])
         selected=next((i for i in m.ITEMS if i['key']==center),m.ITEMS[1]);others=[i for i in m.ITEMS[:6] if i['key']!=center]
@@ -36,7 +45,7 @@ let errors='';helper.stderr.on('data',data=>errors+=data);
 const url=new Promise((resolve,reject)=>{helper.stdout.once('data',data=>resolve(data.toString().trim()));helper.once('exit',code=>reject(new Error('Preview failed '+code+': '+errors)));});
 const measure=page=>page.evaluate(()=>{
   const rect=selector=>{const node=document.querySelector(selector);if(!node)return null;const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom,scrollHeight:node.scrollHeight,clientHeight:node.clientHeight,scrollTop:node.scrollTop};};
-  return {viewport:innerHeight,document:document.documentElement.scrollHeight,content:rect('#content'),graph:rect('.chain-graph'),chainPanel:rect('.chain-panel'),table:rect('.task-materials .table-scroll'),materials:rect('.task-materials'),editor:rect('.editor-panel'),editorNote:rect('.editor-panel .draft-note'),picker:rect('.picker'),inventory:rect('.picker .inventory'),cards:document.querySelectorAll('.picker .item-card').length,firstCard:rect('.picker .item-card')};
+  return {viewport:innerHeight,document:document.documentElement.scrollHeight,content:rect('#content'),graph:rect('.chain-graph'),chainPanel:rect('.chain-panel'),grid:rect('.material-grid-scroll'),overview:rect('.task-overview'),main:rect('.task-main'),materials:rect('.task-materials'),columns:document.querySelector('.task-material-grid')?getComputedStyle(document.querySelector('.task-material-grid')).gridTemplateColumns.split(' ').length:0,editor:rect('.editor-panel'),editorNote:rect('.editor-panel .draft-note'),picker:rect('.picker'),inventory:rect('.picker .inventory'),cards:document.querySelectorAll('.picker .item-card').length,firstCard:rect('.picker .item-card')};
 });
 (async()=>{
   let browser;
@@ -58,13 +67,36 @@ const measure=page=>page.evaluate(()=>{
       assert.ok(data.document<=1062,name+' overflows the desktop viewport: '+JSON.stringify(data));
       if(name==='chain')assert.ok(data.chainPanel.bottom-data.graph.bottom<70,'Graph leaves unused space below it');
       if(name==='crafting'){
-        assert.ok(data.table.height>240,'Material list still has a fixed short viewport: '+JSON.stringify(data));
-        assert.ok(Math.abs(data.materials.bottom-data.table.bottom)<5,'Material table does not fill its panel');
-        const table=page.locator('.task-materials .table-scroll');
-        await table.evaluate(el=>el.scrollTop=300);await page.locator('#search-material').fill('');
-        await page.waitForTimeout(4200);assert.ok(await table.evaluate(el=>el.scrollTop)>=290,'Polling loses table position');
-        const head=await page.locator('.task-materials thead th').first().boundingBox(),box=await table.boundingBox();
-        assert.ok(Math.abs(head.y-box.y)<3,'Material table header scrolls out of view');
+        assert.ok(data.grid.height/data.main.height>.7,'Materials should occupy over 70% of the main column: '+JSON.stringify(data));
+        assert.ok(data.overview.height<100,'Task summary still crowds out materials');
+        assert.ok(data.columns>=5,'Wide screen should show at least five material columns');
+        assert.ok(Math.abs(data.materials.bottom-data.grid.bottom)<5,'Material grid does not fill its panel');
+        const grid=page.locator('.material-grid-scroll');
+        await grid.evaluate(el=>el.scrollTop=300);
+        await page.waitForTimeout(4300);assert.ok(await grid.evaluate(el=>el.scrollTop)>=290,'Polling loses grid position');
+        const card=page.locator('.task-material-card').nth(data.columns*2);
+        await card.locator('[data-do="material"]').click();
+        assert.equal(await card.locator('[data-do="material"]').getAttribute('aria-pressed'),'true');
+        assert.ok(await grid.evaluate(el=>el.scrollTop)>100,'Selecting a material loses grid position');
+        const identity=page.locator('[data-inspector-section="identity"]');
+        await identity.locator('summary').click();await page.waitForTimeout(4300);
+        assert.ok(await identity.evaluate(el=>el.open),'Polling collapses inspected information');
+        await page.locator('#search-material').fill('dianluzhuangpeixian');
+        await page.waitForFunction(()=>document.querySelectorAll('.task-material-card').length===1);
+        assert.match(await page.locator('.material-card-counts .number-value').first().getAttribute('title'),/122,3456,7890,1234,5678/,'Full quantities are available on hover');
+        await page.locator('#search-material').fill('missing-example');
+        await page.locator('.material-grid-empty').waitFor();
+        assert.match(await page.locator('.material-grid-empty').textContent(),/没有匹配/);
+        await page.locator('#search-material').fill('');
+        await page.waitForFunction(()=>document.querySelectorAll('.task-material-card').length===96);
+        for(const filter of ['pending','active','completed']){
+          await page.locator('[data-do="material-filter"][data-filter="'+filter+'"]').click();
+          await page.waitForFunction(state=>document.querySelectorAll('.material-card-footer .state-dot.'+state).length===32 && document.getElementById('content').getAttribute('aria-busy')==='false',filter);
+          assert.equal(await page.locator('.material-card-footer .state-dot.'+filter).count(),32);
+        }
+        await page.locator('[data-do="material-filter"][data-filter="all"]').click();
+        await page.waitForFunction(()=>document.querySelectorAll('.task-material-card').length===96);
+        await grid.evaluate(el=>el.scrollTop=0);
       }
       if(data.picker){
         assert.ok(data.content.bottom-data.picker.bottom<28,'Picker leaves unused space below it');
@@ -82,8 +114,9 @@ const measure=page=>page.evaluate(()=>{
       await page.screenshot({path:path.join(output,name+'-1440.png'),fullPage:true});
       assert.ok(data.document<=902,name+' overflows at 1440x900: '+JSON.stringify(data));
       if(name==='crafting'){
-        assert.ok(data.table.height>160,'Long item name crowds out the material list: '+JSON.stringify(data));
-        assert.ok(Math.abs(data.materials.bottom-data.table.bottom)<5,'Material list does not fill its panel at 1440x900');
+        assert.ok(data.grid.height/data.main.height>.65,'Long item name crowds out materials: '+JSON.stringify(data));
+        assert.ok(data.columns>=3,'1440px should show three material columns');
+        assert.ok(Math.abs(data.materials.bottom-data.grid.bottom)<5,'Material grid does not fill its panel at 1440x900');
       }
       if(data.picker)assert.ok(data.inventory.height>=data.firstCard.height,'A full row of materials is clipped: '+JSON.stringify(data));
       if(name==='expanded')assert.equal(await page.locator('#slot-count').inputValue(),'25','Responsive refresh loses edited quantity');
@@ -103,22 +136,23 @@ const measure=page=>page.evaluate(()=>{
           results.push({page:name,size:label,...data});
           fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify(results,null,2));
           await page.screenshot({path:path.join(output,name+'-'+label+'.png'),fullPage:true});
-          assert.ok(data.table.height>160,'Too few material rows fit at '+label+': '+JSON.stringify(data));
-          assert.ok(Math.abs(data.materials.bottom-data.table.bottom)<5,'Material list does not fill its panel at '+label+': '+JSON.stringify(data));
+          assert.ok(data.grid.height/data.main.height>.65,'Materials leave too much space for metadata at '+label+': '+JSON.stringify(data));
+          assert.ok(Math.abs(data.materials.bottom-data.grid.bottom)<5,'Material grid does not fill its panel at '+label+': '+JSON.stringify(data));
           assert.ok(data.document<=size.height+2,'Crafting page overflows at '+label+': '+JSON.stringify(data));
         }
-        const table=page.locator('.task-materials .table-scroll');
-        await table.evaluate(el=>el.scrollTop=el.scrollHeight);
-        const last=await page.locator('.task-materials tbody tr').last().boundingBox(),box=await table.boundingBox();
+        const grid=page.locator('.material-grid-scroll');
+        await grid.evaluate(el=>el.scrollTop=el.scrollHeight);
+        const last=await page.locator('.task-material-card').last().boundingBox(),box=await grid.boundingBox();
         assert.ok(last.y>=box.y && last.y+last.height<=box.y+box.height+2,'The last material is clipped at 4K');
       }
       await page.setViewportSize({width:390,height:844});await page.waitForTimeout(500);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflows mobile width');
+      if(name==='crafting')assert.ok(await page.locator('.material-card-counts>span').evaluateAll(cells=>cells.every(cell=>{const value=cell.querySelector('data').getBoundingClientRect(),label=cell.querySelector('small').getBoundingClientRect(),box=cell.getBoundingClientRect();return value.x>=label.right && value.right<=box.right+1;})),'Large quantities overlap labels on mobile');
       await page.screenshot({path:path.join(output,name+'-mobile.png'),fullPage:true});
       await page.setViewportSize({width:2048,height:1060});
     }
     assert.deepEqual(failures,[]);
     fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify(results,null,2));
-    console.log('PASS: full-height chain and material list, sticky header, poll scroll, responsive material capacity/pagination, mobile layout');
+    console.log('PASS: primary material grid, compact summary, exact quantities, search/filter, selection, poll scroll/details, full-height chain, responsive picker and mobile layout');
   }finally{await browser?.close();helper.kill();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -550,29 +550,7 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .expanded-layout .encoding-panel>.notice{order:2}
 .expanded-layout .encoding-panel>.block-full{order:1}
 .expanded-layout .encoding-panel .overwrite-check{order:2;margin-top:16px}
-/* 合成进度：crafting.png；任务、进度与材料、材料检查三个独立栏。 */
-.tasks-layout{grid-template-columns:356px minmax(0,1fr) 354px;gap:16px;align-items:stretch}
-.tasks-layout h2{font-size:23px}
-.tasks-panel{padding:16px 0;min-height:calc(100vh - 278px)}
-.tasks-panel>h2,.tasks-panel>.toolbar,.task-sort-label{margin:0 16px 16px}
-.tasks-panel>.toolbar{display:block}
-.tasks-panel input.search{width:100%;font-size:13px;border-color:#cbd7df;background:#f8fafb;padding:9px 11px}
-.task-sort-label{font-size:13px;color:#738896}
-.task-list{max-height:calc(100vh - 414px);overflow:auto;scrollbar-width:thin}
-.task-group-title{font-size:16px;font-weight:600;padding:10px 16px;margin:0}
-.ended-title{border-top:1px solid #dce5eb;margin-top:13px}
-.task{border-radius:0;border:0;border-bottom:1px solid #edf1f4;padding:14px 15px;margin:0;min-height:85px;gap:12px;background:#fbfcfd}
-.task.active{background:linear-gradient(90deg,#d6eae7,#c8e3e0);border:1px solid #5aa7aa;border-radius:5px}
-.task img{width:46px;height:46px}
-.task-cpu{display:block;font-size:15px;color:#4e646f;margin-bottom:3px}
-.task.active .task-cpu{color:#087c7c}
-.task strong{font-size:15px;line-height:1.5;white-space:normal}
-.task-status{display:flex;align-items:center;gap:7px}
-.task-status .badge{font-size:11px;padding:2px 5px;background:transparent;white-space:nowrap}
-.task-status>span:last-child{font-size:24px;color:#3b7583}
-.tasks-panel>.pagination{padding:0 15px;font-size:11px;flex-wrap:wrap;gap:8px}
-.task-main{min-width:0;display:flex;flex-direction:column;gap:16px}
-.task-overview{padding:20px;min-height:276px}
+/* Shared summaries are also used by the crafting preview dialog. */
 .task-summary{gap:18px}
 .task-summary img{width:88px;height:88px;object-fit:contain;background:#f4f6f8;border-radius:6px;padding:9px}
 .task-summary h2{font-size:28px;line-height:1.4;margin:0 0 8px}
@@ -587,52 +565,153 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .progress-label span{font-size:19px;font-weight:600}
 .progress{height:17px;margin:8px 0 0;background:#dce4e9;border-radius:12px}
 .progress div{background:linear-gradient(90deg,#1e968f,#2da792);border-radius:12px}
-.task-materials{padding:17px 0 0;flex:1;min-height:340px;overflow:hidden}
-.task-materials>h2,.task-materials>.toolbar,.material-sort-label{margin:0 17px 15px}
-.task-materials .search{width:100%;font-size:14px;padding:9px 11px;background:#f7f9fb;border-color:#cbd7df}
-.material-sort-label{font-size:13px;color:#718595}
-.task-materials .table-scroll{scrollbar-width:thin}
+.text-link{border:0;background:none;color:#08778e;padding:0;text-decoration:underline;font:inherit;white-space:nowrap}
 .materials{font-size:13px}
 .materials th{background:#ecf1f5;color:#3c4d58;font-weight:600;padding:11px 6px;font-size:12px}
 .materials td{padding:11px 6px;white-space:nowrap;border-bottom-color:#e5ebef}
-.material-cell{gap:9px}
-.material-cell img{width:30px;height:30px;object-fit:contain}
-.material-cell button{font-size:13px}
-.material-row.active{background:#d7eae7}
-.finished-row{color:#8da0ab}
-.state-dot{font-size:12px;white-space:nowrap;color:#78929e}
-.state-dot::before{content:'';width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;background:#98a7b0}
-.state-dot.active::before{background:#70afdf}
-.state-dot.pending::before{background:#d5a545}
-.state-dot.completed{color:#96a4ad}
 .materials .link{color:#087b92;text-decoration:underline;font-size:12px;padding:0}
-.material-inspector{min-height:calc(100vh - 278px);padding:16px}
-.material-inspector>h2{margin-bottom:5px}
-.material-inspector>p{font-size:13px;line-height:1.7;margin:0 0 20px}
-.inspector-item{display:flex;gap:12px;padding:16px 12px;align-items:center;background:#e1eff0;border-radius:5px;margin-bottom:10px}
-.inspector-item img{width:55px;height:55px;object-fit:contain;image-rendering:auto}
-.inspector-item strong{font-size:19px;display:block;margin-bottom:3px}
-.inspector-item small{font-size:12px;color:#65818d;overflow-wrap:anywhere}
-.material-inspector h3{font-size:18px;margin:20px 0 11px}
-.material-inspector .properties td{padding:11px 0;font-size:13px}
-.text-link{border:0;background:none;color:#08778e;padding:0;text-decoration:underline;font:inherit;white-space:nowrap}
-.inspector-recipe{display:flex;justify-content:space-between;align-items:center;border:1px solid #dce4e9;border-radius:5px;background:#f1f5f7;padding:10px 5px;gap:5px}
+@media(max-width:1400px){.task-summary h2{font-size:22px}.task-summary img{width:70px;height:70px}.materials td,.materials th{padding:9px 4px}}
+
+/* Materials are the primary workspace; task metadata stays compact. */
+#content[data-page=crafting]{padding:12px 16px}
+#content[data-page=crafting]>.page-heading{min-height:32px;margin-bottom:10px;gap:12px}
+#content[data-page=crafting]>.page-heading h1{font-size:24px}
+.crafting-heading>button{padding:5px 10px;font-size:12px}
+.tasks-layout{display:grid;grid-template-columns:clamp(180px,14vw,220px) minmax(0,1fr) clamp(210px,15vw,240px);gap:12px;align-items:stretch}
+.tasks-layout h2{font-size:17px}
+.tasks-panel{padding:12px 0;min-width:0}
+.tasks-panel>h2,.tasks-panel>.toolbar{margin:0 12px 10px}
+.tasks-panel>.toolbar{display:block}
+.tasks-panel input.search{width:100%;font-size:12px;border-color:#d6dfe5;background:#f8fafb;padding:7px 9px;min-width:0}
+.task-filter-toolbar,.material-filter-toolbar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:0 12px 10px;color:#718592;font-size:11px}
+.tasks-layout .tabs button{min-width:0;font-size:12px;padding:5px 9px;white-space:nowrap}
+.task-list{overflow:auto;scrollbar-width:thin;max-height:65vh}
+.task-group-title{font-size:12px;font-weight:600;padding:8px 12px;margin:0}
+.ended-title{border-top:1px solid #dce5eb;margin-top:8px}
+.task{border-radius:0;border:0;border-bottom:1px solid #edf1f4;padding:10px;margin:0;min-height:72px;gap:8px;background:#fbfcfd}
+.task.active{background:linear-gradient(90deg,#d6eae7,#c8e3e0);border:1px solid #5aa7aa;border-radius:4px}
+.task img,.task>.item-icon{width:34px;height:34px;flex-shrink:0}
+.task .info{min-width:0}
+.task-cpu{display:block;font-size:11px;color:#657a86;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task.active .task-cpu{color:#087c7c}
+.task strong{font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
+.task-status{display:flex;align-items:center;gap:4px;flex-shrink:0}
+.task-status .badge{font-size:10px;padding:0;background:transparent;white-space:nowrap}
+.task-status>span:last-child{display:none}
+.tasks-panel>.pagination{padding:0 10px;font-size:10px;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tasks-panel>.pagination button{padding:4px 6px;font-size:10px}
+.task-main{min-width:0;display:flex;flex-direction:column;gap:10px}
+.task-overview{padding:10px 12px;min-height:0}
+.task-overview-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.task-overview .task-summary{min-width:0;gap:10px;flex:1}
+.task-overview .task-summary>img,.task-overview .task-summary>.item-icon{width:38px;height:38px;padding:2px;flex-shrink:0}
+.task-overview .task-summary>div{min-width:0}
+.task-overview .task-summary h2{font-size:16px;line-height:1.4;margin:0 0 2px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.task-summary-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11px}
+.task-summary-meta>.muted{overflow-wrap:anywhere}
+.task-overview .badge{font-size:11px}
+.task-progress-info{display:flex;gap:12px;align-items:center;flex-shrink:0;font-size:12px;color:#718592;white-space:nowrap}
+.task-progress-info strong{color:var(--ink);font-size:18px;min-width:58px;text-align:right}
+.task-overview .progress{height:6px;margin-top:8px}
+.task-overview .notice{margin:8px 0 0;padding:8px 10px}
+.task-materials{padding:12px 0 0;flex:1;min-height:0;overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.material-toolbar{display:flex;align-items:center;gap:16px;margin:0 12px 10px;min-width:0}
+.material-toolbar h2{margin:0;flex-shrink:0;font-size:17px}
+.material-toolbar h2 .muted{font-size:13px;font-weight:400;margin-left:5px}
+.material-toolbar .search{flex:1;min-width:0;width:100%;font-size:12px;padding:7px 10px;background:#f8fafb;border-color:#d6dfe5}
+.material-filter-toolbar{margin-bottom:10px}
+.material-grid-scroll{min-height:0;overflow:auto;padding:0 12px 12px;scrollbar-width:thin;scrollbar-gutter:stable;max-height:65vh}
+.material-grid-scroll:focus-visible{outline:2px solid #b4dde0;outline-offset:-2px}
+.task-material-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;align-content:start}
+.task-material-card{min-width:0;overflow:hidden;border:1px solid #dfe7ec;background:#fff;border-radius:5px;display:flex;flex-direction:column;transition:border-color .15s,background .15s}
+.task-material-card:hover{border-color:#8bbfc1}
+.task-material-card.active{border-color:#198c91;background:#ecf7f6;box-shadow:inset 0 0 0 1px #198c9126}
+.material-select{display:block;width:100%;min-width:0;flex:1;text-align:left;padding:11px 12px 9px;border:0;background:transparent;border-radius:0}
+.material-select:hover{background:#ecf7f680}
+.material-select:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
+.material-card-heading{display:flex;align-items:center;gap:10px;margin-bottom:9px;min-width:0}
+.material-card-heading>img,.material-card-heading>.item-icon{width:44px;height:44px;flex-shrink:0;object-fit:contain}
+.material-card-heading strong{font-size:13px;line-height:1.45;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.material-card-counts{display:grid;gap:2px}
+.material-card-counts>span{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.material-card-counts small{font-size:11px;color:#7b8f9b;white-space:nowrap}
+.material-card-counts .number-value{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.material-card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 12px;padding:6px 0 7px;border-top:1px solid #e9eff2;font-size:11px}
+.material-card-footer .text-link{font-size:11px;text-decoration:none}
+.state-dot{font-size:11px;white-space:nowrap;color:#78929e}
+.state-dot::before{content:'';width:6px;height:6px;border-radius:50%;display:inline-block;margin-right:5px;background:#98a7b0}
+.state-dot.active{color:#3b91bb}
+.state-dot.active::before{background:#70afdf}
+.state-dot.pending{color:#ac832d}
+.state-dot.pending::before{background:#d5a545}
+.state-dot.completed{color:#398978}
+.state-dot.completed::before{background:#58ab94}
+.finished-card{background:#f9fbfc}
+.material-grid-empty{grid-column:1 / -1;padding:28px 12px;text-align:center;font-size:13px}
+.material-inspector{min-width:0;min-height:0;padding:12px}
+.material-inspector>h2{margin-bottom:12px}
+.inspector-item{display:flex;gap:9px;padding:10px;align-items:center;background:#e8f3f3;border-radius:4px;margin-bottom:8px}
+.inspector-item>img,.inspector-item>.item-icon{width:42px;height:42px;flex-shrink:0;object-fit:contain}
+.inspector-item>div{min-width:0}
+.inspector-item strong{font-size:14px;display:block;overflow-wrap:anywhere;line-height:1.5}
+.inspector-item small{font-size:10px;color:#65818d;overflow-wrap:anywhere;display:block}
+.material-inspector .properties{margin:4px 0 12px}
+.material-inspector .properties td{padding:5px 0;font-size:12px}
+.material-inspector .properties td:last-child{text-align:right}
+.material-inspector .block-full{font-size:13px;margin:0;padding:7px 10px}
+.inspector-chain{display:block;font-size:12px;margin:10px 0 14px}
+.inspector-section{border-top:1px solid #e3eaef;padding:9px 0;font-size:12px}
+.inspector-section summary{cursor:pointer;font-weight:600;font-size:13px}
+.inspector-section>p{margin:8px 0 0;font-size:11px;overflow-wrap:anywhere;line-height:1.65}
+.inspector-recipe{display:flex;justify-content:space-between;align-items:center;border:1px solid #dce4e9;border-radius:4px;background:#f5f8fa;padding:8px 4px;gap:4px;margin-top:9px}
 .inspector-recipe>span{flex:1;text-align:center;min-width:0}
-.inspector-recipe img{width:44px;height:44px;object-fit:contain;image-rendering:auto;display:block;margin:auto auto 7px}
-.inspector-recipe small{font-size:11px;display:block;overflow-wrap:anywhere}
-.inspector-recipe b{font-size:12px;display:block;font-weight:400}
-.inspector-recipe .recipe-plus{color:#96a8b5;flex-shrink:0;font-size:22px}
-.task-action-bar{display:flex;align-items:center;justify-content:space-between;gap:15px;border-top:1px solid #d5dfe6;padding:16px 0 0;margin-top:17px;font-size:14px}
-.task-action-bar>div{display:flex;gap:15px}
-.task-action-bar button{padding:10px 24px;white-space:nowrap;font-size:18px;color:#167c83;border-color:#5cabad}
+.inspector-recipe img,.inspector-recipe .item-icon{width:30px;height:30px;object-fit:contain;display:block;margin:0 auto 5px}
+.inspector-recipe small{font-size:10px;display:block;overflow-wrap:anywhere}
+.inspector-recipe b{font-size:10px;display:block;font-weight:400}
+.inspector-recipe .recipe-plus{color:#96a8b5;flex-shrink:0;font-size:16px}
+.task-action-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #d5dfe6;padding:8px 0 0;margin-top:8px;font-size:12px}
+.task-action-bar>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-action-bar>div{display:flex;gap:8px;flex-shrink:0}
+.task-action-bar button{padding:6px 14px;white-space:nowrap;font-size:13px;color:#167c83;border-color:#5cabad}
 .task-action-bar .danger{color:#b64143;border-color:#d79a9b}
-@media(max-width:1400px){.tasks-layout{grid-template-columns:280px minmax(0,1fr) 290px;gap:14px}.task-status .badge{font-size:10px}.task{padding:12px 10px;gap:9px}.task strong{font-size:13px}.task-summary h2{font-size:22px}.task-summary img{width:70px;height:70px}.material-inspector .properties td{font-size:12px}.material-cell img{width:25px;height:25px}.materials td,.materials th{padding:9px 4px}.material-cell button{font-size:11px}.state-dot{font-size:10px}}
-@media(max-width:1150px){.tasks-layout{grid-template-columns:225px minmax(0,1fr)}.material-inspector{grid-column:2;min-height:0}.tasks-panel{grid-row:1 / span 2}.task-main{grid-column:2}.task-status>span:last-child{display:none}.task-status .badge{font-size:9px;padding:0}.task-action-bar{flex-wrap:wrap}.task-materials .table-scroll{max-height:400px}.task-list{max-height:70vh}}
-@media(max-width:800px){.tasks-layout{grid-template-columns:1fr}.tasks-panel,.task-main,.material-inspector{grid-column:auto;grid-row:auto;min-height:0}.task-list{max-height:310px}.task-summary h2{font-size:22px}.tasks-layout h2{font-size:21px}.task-overview{min-height:0}.task-main .table-scroll{max-height:360px}.task-action-bar>div{margin-left:auto}.task-action-bar button{font-size:15px;padding:10px 18px}.material-inspector .properties td{font-size:14px}.material-cell button{font-size:13px}.state-dot{font-size:11px}.task-materials .materials{min-width:530px}.task strong{font-size:16px}.task-status .badge{font-size:12px}}
-.task-filter-toolbar,.material-filter-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:0 16px 14px;color:#718592;font-size:12px}
-.task-filter-toolbar .tabs button,.material-filter-toolbar .tabs button{font-size:12px;padding:5px 9px;min-width:0;white-space:nowrap}
-.material-filter-toolbar{margin:0 17px 14px}
-@media(max-width:1400px){.material-filter-toolbar{flex-wrap:wrap;gap:6px}.material-filter-toolbar .tabs button{padding:4px 7px;font-size:11px}}
+@media(min-width:1151px){
+  #content[data-page=crafting]{height:calc(100dvh - 73px);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  #content[data-page=crafting]>.page-heading,#content[data-page=crafting]>.task-action-bar{flex-shrink:0}
+  .tasks-layout{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+  .tasks-panel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .tasks-panel>.toolbar,.tasks-panel>h2,.tasks-panel>.task-filter-toolbar,.tasks-panel>.pagination{flex-shrink:0}
+  .task-list{flex:1;min-height:0;max-height:none}
+  .task-main{min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
+  .material-grid-scroll{height:100%;max-height:none}
+  .material-inspector{overflow:auto;scrollbar-width:thin}
+}
+@media(max-width:1400px){.task-overview-line{align-items:start}.task-progress-info{flex-direction:column;align-items:flex-end;gap:0;font-size:11px}.task-status{display:none}}
+@media(max-width:1150px){.tasks-layout{grid-template-columns:180px minmax(0,1fr)}.material-inspector{grid-column:2;min-height:0}.tasks-panel{grid-row:1 / span 2}.task-main{grid-column:2}.task-materials{flex:none}.material-grid-scroll{min-height:320px}.material-inspector .inspector-item{max-width:340px}}
+@media(max-width:800px){
+  #content[data-page=crafting]{padding:12px}
+  .tasks-layout{grid-template-columns:minmax(0,1fr)}
+  .tasks-panel,.task-main,.material-inspector{grid-column:auto;grid-row:auto;min-height:0}
+  .task-list{max-height:200px}
+  .tasks-panel>h2{font-size:16px}
+  .task strong{font-size:13px}
+  .task-status{display:flex}
+  .tasks-panel>.pagination{justify-content:flex-end}
+  .tasks-panel>.pagination>span{margin-right:auto}
+  .task-progress-info{flex-direction:row;flex-wrap:wrap;justify-content:space-between;gap:8px;width:100%}
+  .task-overview-line{flex-wrap:wrap;gap:7px}
+  .task-overview .task-summary h2{font-size:15px}
+  .material-toolbar{flex-wrap:wrap;gap:8px}
+  .material-toolbar .search{flex-basis:100%}
+  .task-material-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+  .material-select{padding:9px 8px 7px}
+  .material-card-heading{gap:7px}
+  .material-card-heading>img,.material-card-heading>.item-icon{width:32px;height:32px}
+  .material-card-heading strong{font-size:12px}
+  .material-card-footer{margin:0 8px}
+  .material-grid-scroll{max-height:65vh;padding:0 10px 10px}
+  .task-action-bar{flex-wrap:wrap}
+  .task-action-bar>div{margin-left:auto}
+}
 /* 合成链：chain.png；可点击节点、真实数量连线及独立材料详情。 */
 .chain-breadcrumb{display:flex;align-items:center;gap:12px;font-size:14px;margin:0 0 13px;color:#415969}
 .chain-breadcrumb button{background:none;border:0;padding:0;color:#285d7b;font-size:14px}
@@ -698,11 +777,7 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .inventory-workspace .item-card{height:116px;min-height:116px;padding-top:12px;padding-bottom:12px}
 .inventory-workspace .item-card strong{line-height:1.3}
 .inventory-workspace .item-card small{line-height:1.2}
-.task-materials .table-scroll{height:auto;min-height:240px;max-height:60vh}
-.task-materials .materials td{padding-top:5px;padding-bottom:5px}
-.material-inspector .properties td{padding-top:8px;padding-bottom:8px}
-.material-inspector h3{margin-top:16px}
-@media(max-width:800px){.inventory-workspace .item-card{height:110px;min-height:110px}.task-materials .table-scroll{height:auto;min-height:220px;max-height:360px}}
+@media(max-width:800px){.inventory-workspace .item-card{height:110px;min-height:110px}}
 @media(max-width:800px){.topbar{gap:8px}.top-info{min-width:0}.top-info select{font-size:12px;max-width:140px;padding:8px}.interface-detail{min-height:0}}
 @media(max-width:480px){.brand{font-size:14px;gap:7px}.brand-cube{width:24px;height:28px}.top-info{gap:6px}.top-info select{max-width:110px}.top-info button{font-size:12px;padding:8px 7px}}
 @media(max-width:800px){#content[data-page=expanded]>.page-heading{flex-wrap:wrap;gap:10px}#content[data-page=expanded]>.page-heading>div:first-child{flex-basis:100%}.expanded-mode{flex-wrap:nowrap;white-space:nowrap;font-size:12px}.expanded-mode button{font-size:12px;padding:8px}.expanded-layout .pattern-area{min-height:340px}}
@@ -786,7 +861,6 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .picker .inventory{grid-auto-rows:108px;align-content:start}
 .picker .item-card{height:108px;min-height:108px}
 .picker .item-card strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
-.task-materials .materials th{position:sticky;top:0;z-index:1}
 @media(min-width:1151px) and (min-height:900px){
   #content:is([data-page=chain],[data-page=patterns],[data-page=expanded]){height:calc(100dvh - 73px);min-height:0;display:flex;flex-direction:column;overflow:hidden}
   #content>.page-heading,#content>.chain-breadcrumb,#content>.chain-page-heading,#content>.pattern-mode,#content>.task-action-bar{flex-shrink:0}
@@ -830,44 +904,6 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
   .expanded-layout .encoding-panel .block-full{height:42px;margin-top:8px;font-size:17px}
   .expanded-layout .encoding-panel .overwrite-check{margin-top:10px}
   .expanded-layout .encoding-panel .notice{margin:12px 0 0;padding:8px;font-size:12px}
-}
-/* Use the remaining panel height at every desktop scale, without a separate table height cap. */
-@media(min-width:1151px){
-  #content[data-page=crafting]{height:calc(100dvh - 73px);min-height:760px;display:flex;flex-direction:column;overflow:hidden}
-  #content[data-page=crafting]>.page-heading,#content[data-page=crafting]>.task-action-bar{flex-shrink:0}
-  .tasks-layout{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
-  .tasks-panel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
-  .tasks-panel>.toolbar,.tasks-panel>h2,.tasks-panel>.task-filter-toolbar,.tasks-panel>.pagination{flex-shrink:0}
-  .task-list{flex:1;min-height:0;max-height:none}
-  .task-main{min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
-  .task-overview{min-height:0}
-  .task-overview .task-summary>div{min-width:0;overflow-wrap:anywhere}
-  .task-materials{min-height:0;display:grid;grid-template-rows:auto auto auto minmax(0,1fr)}
-  .task-materials .table-scroll{height:100%;min-height:0;max-height:none}
-  .material-inspector{min-height:0;overflow:auto}
-  .task-action-bar>span{min-width:0;overflow-wrap:anywhere}
-  .task-action-bar>div{flex-shrink:0}
-}
-@media(min-width:1151px) and (max-width:1600px){
-  .tasks-layout{grid-template-columns:250px minmax(0,1fr) 270px}
-  .task-overview .task-summary h2{font-size:22px}
-}
-@media(min-width:1151px) and (max-height:1000px){
-  #content[data-page=crafting]>.page-heading{margin-bottom:16px}
-  .task-main{gap:12px}
-  .task-overview{padding:16px}
-  .task-overview .task-summary img,.task-overview .task-summary .item-icon{width:64px;height:64px}
-  .task-overview .task-summary h2{font-size:22px}
-  .task-overview .stats{padding:10px 14px;margin-top:12px}
-  .task-overview .stat small{font-size:14px}
-  .task-overview .stat strong{font-size:24px}
-  .task-overview .progress-label{margin-top:12px}
-  .task-materials{padding-top:14px}
-  .task-materials>h2,.task-materials>.toolbar,.task-materials>.material-filter-toolbar{margin-bottom:10px}
-  .task-materials>h2{font-size:21px}
-  .task-materials .search{padding:7px 11px;font-size:13px}
-  .task-action-bar{margin-top:12px;padding-top:12px}
-  .task-action-bar button{padding:8px 20px;font-size:16px}
 }
 @media(min-width:1151px) and (min-height:900px) and (max-height:1000px){
   #content[data-page=patterns] .picker{padding:12px}
