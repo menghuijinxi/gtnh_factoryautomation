@@ -19,6 +19,7 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.networking.crafting.ICraftingJob;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.pathing.IPathingGrid;
 import appeng.api.networking.security.ISecurityGrid;
@@ -401,6 +402,10 @@ public final class AeWebServer implements WebDeviceProvider {
     }
 
     static JsonArray cpuRows(TileWebInterface tile) throws Exception {
+        return cpuRows(tile, null);
+    }
+
+    static JsonArray cpuRows(TileWebInterface tile, ICraftingJob<?> job) throws Exception {
         JsonArray out = new JsonArray();
         for (ICraftingCPU cpu : crafting(tile).getCpus()) {
             JsonObject row = new JsonObject();
@@ -411,10 +416,20 @@ public final class AeWebServer implements WebDeviceProvider {
                     .isEmpty() ? "CPU " + (out.size() + 1) : cpu.getName());
             row.addProperty("busy", cpu.isBusy());
             row.addProperty("bytes", Long.toString(cpu.getAvailableStorage()));
+            row.addProperty("usedBytes", Long.toString(cpu.getUsedStorage()));
             row.addProperty("coprocessors", cpu.getCoProcessors());
             row.addProperty(
                 "playerAllowed",
                 cpu.getCraftingAllowMode() != appeng.api.config.CraftingAllow.ONLY_NONPLAYER);
+            if (job != null) {
+                boolean eligible = AeWebOrders.canSubmit(job, cpu);
+                row.addProperty("eligible", eligible);
+                row.addProperty("mergeable", eligible && cpu.isBusy());
+                if (eligible && cpu.isBusy()) row.addProperty(
+                    "craftingId",
+                    ((appeng.me.cluster.implementations.CraftingCPUCluster) cpu).getLastCraftingLink()
+                        .getCraftingID());
+            }
             out.add(row);
         }
         return out;

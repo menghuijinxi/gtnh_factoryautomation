@@ -8,22 +8,39 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.nbt.NBTTagCompound;
 
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 import com.google.gson.JsonObject;
 
+import appeng.api.config.CraftingAllow;
+import appeng.api.networking.crafting.ICraftingJob;
 import appeng.api.networking.crafting.ICraftingLink;
+import appeng.api.storage.data.IAEStack;
 import appeng.api.util.CraftCompleteListener;
 import appeng.core.AEConfig;
 import appeng.core.features.AEFeature;
 import appeng.crafting.CraftingLink;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.cluster.implementations.CraftingCpuDiagnostics;
+import appeng.util.item.AEItemStack;
+import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 
 public class AeWebOrderTest {
 
     private AEConfig previousConfig;
+
+    @BeforeClass
+    public static void nativeItems() throws Exception {
+        AeWebPlanTest.initializeVanilla();
+    }
+
+    @AfterClass
+    public static void restoreItems() throws Exception {
+        AeWebPlanTest.restoreVanilla();
+    }
 
     @Before
     public void setup() throws Exception {
@@ -136,6 +153,179 @@ public class AeWebOrderTest {
         assertEquals("25", AeWebOrders.value(order.data, "elapsed"));
     }
 
+    @Test
+    public void mergeEligibilityChecksCombinedStorageNativeIdentityAndStandaloneLinks() throws Exception {
+        TestCpu cpu = cpu();
+        running(cpu);
+        cpu.output = AEItemStack.create(ToolBagTestItems.ordinary(1));
+        cpu.storage = 1024;
+        cpu.used = 900;
+        ICraftingJob<?> job = job(cpu.output.copy(), 124, true);
+        assertTrue(AeWebOrders.canSubmit(job, cpu));
+        assertFalse(AeWebOrders.canSubmit(job(cpu.output, 125, true), cpu));
+        assertFalse(AeWebOrders.canSubmit(job(cpu.output, 124, false), cpu));
+        cpu.used = Long.MAX_VALUE;
+        assertFalse(AeWebOrders.canSubmit(job, cpu));
+        cpu.used = 900;
+        cpu.allow = CraftingAllow.ONLY_NONPLAYER;
+        assertFalse(AeWebOrders.canSubmit(job, cpu));
+        cpu.allow = CraftingAllow.ALLOW_ALL;
+        net.minecraft.item.ItemStack tagged = cpu.output.getItemStack();
+        tagged.setTagCompound(new NBTTagCompound());
+        tagged.getTagCompound()
+            .setString("variant", "different");
+        assertFalse(AeWebOrders.canSubmit(job(AEItemStack.create(tagged), 124, true), cpu));
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("CraftID", "machine-craft");
+        tag.setBoolean("standalone", false);
+        tag.setBoolean("req", false);
+        cpu.link(new CraftingLink(tag, cpu));
+        assertFalse(AeWebOrders.canSubmit(job, cpu));
+        cpu.link(link(cpu, "test-craft"));
+        cpu.getLastCraftingLink()
+            .cancel();
+        assertFalse(AeWebOrders.canSubmit(job, cpu));
+    }
+
+    @Test
+    public void submitIntentCannotChangeBetweenNewJobAndMergeOrReuseAnotherCraftId() throws Exception {
+        TestCpu cpu = cpu();
+        running(cpu);
+        cpu.output = AEItemStack.create(ToolBagTestItems.ordinary(1));
+        cpu.storage = 1024;
+        ICraftingJob<?> job = job(cpu.output.copy(), 100, true);
+        AeWebOrders.validateCpu(job, cpu, "test-craft");
+        assertEquals(
+            "task_changed",
+            assertThrows(dev.gtnh.portprobe.api.web.WebFailure.class, () -> AeWebOrders.validateCpu(job, cpu, ""))
+                .getMessage());
+        cpu.link(link(cpu, "new-craft"));
+        assertEquals(
+            "task_changed",
+            assertThrows(
+                dev.gtnh.portprobe.api.web.WebFailure.class,
+                () -> AeWebOrders.validateCpu(job, cpu, "test-craft")).getMessage());
+        cpu.busy = false;
+        assertEquals(
+            "task_changed",
+            assertThrows(
+                dev.gtnh.portprobe.api.web.WebFailure.class,
+                () -> AeWebOrders.validateCpu(job, cpu, "test-craft")).getMessage());
+        AeWebOrders.validateCpu(job, cpu, "");
+        cpu.used = 1024;
+        cpu.busy = true;
+        assertEquals(
+            "cpu_unavailable",
+            assertThrows(
+                dev.gtnh.portprobe.api.web.WebFailure.class,
+                () -> AeWebOrders.validateCpu(job, cpu, "new-craft")).getMessage());
+    }
+
+    @Test
+    public void targetAeSubmitJobUsesItsNativeMergeBranchForTheEligibleBusyCpu() throws Exception {
+        TestCpu cpu = cpu();
+        AeWebOrders.Order order = running(cpu);
+        cpu.output = AEItemStack.create(ToolBagTestItems.ordinary(64));
+        cpu.storage = 1024;
+        cpu.used = 900;
+        field(CraftingCPUCluster.class, "availableStorage").setLong(cpu, cpu.storage);
+        field(CraftingCPUCluster.class, "usedStorage").setLong(cpu, cpu.used);
+        field(CraftingCPUCluster.class, "finalOutput").set(cpu, cpu.new finalOutput() {
+
+            @Override
+            public IAEStack<?> get() {
+                return cpu.output;
+            }
+        });
+        ICraftingJob<?> job = job(
+            cpu.output.copy()
+                .setStackSize(32),
+            124,
+            true);
+        AeWebOrders.validateCpu(job, cpu, "test-craft");
+        assertSame(order.link, cpu.submitJob(null, job, new appeng.api.networking.security.BaseActionSource(), null));
+        assertEquals(1, cpu.merges);
+        assertSame(job, cpu.mergedJob);
+    }
+
+    @Test
+    public void mergedRequestsKeepTheirIdsAndFinishTogetherWithoutClaimingAnUnmergedChain() throws Exception {
+        TestCpu cpu = cpu();
+        AeWebOrders.Order parent = running(cpu);
+        parent.data.add("output", output(128));
+        AeWebOrders.Order child = addition(parent, cpu, 64, "addition-1");
+        AeWebOrders.watch(parent);
+        AeWebOrders.watch(child);
+        AeWebOrders.recordMerge(child, parent);
+        assertEquals("192", AeWebOrders.value(parent.data.getAsJsonObject("output"), "count"));
+        assertEquals("64", AeWebOrders.value(child.data.getAsJsonObject("output"), "count"));
+        assertEquals("test-order", AeWebOrders.value(child.data, "mergedInto"));
+        assertEquals("test-order", AeWebOrders.value(child.data, "taskId"));
+        assertFalse(
+            parent.data.getAsJsonObject("chain")
+                .get("complete")
+                .getAsBoolean());
+        assertEquals("remaining", AeWebOrders.value(parent.data.getAsJsonObject("chain"), "mode"));
+        Object finalOutput = field(CraftingCPUCluster.class, "finalOutput").get(cpu);
+        field(CraftingCPUCluster.finalOutput.class, "originalOutput").set(
+            finalOutput,
+            AEItemStack.create(ToolBagTestItems.ordinary(1))
+                .setStackSize(192));
+        cpu.complete();
+        assertEquals("completed", AeWebOrders.value(parent.data, "status"));
+        assertEquals("completed", AeWebOrders.value(child.data, "status"));
+        assertEquals("192", AeWebOrders.value(parent.data.getAsJsonObject("output"), "count"));
+        assertEquals("64", AeWebOrders.value(child.data.getAsJsonObject("output"), "count"));
+        assertNull(parent.cpu);
+        assertNull(child.cpu);
+    }
+
+    @Test
+    public void cancellingSharedCpuEndsEveryMergedRequest() throws Exception {
+        TestCpu cpu = cpu();
+        AeWebOrders.Order parent = running(cpu);
+        parent.data.add("output", output(1));
+        AeWebOrders.Order child = addition(parent, cpu, 2, "addition-2");
+        AeWebOrders.watch(parent);
+        AeWebOrders.watch(child);
+        AeWebOrders.recordMerge(child, parent);
+        cpu.cancelListener();
+        assertEquals("cancelled", AeWebOrders.value(parent.data, "status"));
+        assertEquals("cancelled", AeWebOrders.value(child.data, "status"));
+    }
+
+    private static ICraftingJob<?> job(IAEStack<?> output, long bytes, boolean supports) {
+        return (ICraftingJob<?>) java.lang.reflect.Proxy.newProxyInstance(
+            ICraftingJob.class.getClassLoader(),
+            new Class<?>[] { ICraftingJob.class },
+            (proxy, method, args) -> switch (method.getName()) {
+            case "getOutput" -> output;
+            case "getByteTotal" -> bytes;
+            case "supportsCPUCluster" -> supports;
+            default -> throw new AssertionError(method.getName());
+            });
+    }
+
+    private static JsonObject output(long count) {
+        JsonObject output = new JsonObject();
+        output.addProperty("key", "test-output");
+        output.addProperty("count", Long.toString(count));
+        return output;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static AeWebOrders.Order addition(AeWebOrders.Order parent, TestCpu cpu, long count, String id)
+        throws Exception {
+        AeWebOrders.Order child = new AeWebOrders.Order();
+        child.data = AeWebOrders.copy(parent.data);
+        child.data.addProperty("id", id);
+        child.data.add("output", output(count));
+        child.cpu = cpu;
+        child.link = link(cpu, parent.link.getCraftingID());
+        ((Map<String, AeWebOrders.Order>) field(AeWebOrders.class, "orders").get(null)).put(id, child);
+        return child;
+    }
+
     @SuppressWarnings("unchecked")
     private static AeWebOrders.Order running(TestCpu cpu) throws Exception {
         AeWebOrders.Order order = new AeWebOrders.Order();
@@ -174,6 +364,11 @@ public class AeWebOrderTest {
     private static final class TestCpu extends CraftingCPUCluster {
 
         private boolean busy;
+        private long storage, used;
+        private AEItemStack output;
+        private CraftingAllow allow = CraftingAllow.ALLOW_ALL;
+        private int merges;
+        private ICraftingJob<?> mergedJob;
 
         private TestCpu() {
             super(null, null);
@@ -182,6 +377,35 @@ public class AeWebOrderTest {
         @Override
         public boolean isBusy() {
             return busy;
+        }
+
+        @Override
+        public long getAvailableStorage() {
+            return storage;
+        }
+
+        @Override
+        public long getUsedStorage() {
+            return used;
+        }
+
+        @Override
+        public IAEStack<?> getFinalMultiOutput() {
+            return output;
+        }
+
+        @Override
+        public CraftingAllow getCraftingAllowMode() {
+            return allow;
+        }
+
+        @Override
+        public ICraftingLink mergeJob(appeng.api.networking.IGrid grid, ICraftingJob job,
+            appeng.api.networking.security.BaseActionSource source,
+            appeng.api.networking.crafting.ICraftingRequester requester) {
+            merges++;
+            mergedJob = job;
+            return myLastLink;
         }
 
         @Override
@@ -275,19 +499,11 @@ public class AeWebOrderTest {
                         .equals("getAvailableStorage")) return 1024L;
                     return null;
                 });
-        java.lang.reflect.Method validate = AeWebOrders.class.getDeclaredMethod(
-            "validateCpu",
-            AeWebOrders.Plan.class,
-            appeng.api.networking.crafting.ICraftingCPU.class);
-        validate.setAccessible(true);
         try {
-            validate.invoke(null, plan, cpu);
+            AeWebOrders.validateCpu(plan.job, cpu, "");
             fail("Machine-only CPU accepted");
-        } catch (java.lang.reflect.InvocationTargetException expected) {
-            assertEquals(
-                "cpu_unavailable",
-                expected.getCause()
-                    .getMessage());
+        } catch (dev.gtnh.portprobe.api.web.WebFailure expected) {
+            assertEquals("cpu_unavailable", expected.getMessage());
         }
     }
 

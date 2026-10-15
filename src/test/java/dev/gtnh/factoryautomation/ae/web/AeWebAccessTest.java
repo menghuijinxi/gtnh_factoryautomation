@@ -40,6 +40,7 @@ import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.networking.crafting.ICraftingJob;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.pathing.IPathingGrid;
 import appeng.api.networking.security.ISecurityGrid;
@@ -54,6 +55,7 @@ import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.me.helpers.AENetworkProxy;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 import dev.gtnh.portprobe.api.web.WebFailure;
+import dev.gtnh.portprobe.api.web.WebOrders;
 import dev.gtnh.portprobe.api.web.WebPlatform;
 import dev.gtnh.portprobe.api.web.WebPlayers;
 import dev.gtnh.portprobe.api.web.WebUser;
@@ -76,10 +78,20 @@ public class AeWebAccessTest {
     private TileWebInterface tile;
     private final Set<ICraftingCPU> cpus = new LinkedHashSet<>();
     private boolean active = true, booting, securityEnabled = true, powered = true, channel = true;
+    private int submissions;
+    private final UUID gridId = UUID.randomUUID();
+
+    @org.junit.Rule
+    public org.junit.rules.TemporaryFolder orderDirectory = new org.junit.rules.TemporaryFolder();
 
     @BeforeClass
     public static void initializeVanilla() throws Exception {
-        ToolBagTestItems.initializeVanillaHelper();
+        AeWebPlanTest.initializeVanilla();
+    }
+
+    @org.junit.AfterClass
+    public static void restoreVanilla() throws Exception {
+        AeWebPlanTest.restoreVanilla();
     }
 
     @Before
@@ -130,9 +142,22 @@ public class AeWebAccessTest {
         });
         ICraftingGrid crafting = proxy(ICraftingGrid.class, (method, args) -> {
             if (method.equals("getCpus")) return com.google.common.collect.ImmutableSet.copyOf(cpus);
+            if (method.equals("submitJob")) {
+                submissions++;
+                ControlCpu cpu = (ControlCpu) args[2];
+                IAEStack<?> output = ((ICraftingJob<?>) args[0]).getOutput();
+                if (!cpu.busy) {
+                    cpu.begin(
+                        UUID.randomUUID()
+                            .toString());
+                    cpu.output = output.copy();
+                } else cpu.output.setStackSize(cpu.output.getStackSize() + output.getStackSize());
+                return cpu.getLastCraftingLink();
+            }
             throw new AssertionError(method);
         });
         grid = proxy(IGrid.class, (method, args) -> {
+            if (method.equals("getId")) return gridId;
             if (method.equals("getCache")) {
                 if (args[0] == ISecurityGrid.class) return security;
                 if (args[0] == IPathingGrid.class) return pathing;
@@ -146,6 +171,7 @@ public class AeWebAccessTest {
 
     @After
     public void cleanup() throws Exception {
+        WebOrders.close();
         AeWebServer.tiles.clear();
         AeWebOrders.clear();
         WebPlayers.clear();
@@ -519,6 +545,160 @@ public class AeWebAccessTest {
         assertEquals(1, cpu.cancellations);
     }
 
+    @Test
+    public void webRequestsMergeIntoGameOrderOnceAndShareOneControllableTask() throws Exception {
+        WebOrders.start(
+            orderDirectory.getRoot()
+                .toPath());
+        ControlCpu cpu = runningCpu("game-craft");
+        cpu.output = appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(64));
+        JsonObject first = submitInput(cpu, 32, "game-craft");
+        JsonObject planQuery = new JsonObject();
+        planQuery.add("id", first.get("plan"));
+        JsonObject available = web.view(user, tile.id.toString(), "plan", planQuery)
+            .getAsJsonArray("cpus")
+            .get(0)
+            .getAsJsonObject();
+        assertTrue(
+            available.get("eligible")
+                .getAsBoolean());
+        assertTrue(
+            available.get("mergeable")
+                .getAsBoolean());
+        assertEquals("game-craft", AeWebOrders.value(available, "craftingId"));
+        JsonObject accepted = web.action(user, tile.id.toString(), "submit", first);
+        String root = AeWebOrders.value(accepted, "id");
+        assertEquals("pending", AeWebOrders.value(accepted, "status"));
+        assertEquals(0, submissions);
+        finishIntent(root);
+        assertEquals(1, submissions);
+        assertEquals(96, cpu.output.getStackSize());
+        JsonObject second = submitInput(cpu, 8, "game-craft");
+        JsonObject addition = web.action(user, tile.id.toString(), "submit", second);
+        String child = AeWebOrders.value(addition, "id");
+        assertEquals(root, AeWebOrders.value(addition, "taskId"));
+        finishIntent(child);
+        web.action(user, tile.id.toString(), "submit", second);
+        assertEquals("Retries must not submit another native job", 2, submissions);
+        assertEquals(104, cpu.output.getStackSize());
+        JsonObject tasks = web.view(user, tile.id.toString(), "tasks", new JsonObject());
+        assertEquals(
+            1,
+            tasks.getAsJsonArray("tasks")
+                .size());
+        JsonObject merged = tasks.getAsJsonArray("tasks")
+            .get(0)
+            .getAsJsonObject();
+        assertEquals(root, AeWebOrders.value(merged, "id"));
+        assertEquals("104", AeWebOrders.value(merged.getAsJsonObject("output"), "count"));
+        assertTrue(
+            merged.get("merged")
+                .getAsBoolean());
+        web.action(user, tile.id.toString(), "pause", controlInput(merged));
+        assertTrue(cpu.isSuspended());
+        web.action(user, tile.id.toString(), "cancel", controlInput(task()));
+        AeWebOrders.tick();
+        assertEquals("cancelled", AeWebOrders.value(order(root).data, "status"));
+        assertEquals("cancelled", AeWebOrders.value(order(child).data, "status"));
+        assertEquals(1, cpu.cancellations);
+    }
+
+    @Test
+    public void mergeIsRejectedIfCpuStartsAnotherJobBeforeDurableIntentIsApplied() throws Exception {
+        WebOrders.start(
+            orderDirectory.getRoot()
+                .toPath());
+        ControlCpu cpu = runningCpu("game-craft");
+        cpu.output = appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(64));
+        JsonObject accepted = web.action(user, tile.id.toString(), "submit", submitInput(cpu, 16, "game-craft"));
+        String id = AeWebOrders.value(accepted, "id");
+        cpu.begin("replacement-craft");
+        finishIntent(id);
+        assertEquals(0, submissions);
+        assertEquals(64, cpu.output.getStackSize());
+        assertEquals("failed", AeWebOrders.value(order(id).data, "status"));
+        assertEquals("task_changed", AeWebOrders.value(order(id).data, "error"));
+    }
+
+    @Test
+    public void newOrderDoesNotBecomeAnUnconfirmedMergeDuringIntentWrite() throws Exception {
+        WebOrders.start(
+            orderDirectory.getRoot()
+                .toPath());
+        ControlCpu cpu = runningCpu("old-craft");
+        cpu.output = appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(64));
+        cpu.busy = false;
+        JsonObject accepted = web.action(user, tile.id.toString(), "submit", submitInput(cpu, 16, ""));
+        String id = AeWebOrders.value(accepted, "id");
+        cpu.begin("other-player-craft");
+        finishIntent(id);
+        assertEquals(0, submissions);
+        assertEquals("task_changed", AeWebOrders.value(order(id).data, "error"));
+    }
+
+    @Test
+    public void mergeRechecksPermissionAfterWritingIntent() throws Exception {
+        WebOrders.start(
+            orderDirectory.getRoot()
+                .toPath());
+        ControlCpu cpu = runningCpu("game-craft");
+        cpu.output = appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(64));
+        JsonObject accepted = web.action(user, tile.id.toString(), "submit", submitInput(cpu, 16, "game-craft"));
+        String id = AeWebOrders.value(accepted, "id");
+        secure();
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT));
+        finishIntent(id);
+        assertEquals(0, submissions);
+        assertEquals("forbidden", AeWebOrders.value(order(id).data, "error"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private JsonObject submitInput(ControlCpu cpu, int amount, String craftingId) throws Exception {
+        IAEStack<?> output = cpu.output.copy()
+            .setStackSize(amount);
+        ICraftingJob<?> job = proxy(ICraftingJob.class, (method, args) -> switch (method) {
+            case "getOutput" -> output;
+            case "getByteTotal" -> 100L;
+            case "supportsCPUCluster" -> true;
+            case "isSimulation" -> false;
+            default -> throw new AssertionError(method);
+        });
+        AeWebOrders.Plan plan = new AeWebOrders.Plan();
+        plan.user = user;
+        plan.device = tile.id.toString();
+        plan.grid = grid;
+        plan.job = job;
+        plan.future = java.util.concurrent.CompletableFuture.completedFuture(job);
+        plan.data = new JsonObject();
+        plan.data.addProperty("status", "ready");
+        plan.data.addProperty("bytes", "100");
+        plan.data.add("output", AeWebServer.describe(output, amount));
+        plan.data.add("materials", new JsonArray());
+        plan.chain = new JsonObject();
+        plan.chain.add("nodes", new JsonArray());
+        plan.chain.add("edges", new JsonArray());
+        ((Map<String, AeWebOrders.Plan>) field(AeWebOrders.class, "plans").get(null)).put(plan.id, plan);
+        JsonObject input = new JsonObject();
+        input.addProperty("plan", plan.id);
+        input.addProperty("cpu", AeWebServer.cpuId(cpu));
+        input.addProperty("craftingId", craftingId);
+        input.addProperty(
+            "requestId",
+            UUID.randomUUID()
+                .toString());
+        return input;
+    }
+
+    @SuppressWarnings("unchecked")
+    private AeWebOrders.Order order(String id) throws Exception {
+        return ((Map<String, AeWebOrders.Order>) field(AeWebOrders.class, "orders").get(null)).get(id);
+    }
+
+    private void finishIntent(String id) throws Exception {
+        order(id).durable.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        AeWebOrders.tick();
+    }
+
     private JsonObject task() throws Exception {
         return web.view(user, tile.id.toString(), "tasks", new JsonObject())
             .getAsJsonArray("tasks")
@@ -544,6 +724,8 @@ public class AeWebAccessTest {
 
     private ControlCpu runningCpu(String craftId) throws Exception {
         ControlCpu cpu = allocate(ControlCpu.class);
+        field(CraftingCPUCluster.class, "craftCompleteListeners").set(cpu, new ArrayList<>());
+        field(CraftingCPUCluster.class, "craftCancelListeners").set(cpu, new ArrayList<>());
         cpu.begin(craftId);
         cpus.add(cpu);
         return cpu;
@@ -553,6 +735,7 @@ public class AeWebAccessTest {
 
         private boolean busy;
         private int cancellations;
+        private IAEStack<?> output;
 
         private ControlCpu() {
             super(null, null);
@@ -609,7 +792,7 @@ public class AeWebAccessTest {
 
         @Override
         public IAEStack<?> getFinalMultiOutput() {
-            return null;
+            return output;
         }
 
         @Override

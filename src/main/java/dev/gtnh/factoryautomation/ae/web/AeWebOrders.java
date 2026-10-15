@@ -84,6 +84,11 @@ final class AeWebOrders {
             Order order = current();
             if (order == null) return;
             order.data.addProperty("elapsed", Long.toString(elapsed));
+            if (WebJson.bool(order.data, "merged", false) && value(order.data, "mergedInto").isEmpty()
+                && order.data.has("output")
+                && amount > 0)
+                order.data.getAsJsonObject("output")
+                    .addProperty("count", Long.toString(amount));
             finish(order, "completed");
         }
 
@@ -236,7 +241,7 @@ final class AeWebOrders {
                 WebPresentation.decorate(value(row, "presentationKey"), row);
             }
         }
-        result.add("cpus", AeWebServer.cpuRows(tile));
+        result.add("cpus", AeWebServer.cpuRows(tile, plan.job));
         return result;
     }
 
@@ -336,7 +341,8 @@ final class AeWebOrders {
         if (plan.data == null || plan.job == null || plan.job.isSimulation())
             throw new WebFailure(409, "plan_not_ready");
         ICraftingCPU cpu = AeWebServer.cpu(tile, WebJson.text(input, "cpu", ""));
-        validateCpu(plan, cpu);
+        String craftingId = WebJson.text(input, "craftingId", "");
+        validateCpu(plan.job, cpu, craftingId);
         Order order = new Order();
         order.plan = plan;
         order.cpu = cpu;
@@ -353,6 +359,9 @@ final class AeWebOrders {
         order.data.addProperty("player", user.name);
         order.data.addProperty("plan", plan.id);
         order.data.addProperty("cpu", AeWebServer.cpuId(cpu));
+        order.data.addProperty("mergeCraftingId", craftingId);
+        Order parent = mergingParent(tile, cpu, craftingId);
+        order.data.addProperty("taskId", parent == null ? id : value(parent.data, "id"));
         order.data.addProperty("created", System.currentTimeMillis());
         order.data.addProperty("status", "pending");
         order.data.add("output", plan.data.get("output"));
@@ -363,10 +372,42 @@ final class AeWebOrders {
         return copy(order.data);
     }
 
-    private static void validateCpu(Plan plan, ICraftingCPU cpu) {
-        if (cpu.isBusy() || cpu.getCraftingAllowMode() == CraftingAllow.ONLY_NONPLAYER
-            || cpu.getAvailableStorage() < plan.job.getByteTotal()
-            || !plan.job.supportsCPUCluster(cpu)) throw new WebFailure(409, "cpu_unavailable");
+    /** Match the native confirmation screen, including storage already reserved by a standalone player job. */
+    static boolean canSubmit(ICraftingJob<?> job, ICraftingCPU cpu) {
+        if (job == null || cpu.getCraftingAllowMode() == CraftingAllow.ONLY_NONPLAYER
+            || job.getByteTotal() < 0
+            || cpu.getAvailableStorage() < job.getByteTotal()
+            || !job.supportsCPUCluster(cpu)) return false;
+        if (!cpu.isBusy()) return true;
+        ICraftingLink link = activeLink(cpu);
+        IAEStack<?> output = cpu.getFinalMultiOutput();
+        long used = cpu.getUsedStorage();
+        return link != null && link.isStandalone()
+            && output != null
+            && job.getOutput() != null
+            && output.isSameType(job.getOutput())
+            && used >= 0
+            && used <= cpu.getAvailableStorage() - job.getByteTotal()
+            && output.getStackSize() <= Long.MAX_VALUE - job.getOutput()
+                .getStackSize();
+    }
+
+    static void validateCpu(ICraftingJob<?> job, ICraftingCPU cpu, String expectedCraftingId) {
+        if (!canSubmit(job, cpu)) throw new WebFailure(409, "cpu_unavailable");
+        ICraftingLink link = activeLink(cpu);
+        // An idle CPU becoming busy, or a merged job ending/reusing its CPU during fsync, must not change the intent.
+        if (cpu.isBusy()
+            ? expectedCraftingId.isEmpty() || link == null || !expectedCraftingId.equals(link.getCraftingID())
+            : !expectedCraftingId.isEmpty()) throw new WebFailure(409, "task_changed");
+    }
+
+    private static Order mergingParent(TileWebInterface tile, ICraftingCPU cpu, String craftingId) {
+        if (craftingId.isEmpty()) return null;
+        for (Order order : orders.values()) if (value(order.data, "mergedInto").isEmpty() && order.cpu == cpu
+            && tracksCpu(order)
+            && value(order.data, "link").equals(craftingId)
+            && sameNetwork(order, tile)) return order;
+        return null;
     }
 
     static void tick() {
@@ -421,14 +462,46 @@ final class AeWebOrders {
         if (!AeWebServer.crafting(tile)
             .getCpus()
             .contains(order.cpu)) throw new WebFailure(409, "cpu_unavailable");
-        validateCpu(order.plan, order.cpu);
+        String craftingId = value(order.data, "mergeCraftingId");
+        validateCpu(order.plan.job, order.cpu, craftingId);
+        Order parent = mergingParent(tile, order.cpu, craftingId);
         order.link = AeWebServer.crafting(tile)
             .submitJob(order.plan.job, null, order.cpu, false, AeWebServer.source(order.plan.user, tile), false);
         if (order.link == null) throw new WebFailure(409, "submit_failed");
         order.data.addProperty("link", order.link.getCraftingID());
-        state(order, "running");
+        if (!craftingId.isEmpty()) recordMerge(order, parent);
+        state(order, order.cpu.isSuspended() ? "paused" : "running");
         watch(order);
         plans.remove(order.plan.id);
+    }
+
+    /** Each request keeps its own durable ID; the task list presents the shared native CPU job once. */
+    static void recordMerge(Order order, Order parent) {
+        Order task = parent == null ? order : parent;
+        order.data.addProperty("merged", true);
+        if (parent != null) {
+            order.data.addProperty("mergedInto", value(parent.data, "id"));
+            order.data.addProperty("taskId", value(parent.data, "id"));
+            parent.data.addProperty("merged", true);
+            JsonObject output = copy(parent.data.getAsJsonObject("output"));
+            output.addProperty(
+                "count",
+                new java.math.BigInteger(value(output, "count"))
+                    .add(new java.math.BigInteger(value(order.data.getAsJsonObject("output"), "count")))
+                    .toString());
+            parent.data.add("output", output);
+        }
+        task.data.addProperty("mergeCount", WebJson.integer(task.data, "mergeCount", 0, 0, 10000) + 1);
+        JsonObject chain = new JsonObject();
+        chain.addProperty("mode", "remaining");
+        chain.addProperty("complete", false);
+        chain.addProperty("notice", "此任务合并了多次下单；运行时展示 CPU 的剩余样板关系，未保存完整的合并方案。");
+        JsonArray nodes = new JsonArray();
+        nodes.add(task.data.get("output"));
+        chain.add("nodes", nodes);
+        chain.add("edges", new JsonArray());
+        task.data.add("chain", chain);
+        if (parent != null) state(parent, parent.cpu.isSuspended() ? "paused" : "running");
     }
 
     static void watch(Order order) {
@@ -529,7 +602,13 @@ final class AeWebOrders {
 
     static JsonObject chain(WebUser user, TileWebInterface tile, String id) throws Exception {
         Order order = orders.get(id);
-        if (order != null && sameNetwork(order, tile)) return copy(order.data.getAsJsonObject("chain"));
+        if (order != null && sameNetwork(order, tile)) {
+            Order parent = orders.get(value(order.data, "mergedInto"));
+            if (parent != null && sameNetwork(parent, tile)) order = parent;
+            if (WebJson.bool(order.data, "merged", false) && tracksCpu(order))
+                return AeWebChain.remaining((CraftingCPUCluster) order.cpu);
+            return copy(order.data.getAsJsonObject("chain"));
+        }
         for (ICraftingCPU cpu : AeWebServer.crafting(tile)
             .getCpus())
             if (AeWebServer.cpuId(cpu)
@@ -550,6 +629,7 @@ final class AeWebOrders {
         Map<ICraftingCPU, Order> tracked = new java.util.IdentityHashMap<>();
         for (Order order : orders.values()) if (sameNetwork(order, tile)) {
             observe(order);
+            if (!value(order.data, "mergedInto").isEmpty()) continue;
             JsonObject row = copy(order.data);
             row.remove("chain");
             if (row.has("output")) row.add("output", presented(row.getAsJsonObject("output")));
