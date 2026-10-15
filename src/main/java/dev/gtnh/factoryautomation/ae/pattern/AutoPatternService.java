@@ -67,8 +67,9 @@ public final class AutoPatternService {
         recipe.prepare(stock);
         if (recipe.kind == PatternRecipe.Kind.ARCANE) return ArcanePatterns.install(grid, player, recipe);
         ItemStack encoded = encode(recipe, player.worldObj, player.getCommandSenderName());
-        List<PatternTargets.Target> targets = PatternTargets.find(grid, recipe);
-        if (targets.isEmpty()) throw new PatternRecipe.Failure("no_matching_pattern_target");
+        PatternTargets.Search search = PatternTargets.search(grid, recipe);
+        List<PatternTargets.Target> targets = search.targets;
+        if (targets.isEmpty()) throw new PatternRecipe.Failure(search.failureCode());
         return installPrepared(targets, encoded, new Payment() {
 
             @Override
@@ -149,8 +150,10 @@ public final class AutoPatternService {
         // A retry searches all compatible providers before consuming another blank pattern.
         for (PatternTargets.Target target : targets) {
             int size = Math.min(target.provider.numSlots(), target.inventory.getSizeInventory());
-            for (int i = 0; i < size; i++) if (samePattern(encoded, target.inventory.getStackInSlot(i)))
+            for (int i = 0; i < size; i++) if (samePattern(encoded, target.inventory.getStackInSlot(i))) {
+                target.validate();
                 return result(target, i, target.inventory.getStackInSlot(i), true);
+            }
         }
         PatternTargets.Target target = targets.stream()
             .filter(t -> t.slot >= 0 && t.inventory.isItemValidForSlot(t.slot, encoded))
@@ -163,6 +166,7 @@ public final class AutoPatternService {
             target = expansion.target;
         }
         int slot = expansion == null ? target.slot : expansion.patternSlot;
+        target.validate();
         // Native powered extraction consumes exactly one blank only after encoding and destination validation.
         if (!payment.takeBlank()) throw new PatternRecipe.Failure("invalid_or_missing_pattern");
         ItemStack cards = null;
@@ -175,6 +179,7 @@ public final class AutoPatternService {
             if (target.provider.getTileEntity()
                 .isInvalid() || target.inventory.getStackInSlot(slot) != null)
                 throw new PatternRecipe.Failure("slot_changed");
+            target.validate();
             patternWriteAttempted = true;
             target.inventory.setInventorySlotContents(slot, encoded.copy());
             if (!samePattern(encoded, target.inventory.getStackInSlot(slot)))

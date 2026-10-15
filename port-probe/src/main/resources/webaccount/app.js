@@ -6,6 +6,22 @@
   const errors = {forbidden:"当前账号没有访问这个设备的权限。",web_busy:"服务器忙，请稍后重试。",device_unavailable:"设备暂时不可用。",plan_expired:"合成预览已失效，请重新计算。",cpu_unavailable:"CPU 不可用，请重新预览或选择其他 CPU。",calculation_failed:"AE 无法完成这次合成计算。",plan_not_ready:"请等待预览计算完成。",submit_failed:"AE 未接收任务，库存可能已变化。",slot_changed:"接口槽位内容已变化，请重新加载后再编码。",overwrite_required:"覆盖样板前需要确认，并重新加载槽位。",invalid_or_missing_pattern:"配方无效，或网络没有空白样板／供能不足。",invalid_pattern:"样板的数量或槽位超出原生终端限制。",interface_unavailable:"接口已断开或不再可用。",login_required:"登录已失效，请重新登录。",request_expired:"请求已过期，请重试。",item_not_found:"这件物品尚未被服务器索引。",order_log_unavailable:"订单记录服务不可用，未提交合成。",unsupported_fluid_pattern:"首版流体样板只读，请使用游戏内终端编辑。"};
   Object.assign(errors,{recipe_expired:"配方索引已更新，请刷新配方页面后重试。",unsupported_auto_recipe:"这类配方暂不能由原生装配设备自动执行。",no_matching_pattern_target:"未找到连接合适机器的接口或装配设备，未创建样板。请检查接口连接、机器配方类型、成型状态、电压、电路／模具配置；流体配方需要支持流体的接口。",pattern_interfaces_full:"匹配设备的样板槽位已满，无法继续安装样板容量卡（已达上限、升级槽已满或设备不支持），或奥术知识核心存在冲突配方。请增加合适的接口或清理槽位。",pattern_capacity_card_missing:"接口样板槽位已满，ME 网络中的样板容量卡不足或供能不足，未创建样板。请补充样板容量卡并检查网络供能后重试。",pattern_capacity_install_failed:"接口未能启用新增样板容量，未创建样板，已尝试退回空白样板和容量卡。请检查接口的升级槽。",recipe_output_changed:"选取的材料无法生成此配方产物，未创建样板。",random_recipe_output:"该产物为概率输出，不能作为自动合成的完成条件。",machine_scan_limit:"已加载机器或接口过多，请缩小网络后重试。",arcane_unavailable:"服务器未安装神秘能源的奥术装配功能。",arcane_research_required:"账号尚未完成这个奥术配方的研究，或材料不匹配。",arcane_core_missing:"请先在奥术装配室中安装知识核心。",interface_write_failed:"接口未接收样板，请检查机器连接和槽位。"});
   const autoPatterns=new Map();
+  Object.assign(errors,{
+    pattern_target_unformed:"发现了对应机器，但多方块结构尚未成型，请检查结构后重试。",
+    pattern_target_mode_mismatch:"对应机器当前模式不匹配。精密配方需要精密模式，普通组装配方需要组装模式；请在游戏内切换模式后重试。",
+    pattern_target_conditions_unsupported:"该配方有尚未支持的机器条件，无法安全选择投放目标，请在游戏内手动配置样板。",
+    pattern_target_hip_required:"该压缩配方需要热等静压装置。未找到连接可用热等静压装置的接口，请检查机器及输入总线连接。",
+    pattern_target_black_hole_required:"该配方需要稳定黑洞压缩能力，不能投放到普通压缩机或热等静压装置。首版暂不自动投放到黑洞压缩机，请手动配置。",
+    pattern_target_power_insufficient:"已连接的对应机器无法提供该配方所需电压；精密组装机还受到机器方块等级限制。",
+    pattern_target_tier_insufficient:"精密组装机的外壳等级不足，无法执行该精密配方，请升级机器后重试。",
+    pattern_target_overheated:"对应热等静压装置正在过热冷却。为避免材料损失，暂不投放该配方，请冷却后重试。",
+    pattern_target_input_capacity:"对应机器的物品槽位或流体容量无法容纳该配方，请使用输入容量足够的设备。",
+    pattern_target_input_path:"接口无法把配方材料送入对应机器，请检查输入面和流体路径；含流体的配方需要支持流体的接口。",
+    pattern_target_catalyst_missing:"接口对应的输入总线缺少配方要求的电路、模具等不消耗物品，或虚拟电路编号不符，请在该输入端配置后重试。",
+    pattern_target_special_slot:"配方要求的特殊槽物品尚未正确配置，或当前多方块特殊槽规则暂不支持自动投放，请手动检查。",
+    pattern_target_ambiguous:"接口连接了多个不兼容接收端，或输入仓被多个控制器共用，无法确定材料去向，请调整接口连接。",
+    pattern_target_changed:"投放前机器或接口连接已变化，未写入样板，请刷新后重试。"
+  });
   errors.task_changed="这项合成任务已结束或 CPU 已切换到另一项任务，请刷新后重新选择。";
   errors.web_provider_unavailable="服务器暂时无法读取这项数据，请查看 SinglePortHttpProbe 错误日志。";
   let session, devices = [], diagnostics = [], device = "", page = "inventory", busy = false, renderNeeded = false, epoch = 0, debounce, timer;

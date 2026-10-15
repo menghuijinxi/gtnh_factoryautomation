@@ -29,7 +29,6 @@ import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEHatchInput;
 import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
-import gregtech.api.recipe.RecipeMap;
 import gregtech.api.util.GTRecipe;
 import gregtech.api.util.GTUtility;
 import gregtech.common.tileentities.machines.IDualInputHatch;
@@ -46,12 +45,18 @@ public final class PatternTargets {
         public final TileEntity machine;
         public final long voltage;
         public final int slot, occupied;
+        private final PatternRecipe recipe;
 
         Target(IInterfaceViewable provider, TileEntity machine, long voltage) {
+            this(provider, machine, voltage, null);
+        }
+
+        Target(IInterfaceViewable provider, TileEntity machine, long voltage, PatternRecipe recipe) {
             this.provider = provider;
             this.inventory = provider.getPatterns();
             this.machine = machine;
             this.voltage = voltage;
+            this.recipe = recipe;
             int first = -1, used = 0;
             int size = Math.min(provider.numSlots(), inventory.getSizeInventory());
             for (int i = 0; i < size; i++) {
@@ -62,26 +67,61 @@ public final class PatternTargets {
             this.slot = first;
             this.occupied = used;
         }
+
+        void validate() {
+            if (recipe == null) return;
+            Search current = search(recipe, Collections.singletonList(provider));
+            if (current.targets.stream()
+                .noneMatch(t -> t.machine == machine))
+                throw new PatternRecipe.Failure(
+                    current.targets.isEmpty() ? current.failureCode() : "pattern_target_changed");
+        }
+    }
+
+    /** Shared diagnostics for web and game callers. No machine inventory is changed by a search. */
+    public static final class Search {
+
+        public final List<Target> targets = new ArrayList<>();
+        private PatternTargetFailure failure;
+
+        private void reject(PatternTargetFailure reason) {
+            if (reason != null && (failure == null || reason.priority > failure.priority)) failure = reason;
+        }
+
+        public String failureCode() {
+            return failure == null ? "no_matching_pattern_target" : failure.code;
+        }
     }
 
     private static final class Machine {
 
-        final RecipeMap<?> map;
-        final long voltage;
         final TileEntity controller;
+        final IMetaTileEntity meta;
 
-        Machine(RecipeMap<?> map, long voltage, TileEntity controller) {
-            this.map = map;
-            this.voltage = voltage;
+        Machine(IMetaTileEntity meta, TileEntity controller) {
+            this.meta = meta;
             this.controller = controller;
+        }
+
+        long voltage() {
+            return meta == null ? 0 : MachineRecipeChecks.voltage(meta);
         }
     }
 
     public static List<Target> find(IGrid grid, PatternRecipe recipe) {
-        return find(recipe, providers(grid));
+        return search(grid, recipe).targets;
+    }
+
+    public static Search search(IGrid grid, PatternRecipe recipe) {
+        return search(recipe, providers(grid));
     }
 
     static List<Target> find(PatternRecipe recipe, List<IInterfaceViewable> providers) {
+        return search(recipe, providers).targets;
+    }
+
+    static Search search(PatternRecipe recipe, List<IInterfaceViewable> providers) {
+        Search search = new Search();
         Map<TileEntity, Machine> inputs = new IdentityHashMap<>();
         if (recipe.kind == PatternRecipe.Kind.MACHINE) {
             Set<World> worlds = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -92,10 +132,9 @@ public final class PatternTargets {
                 if (world.loadedTileEntityList.size() > 32768) throw new PatternRecipe.Failure("machine_scan_limit");
                 for (Object raw : world.loadedTileEntityList) if (raw instanceof TileEntity tile && !tile.isInvalid()
                     && tile instanceof IGregTechTileEntity base
-                    && base.getMetaTileEntity() instanceof MTEMultiBlockBase multi
-                    && multi.mMachine
-                    && multi.getRecipeMap() == recipe.map) {
-                        Machine machine = new Machine(recipe.map, multi.getMaxInputVoltage(), tile);
+                    && base.getMetaTileEntity() instanceof MTEMultiBlockBase multi) {
+                        // Include other modes and other controllers so a shared hatch is never assigned arbitrarily.
+                        Machine machine = new Machine(multi, tile);
                         for (MTEHatchInputBus bus : multi.mInputBusses) addHatch(inputs, bus, machine);
                         for (MTEHatch hatch : multi.mInputHatches) addHatch(inputs, hatch, machine);
                         for (IDualInputHatch hatch : multi.mDualInputHatches) {
@@ -106,21 +145,25 @@ public final class PatternTargets {
                     }
             }
         }
-        List<Target> found = new ArrayList<>();
+        List<Target> found = search.targets;
         for (IInterfaceViewable provider : providers) {
             TileEntity own = provider.getTileEntity();
             if (recipe.kind == PatternRecipe.Kind.CRAFTING && provider.isCraftingPatternProvider()) {
                 if (provider instanceof MTEMultiBlockBase multi && !multi.mMachine) continue;
-                found.add(new Target(provider, own, 0));
+                found.add(new Target(provider, own, 0, recipe));
                 continue;
             }
             if (recipe.kind == PatternRecipe.Kind.MACHINE && !(provider instanceof IInterfaceHost)) {
                 Machine machine = inputs.get(own);
-                if (machine != null && supports(provider, recipe) && matches(own, machine, recipe))
-                    found.add(new Target(provider, machine.controller, machine.voltage));
+                if (machine != null && matches(own, machine, recipe, search)) {
+                    if (supports(provider, recipe))
+                        found.add(new Target(provider, machine.controller, machine.voltage(), recipe));
+                    else search.reject(PatternTargetFailure.PATH);
+                }
                 continue;
             }
-            if (!(provider instanceof IInterfaceHost host) || !supports(provider, recipe)) continue;
+            if (!(provider instanceof IInterfaceHost host)) continue;
+            boolean supported = supports(provider, recipe);
             TileEntity matched = null;
             long voltage = 0;
             boolean ambiguous = false, itemInput = false, fluidInput = false;
@@ -138,22 +181,31 @@ public final class PatternTargets {
                 }
                 Machine machine = machine(adjacent, inputs);
                 if (recipe.kind == PatternRecipe.Kind.MACHINE && machine != null
-                    && matches(adjacent, machine, recipe)) {
+                    && matches(adjacent, machine, recipe, search)) {
+                    if (!supported) {
+                        search.reject(PatternTargetFailure.PATH);
+                        continue;
+                    }
                     if (adjacent instanceof IGregTechTileEntity base
                         && base.getMetaTileEntity() instanceof MTEBasicMachine basic
                         && !basic.isInputFacing(direction.getOpposite())) {
                         ambiguous = true;
+                        search.reject(PatternTargetFailure.PATH);
                         continue;
                     }
                     if (adjacent instanceof IGregTechTileEntity base
                         && base.getMetaTileEntity() instanceof MTEHatchInputBus
                         && base.getFrontFacing() != direction.getOpposite()) {
                         ambiguous = true;
+                        search.reject(PatternTargetFailure.PATH);
                         continue;
                     }
-                    if (matched != null && matched != machine.controller) ambiguous = true;
+                    if (matched != null && matched != machine.controller) {
+                        ambiguous = true;
+                        search.reject(PatternTargetFailure.AMBIGUOUS);
+                    }
                     matched = machine.controller;
-                    voltage = machine.voltage;
+                    voltage = machine.voltage();
                     if (adjacent instanceof IGregTechTileEntity base
                         && (base.getMetaTileEntity() instanceof MTEBasicMachine
                             || base.getMetaTileEntity() instanceof MTEHatchInputBus
@@ -182,7 +234,9 @@ public final class PatternTargets {
                 && (recipe.kind != PatternRecipe.Kind.MACHINE || fluidInput
                     || java.util.Arrays.stream(recipe.inputs)
                         .noneMatch(s -> s instanceof appeng.api.storage.data.IAEFluidStack)))
-                found.add(new Target(provider, matched, voltage));
+                found.add(new Target(provider, matched, voltage, recipe));
+            else if (matched != null)
+                search.reject(ambiguous ? PatternTargetFailure.AMBIGUOUS : PatternTargetFailure.PATH);
         }
         found.sort(
             Comparator.comparingLong((Target t) -> t.voltage)
@@ -193,7 +247,7 @@ public final class PatternTargets {
                 .thenComparingInt(t -> t.provider.getLocation().x)
                 .thenComparingInt(t -> t.provider.getLocation().y)
                 .thenComparingInt(t -> t.provider.getLocation().z));
-        return found;
+        return search;
     }
 
     public static List<IInterfaceViewable> providers(IGrid grid) {
@@ -226,12 +280,12 @@ public final class PatternTargets {
 
     private static void addInput(Map<TileEntity, Machine> inputs, TileEntity tile, Machine machine) {
         Machine old = inputs.put(tile, machine);
-        if (old != null && old.controller != machine.controller) inputs.put(tile, new Machine(null, 0, tile));
+        if (old != null && old.controller != machine.controller) inputs.put(tile, new Machine(null, tile));
     }
 
     private static Machine machine(TileEntity tile, Map<TileEntity, Machine> inputs) {
         if (tile instanceof IGregTechTileEntity base && base.getMetaTileEntity() instanceof MTEBasicMachine basic)
-            return new Machine(basic.getRecipeMap(), basic.maxEUInput(), tile);
+            return new Machine(basic, tile);
         return inputs.get(tile);
     }
 
@@ -242,16 +296,27 @@ public final class PatternTargets {
         return true;
     }
 
-    private static boolean matches(TileEntity target, Machine machine, PatternRecipe recipe) {
-        if (machine.map != recipe.map || machine.voltage < Math.max(0, ((GTRecipe) recipe.nativeRecipe).mEUt))
+    private static boolean matches(TileEntity target, Machine machine, PatternRecipe recipe, Search search) {
+        if (machine.meta == null) {
+            search.reject(PatternTargetFailure.AMBIGUOUS);
             return false;
+        }
+        if (!MachineRecipeChecks.supports(machine.meta, recipe.map)) return false;
+        PatternTargetFailure reason = MachineRecipeChecks.check(machine.meta, recipe);
+        if (reason != null) {
+            search.reject(reason);
+            return false;
+        }
         if (!(target instanceof IGregTechTileEntity base)) return recipe.catalysts.isEmpty();
         IMetaTileEntity meta = base.getMetaTileEntity();
         if (!(meta instanceof MTEBasicMachine) && !(meta instanceof MTEHatchInputBus)
             && !(meta instanceof IDualInputHatch)) return true; // fluid hatch
         List<ItemStack> configured = new ArrayList<>();
         if (meta instanceof MTEBasicMachine basic) {
-            if (!basicCanRun(basic, (GTRecipe) recipe.nativeRecipe)) return false;
+            if (!basicCanRun(basic, (GTRecipe) recipe.nativeRecipe)) {
+                search.reject(PatternTargetFailure.CAPACITY);
+                return false;
+            }
             for (int i = basic.getInputSlot(); i < basic.getInputSlot() + basic.mInputSlotCount; i++) {
                 ItemStack item = basic.getStackInSlot(i);
                 if (item != null) configured.add(item);
@@ -267,17 +332,23 @@ public final class PatternTargets {
             }
         }
         GTRecipe nativeRecipe = (GTRecipe) recipe.nativeRecipe;
-        if (!catalystsMatch(nativeRecipe, configured)) return false;
-        if (nativeRecipe.mSpecialItems != null) {
-            if (!(meta instanceof MTEBasicMachine basic)) return false;
-            ItemStack special = basic.getStackInSlot(basic.getSpecialSlotIndex());
-            Object required = nativeRecipe.mSpecialItems;
-            if (required instanceof ItemStack item) return GTUtility.areUnificationsEqual(special, item, false);
-            if (required instanceof List<?>choices) return choices.stream()
-                .anyMatch(
-                    item -> item instanceof ItemStack
-                        && GTUtility.areUnificationsEqual(special, (ItemStack) item, false));
+        if (!catalystsMatch(nativeRecipe, configured)) {
+            search.reject(PatternTargetFailure.CATALYST);
             return false;
+        }
+        if (nativeRecipe.mSpecialItems != null) {
+            boolean valid = false;
+            if (meta instanceof MTEBasicMachine basic) {
+                ItemStack special = basic.getStackInSlot(basic.getSpecialSlotIndex());
+                Object required = nativeRecipe.mSpecialItems;
+                if (required instanceof ItemStack item) valid = GTUtility.areUnificationsEqual(special, item, false);
+                else if (required instanceof List<?>choices) valid = choices.stream()
+                    .anyMatch(
+                        item -> item instanceof ItemStack
+                            && GTUtility.areUnificationsEqual(special, (ItemStack) item, false));
+            }
+            if (!valid) search.reject(PatternTargetFailure.SPECIAL_SLOT);
+            return valid;
         }
         return true;
     }

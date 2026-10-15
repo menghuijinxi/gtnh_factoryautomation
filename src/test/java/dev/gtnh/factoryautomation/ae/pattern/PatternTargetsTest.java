@@ -33,25 +33,45 @@ import appeng.util.item.AEItemStack;
 import appeng.util.item.AEItemStackType;
 import dev.gtnh.factoryautomation.ae.web.AeWebPlanTest;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
+import goodgenerator.api.recipe.GoodGeneratorRecipeMaps;
+import goodgenerator.blocks.tileEntity.MTEPreciseAssembler;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.CommonMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEBasicMachine;
 import gregtech.api.metatileentity.implementations.MTEBasicMachineWithRecipe;
+import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
+import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTETieredMachineBlock;
 import gregtech.api.recipe.RecipeMap;
+import gregtech.api.recipe.RecipeMaps;
 import gregtech.api.util.GTRecipe;
+import gregtech.common.tileentities.machines.multi.compressor.MTEHIPCompressor;
+import gregtech.common.tileentities.machines.multi.compressor.MTEIndustrialCompressor;
 
-/** Actual native GT basic machines, a loaded world and real AE interface faces; no GL or game bootstrap. */
+/** Native GT basic and specialized multiblock machines, a loaded world and AE interface faces; no GL/game bootstrap. */
 public class PatternTargetsTest {
+
+    private static String previousThreadName;
+    private static net.minecraft.block.Block previousCasing;
 
     @BeforeClass
     public static void fixtures() throws Exception {
         AeWebPlanTest.initializeVanilla();
+        previousThreadName = Thread.currentThread()
+            .getName();
+        Thread.currentThread()
+            .setName("Server thread");
+        previousCasing = gregtech.api.GregTechAPI.sBlockCasings10;
+        if (previousCasing == null)
+            gregtech.api.GregTechAPI.sBlockCasings10 = allocate(gregtech.common.blocks.BlockCasings10.class);
     }
 
     @AfterClass
     public static void restoreFixtures() throws Exception {
+        Thread.currentThread()
+            .setName(previousThreadName);
+        gregtech.api.GregTechAPI.sBlockCasings10 = previousCasing;
         AeWebPlanTest.restoreVanilla();
     }
 
@@ -158,6 +178,323 @@ public class PatternTargetsTest {
                 .isEmpty());
     }
 
+    @Test
+    public void preciseAssemblerReceivesOnlyItsCurrentModeAndDoesNotChangeTheModeOrInventories() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler precise = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, precise, circuit, 10);
+        PatternRecipe ordinary = recipe(RecipeMaps.assemblerRecipes, circuit);
+        PatternRecipe special = recipe(GoodGeneratorRecipeMaps.preciseAssemblerRecipes, circuit);
+        assertEquals(
+            1,
+            PatternTargets.find(ordinary, Collections.singletonList(provider))
+                .size());
+        assertEquals(
+            "pattern_target_mode_mismatch",
+            PatternTargets.search(special, Collections.singletonList(provider))
+                .failureCode());
+        set(MTEMultiBlockBase.class, precise, "machineMode", 0);
+        assertEquals(
+            1,
+            PatternTargets.find(special, Collections.singletonList(provider))
+                .size());
+        assertEquals(
+            "pattern_target_mode_mismatch",
+            PatternTargets.search(ordinary, Collections.singletonList(provider))
+                .failureCode());
+        assertEquals(0, precise.getMachineMode());
+        assertSame(
+            circuit,
+            precise.mInputBusses.get(0)
+                .getStackInSlot(0));
+        assertEquals(0, circuit.stackSize);
+        assertEquals(0, precise.mProgresstime);
+        assertEquals(0, precise.mMaxProgresstime);
+    }
+
+    @Test
+    public void preciseAssemblerChecksCasingTierAndMachineVoltageRatherThanEnergyHatchAlone() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler precise = precise(0, 0, 1);
+        IInterfaceViewable provider = multiblock(world, precise, circuit, 10);
+        PatternRecipe special = recipe(GoodGeneratorRecipeMaps.preciseAssemblerRecipes, circuit);
+        ((GTRecipe) special.nativeRecipe).mSpecialValue = 2;
+        assertEquals(
+            "pattern_target_tier_insufficient",
+            PatternTargets.search(special, Collections.singletonList(provider))
+                .failureCode());
+        precise.setCasingTier(1);
+        assertEquals(
+            "pattern_target_power_insufficient",
+            PatternTargets.search(special, Collections.singletonList(provider))
+                .failureCode());
+        precise.setMachineTier(2);
+        assertEquals(
+            1,
+            PatternTargets.find(special, Collections.singletonList(provider))
+                .size());
+    }
+
+    @Test
+    public void hipRecipesSkipBasicAndIndustrialCompressorsAndSelectOnlyTheHipInputBus() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        PatternRecipe recipe = compressed(circuit, 1);
+        IInterfaceViewable basic = machine(world, RecipeMaps.compressorRecipes, 2, circuit, 10, 0);
+        IInterfaceViewable industrial = multiblock(world, allocate(ReadOnlyIndustrialCompressor.class), circuit, 20);
+        IInterfaceViewable hip = multiblock(world, allocate(ReadOnlyHipCompressor.class), circuit, 30);
+        List<PatternTargets.Target> targets = PatternTargets.find(recipe, Arrays.asList(basic, industrial, hip));
+        assertEquals(1, targets.size());
+        assertSame(hip, targets.get(0).provider);
+        assertEquals(
+            "pattern_target_hip_required",
+            PatternTargets.search(recipe, Arrays.asList(basic, industrial))
+                .failureCode());
+        assertEquals(
+            3,
+            PatternTargets.find(compressed(circuit, 0), Arrays.asList(basic, industrial, hip))
+                .size());
+        assertSame(
+            circuit,
+            ((ReadOnlyHipCompressor) ((BaseMetaTileEntity) targets.get(0).machine).getMetaTileEntity()).mInputBusses
+                .get(0)
+                .getStackInSlot(0));
+    }
+
+    @Test
+    public void hipNeverReceivesBlackHoleRecipesAndRejectsOverheatedHipRecipesWithoutStartingThem() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyHipCompressor hip = allocate(ReadOnlyHipCompressor.class);
+        IInterfaceViewable provider = multiblock(world, hip, circuit, 10);
+        assertEquals(
+            "pattern_target_black_hole_required",
+            PatternTargets.search(compressed(circuit, 2), Collections.singletonList(provider))
+                .failureCode());
+        set(MTEHIPCompressor.class, hip, "overheated", true);
+        assertEquals(
+            "pattern_target_overheated",
+            PatternTargets.search(compressed(circuit, 1), Collections.singletonList(provider))
+                .failureCode());
+        assertEquals(
+            1,
+            PatternTargets.find(compressed(circuit, 0), Collections.singletonList(provider))
+                .size());
+        assertEquals(1, hip.getUpdateData());
+        assertEquals(0, hip.mMaxProgresstime);
+    }
+
+    @Test
+    public void sharedInputBusCannotBeAssignedToTheOnlyControllerWhoseModeMatches() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler first = precise(1, 2, 2), second = precise(0, 2, 2);
+        IInterfaceViewable provider = multiblock(world, first, circuit, 10);
+        multiblock(world, second, circuit, 20);
+        second.mInputBusses.clear();
+        second.mInputBusses.add(first.mInputBusses.get(0));
+        assertEquals(
+            "pattern_target_ambiguous",
+            PatternTargets.search(recipe(RecipeMaps.assemblerRecipes, circuit), Collections.singletonList(provider))
+                .failureCode());
+    }
+
+    @Test
+    public void reportsTheConfiguredBusFailureAndRechecksModeBeforePatternPayment() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler precise = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, precise, circuit, 10);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
+        List<PatternTargets.Target> targets = PatternTargets.find(recipe, Collections.singletonList(provider));
+        precise.mInputBusses.get(0).mInventory[0] = ToolBagTestItems.ordinary(0);
+        assertEquals(
+            "pattern_target_catalyst_missing",
+            PatternTargets.search(recipe, Collections.singletonList(provider))
+                .failureCode());
+        precise.mInputBusses.get(0).mInventory[0] = circuit;
+        set(MTEMultiBlockBase.class, precise, "machineMode", 0);
+        try {
+            AutoPatternService.installPrepared(targets, ToolBagTestItems.ordinary(1), new AutoPatternService.Payment() {
+
+                public boolean takeBlank() {
+                    throw new AssertionError("Mode must be rechecked before payment");
+                }
+
+                public void returnBlank() {
+                    throw new AssertionError("Nothing was paid");
+                }
+            });
+            fail("Changed mode must reject installation");
+        } catch (PatternRecipe.Failure failure) {
+            assertEquals("pattern_target_mode_mismatch", failure.code);
+        }
+        assertNull(
+            provider.getPatterns()
+                .getStackInSlot(0));
+    }
+
+    @Test
+    public void refundsTheBlankIfMachineModeChangesDuringPaymentWithoutWritingAPattern() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler precise = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, precise, circuit, 10);
+        List<PatternTargets.Target> targets = PatternTargets
+            .find(recipe(RecipeMaps.assemblerRecipes, circuit), Collections.singletonList(provider));
+        int[] paid = { 0 }, refunded = { 0 };
+        try {
+            AutoPatternService.installPrepared(targets, ToolBagTestItems.ordinary(1), new AutoPatternService.Payment() {
+
+                public boolean takeBlank() {
+                    paid[0]++;
+                    try {
+                        set(MTEMultiBlockBase.class, precise, "machineMode", 0);
+                    } catch (Exception failed) {
+                        throw new AssertionError(failed);
+                    }
+                    return true;
+                }
+
+                public void returnBlank() {
+                    refunded[0]++;
+                }
+            });
+            fail("Changed mode must reject installation even after payment");
+        } catch (PatternRecipe.Failure failure) {
+            assertEquals("pattern_target_mode_mismatch", failure.code);
+        }
+        assertEquals(1, paid[0]);
+        assertEquals(1, refunded[0]);
+        assertNull(
+            provider.getPatterns()
+                .getStackInSlot(0));
+        assertSame(
+            circuit,
+            precise.mInputBusses.get(0)
+                .getStackInSlot(0));
+        assertEquals(0, precise.mMaxProgresstime);
+    }
+
+    @Test
+    public void anUnformedMachineReportsItsStructureInsteadOfAcceptingAStaleInputBus() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler precise = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, precise, circuit, 10);
+        precise.mMachine = false;
+        PatternTargets.Search result = PatternTargets
+            .search(recipe(RecipeMaps.assemblerRecipes, circuit), Collections.singletonList(provider));
+        assertTrue(result.targets.isEmpty());
+        assertEquals("pattern_target_unformed", result.failureCode());
+        assertFalse(precise.mMachine);
+    }
+
+    private static PatternRecipe compressed(ItemStack circuit, int tier) throws Exception {
+        PatternRecipe recipe = recipe(RecipeMaps.compressorRecipes, circuit);
+        ((GTRecipe) recipe.nativeRecipe).getMetadataStorage()
+            .store(gregtech.api.util.GTRecipeConstants.COMPRESSION_TIER, tier);
+        return recipe;
+    }
+
+    private static ReadOnlyPreciseAssembler precise(int mode, int casing, int machineTier) throws Exception {
+        ReadOnlyPreciseAssembler precise = allocate(ReadOnlyPreciseAssembler.class);
+        set(MTEMultiBlockBase.class, precise, "machineMode", mode);
+        precise.setCasingTier(casing);
+        precise.setMachineTier(machineTier);
+        set(MTEPreciseAssembler.class, precise, "energyHatchTier", 5);
+        return precise;
+    }
+
+    private static IInterfaceViewable multiblock(TestWorld world, MTEMultiBlockBase machine, ItemStack circuit, int x)
+        throws Exception {
+        BaseMetaTileEntity controller = base(world, machine, x + 2);
+        machine.mMachine = true;
+        set(MTEMultiBlockBase.class, machine, "mInputBusses", new ArrayList<>());
+        set(MTEMultiBlockBase.class, machine, "mInputHatches", new ArrayList<>());
+        set(MTEMultiBlockBase.class, machine, "mDualInputHatches", new ArrayList<>());
+        MTEHatchInputBus bus = allocate(MTEHatchInputBus.class);
+        set(CommonMetaTileEntity.class, bus, "mInventory", new ItemStack[] { circuit });
+        BaseMetaTileEntity input = base(world, bus, x + 1);
+        set(BaseMetaTileEntity.class, input, "mFacing", ForgeDirection.WEST);
+        machine.mInputBusses.add(bus);
+        world.loadedTileEntityList.add(controller);
+        world.tiles.put((x + 1) + ",0,0", input);
+        TileEntity own = new TileEntity();
+        own.setWorldObj(world);
+        own.xCoord = x;
+        return provider(own, EnumSet.of(ForgeDirection.EAST), 0);
+    }
+
+    private static BaseMetaTileEntity base(TestWorld world, MetaTileEntity machine, int x) throws Exception {
+        BaseMetaTileEntity base = allocate(BaseMetaTileEntity.class);
+        base.setWorldObj(world);
+        base.xCoord = x;
+        set(gregtech.api.metatileentity.CoverableTileEntity.class, base, "covers", new gregtech.common.covers.Cover[6]);
+        set(BaseMetaTileEntity.class, base, "mMetaTileEntity", machine);
+        set(gregtech.api.metatileentity.CommonBaseMetaTileEntity.class, base, "mMetaTileEntityValid", true);
+        set(MetaTileEntity.class, machine, "mBaseMetaTileEntity", base);
+        return base;
+    }
+
+    private static final class ReadOnlyPreciseAssembler extends MTEPreciseAssembler {
+
+        private ReadOnlyPreciseAssembler() {
+            super("unused");
+        }
+
+        @Override
+        public long getMaxInputVoltage() {
+            return 8192;
+        }
+
+        @Override
+        public gregtech.api.recipe.check.CheckRecipeResult checkProcessing() {
+            throw new AssertionError("Must not run machine");
+        }
+
+        @Override
+        public void setMachineMode(int mode) {
+            throw new AssertionError("Must not switch mode");
+        }
+    }
+
+    private static final class ReadOnlyHipCompressor extends MTEHIPCompressor {
+
+        private ReadOnlyHipCompressor() {
+            super("unused");
+        }
+
+        @Override
+        public long getMaxInputVoltage() {
+            return 128;
+        }
+
+        @Override
+        public gregtech.api.recipe.check.CheckRecipeResult checkProcessing() {
+            throw new AssertionError("Must not run machine");
+        }
+    }
+
+    private static final class ReadOnlyIndustrialCompressor extends MTEIndustrialCompressor {
+
+        private ReadOnlyIndustrialCompressor() {
+            super("unused");
+        }
+
+        @Override
+        public long getMaxInputVoltage() {
+            return 128;
+        }
+
+        @Override
+        public gregtech.api.recipe.check.CheckRecipeResult checkProcessing() {
+            throw new AssertionError("Must not run machine");
+        }
+    }
+
     private static IInterfaceViewable machine(TestWorld world, RecipeMap<?> map, int tier, ItemStack circuit, int x,
         int patterns) throws Exception {
         BaseMetaTileEntity base = allocate(BaseMetaTileEntity.class);
@@ -203,6 +540,7 @@ public class PatternTargetsTest {
 
     private static PatternRecipe recipe(RecipeMap<?> map, ItemStack catalyst) throws Exception {
         GTRecipe raw = allocate(GTRecipe.class);
+        set(GTRecipe.class, raw, "metadataStorage", new gregtech.api.recipe.metadata.RecipeMetadataStorage());
         raw.mEUt = 120;
         raw.mInputs = new ItemStack[] { catalyst };
         raw.mInputChances = new int[] { 10000 };
