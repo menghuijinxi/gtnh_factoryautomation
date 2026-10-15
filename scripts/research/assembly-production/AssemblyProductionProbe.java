@@ -103,6 +103,8 @@ public final class AssemblyProductionProbe {
     private AssemblyStacks expectedReturns = new AssemblyStacks();
     private final int lineCount = Integer.getInteger("assembly.probe.lines", 32);
     private final int craftsPerLine = Integer.getInteger("assembly.probe.crafts", 16);
+    private final WirelessBlueprintAudit wirelessBlueprintAudit = Boolean.getBoolean("assembly.probe.wirelessBlueprintAudit")
+        ? new WirelessBlueprintAudit(this::log) : null;
 
     @Mod.EventHandler public void constructed(FMLConstructionEvent event) throws Exception {
         // Work around an equal-version library selection conflict only in this disposable process.
@@ -117,6 +119,7 @@ public final class AssemblyProductionProbe {
     }
 
     @Mod.EventHandler public void loaded(FMLLoadCompleteEvent event) {
+        if (wirelessBlueprintAudit != null) wirelessBlueprintAudit.initialize(this);
         FMLCommonHandler.instance().bus().register(this);
         ready = true;
         log("Loaded full GTNH; production fixture will create a new flat world.");
@@ -146,6 +149,10 @@ public final class AssemblyProductionProbe {
             world = DimensionManager.getWorld(0);
             if (world == null) return;
             ticks++;
+            if (wirelessBlueprintAudit != null) {
+                if (wirelessBlueprintAudit.tick(world, this)) finish(null);
+                return;
+            }
             if (Boolean.getBoolean("assembly.probe.quantumBlueprintAudit")) {
                 QuantumBlueprintAudit.run(world, this::log);
                 finish(null);
@@ -653,7 +660,7 @@ public final class AssemblyProductionProbe {
                 log("Ticket next-stage counts: " + ticketStages);
             } catch (Exception diagnosticFailure) { log("Diagnostic failure: " + diagnosticFailure); }
         }
-        if (!Boolean.getBoolean("assembly.probe.quantumBlueprintAudit")) log(cpu ? "SCOPE: real world, real AE cells and crafting CPU job; fixture provides power and collects/returns native output bus items to AE." : "LIMIT: materials pushed through the real AE pattern reception protocol by the fixture; no AE crafting CPU job submission in this test.");
+        if (wirelessBlueprintAudit == null && !Boolean.getBoolean("assembly.probe.quantumBlueprintAudit")) log(cpu ? "SCOPE: real world, real AE cells and crafting CPU job; fixture provides power and collects/returns native output bus items to AE." : "LIMIT: materials pushed through the real AE pattern reception protocol by the fixture; no AE crafting CPU job submission in this test.");
         try { Files.write(output.resolve(failure == null ? "complete.txt" : "failed.txt"), report, StandardCharsets.UTF_8); }
         catch (Exception e) { e.printStackTrace(); }
         FMLCommonHandler.instance().exitJava(failure == null ? 0 : 1, false);

@@ -1,5 +1,5 @@
 param([string]$ModVersion = '0.9.30-assembly.5', [switch]$Early, [switch]$PreferCanonicalMclib,
-    [switch]$Production, [int]$Lines = 32, [int]$Crafts = 16, [string]$Recipe = 'Energy_Cluster', [switch]$Cpu, [switch]$Batch, [switch]$RemovalAudit, [switch]$AllRemovalAudit, [switch]$QuantumBlueprintAudit)
+    [switch]$Production, [int]$Lines = 32, [int]$Crafts = 16, [string]$Recipe = 'Energy_Cluster', [switch]$Cpu, [switch]$Batch, [switch]$RemovalAudit, [switch]$AllRemovalAudit, [switch]$QuantumBlueprintAudit, [switch]$WirelessBlueprintAudit)
 $ErrorActionPreference = 'Stop'
 $probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $probePrism = 'D:/Game/PrismLauncher'
@@ -47,6 +47,10 @@ if ($AllRemovalAudit) { $probeArguments = @('-Dassembly.probe.allRemovalAudit=tr
 if ($QuantumBlueprintAudit) {
     if (-not $Production) { throw 'Quantum blueprint audit requires the production probe' }
     $probeArguments = @('-Dassembly.probe.quantumBlueprintAudit=true') + $probeArguments
+}
+if ($WirelessBlueprintAudit) {
+    if (-not $Production) { throw 'Wireless blueprint audit requires the production probe' }
+    $probeArguments = @('-Dassembly.probe.wirelessBlueprintAudit=true') + $probeArguments
 }
 $probeBackup = Join-Path $probeOutput 'previous-mods'
 New-Item -ItemType Directory -Path $probeBackup -Force | Out-Null

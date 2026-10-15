@@ -1245,6 +1245,11 @@ public class BlueprintPlacementTest {
     }
 
     @Test
+    public void reapplyingBlueprintWakesNativeGtHatchAfterIdleTickSuppression() throws Exception {
+        nativeGtPlacement(false, NativeCopy.IDLE_HATCH, false);
+    }
+
+    @Test
     public void hotComputerRackCopiesAllFourPhysicalSlotsAndSurvivalRemovalReturnsPaidModules() throws Exception {
         nativeGtPlacement(false, NativeCopy.HOT_RACK, false);
     }
@@ -1270,6 +1275,7 @@ public class BlueprintPlacementTest {
 
     private enum NativeCopy {
         HATCH,
+        IDLE_HATCH,
         HOT_RACK,
         ACTIVE_RACK,
         QUANTUM
@@ -1412,6 +1418,28 @@ public class BlueprintPlacementTest {
             }
             if (layoutOnly) captured.settings.removeTag("inventories");
             BlueprintData data = BlueprintData.decode(data(captured, cell(casing, 1)).encode());
+            BaseMetaTileEntity reused = null;
+            if (mode == NativeCopy.IDLE_HATCH) {
+                assertTrue(
+                    ((ItemBlock) hatch.getItem()).placeBlockAt(
+                        hatch,
+                        fixture.player,
+                        fixture.world,
+                        target.x,
+                        target.y,
+                        target.z,
+                        1,
+                        0.5F,
+                        0.5F,
+                        0.5F,
+                        0));
+                reused = (BaseMetaTileEntity) fixture.world.getTileEntity(target.x, target.y, target.z);
+                fixture.world.loadedTileEntityList = new ArrayList<>();
+                field(World.class, "field_147483_b").set(fixture.world, new ArrayList<>());
+                reused.tryDisableTicking();
+                assertTrue(reused.isTickDisabled());
+                reused.onChunkUnload();
+            }
             if (!creative) {
                 fixture.player.inventory.setInventorySlotContents(0, hatch.copy());
                 if (!quantum) {
@@ -1425,6 +1453,15 @@ public class BlueprintPlacementTest {
             assertEquals(creative, result.complete);
             BaseMetaTileEntity placed = (BaseMetaTileEntity) fixture.world.getTileEntity(target.x, target.y, target.z);
             assertEquals(id, placed.getMetaTileID());
+            if (reused != null) {
+                assertSame(reused, placed);
+                assertFalse(
+                    "Reloading GT NBT resets its first-tick timer and must resume ticking",
+                    placed.isTickDisabled());
+                assertTrue(
+                    "The native world tick list must contain the reconfigured hatch",
+                    fixture.world.loadedTileEntityList.contains(placed));
+            }
             if (quantum) {
                 NBTTagCompound saved = BlueprintState.full(placed);
                 assertEquals(
@@ -1459,7 +1496,7 @@ public class BlueprintPlacementTest {
                         .restored(captured, BlueprintState.capture(fixture.world, target, target, fixture.player)));
             } else if (layoutOnly) assertNull(placed.getStackInSlot(0));
             else assertEquals(rack ? 1 : 4, placed.getStackInSlot(0).stackSize);
-            assertEquals(0, count(fixture.player, hatch.getItem()));
+            assertEquals(reused == null ? 0 : 1, count(fixture.player, hatch.getItem()));
             assertEquals(layoutOnly ? 4 : 0, count(fixture.player, lens.getItem()));
             if (rack) {
                 assertNull(placed.getStackInSlot(1));

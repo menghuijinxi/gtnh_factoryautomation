@@ -412,9 +412,14 @@ public final class BlueprintState {
                 if (base.hasCoverAtSide(side)) base.detachCover(side);
             }
             state.setTag(GTValues.NBT.COVERS, covers);
+            // GT replaces the MetaTileEntity when reading NBT. Retire its old AE node before detaching it.
+            if (base.getProxy() != null) base.getProxy()
+                .invalidate();
             base.getMetaTileEntity()
                 .onRemoval();
             base.readFromNBT(state);
+            // Native ME hatches stop ticking while idle. The replacement needs first ticks for registration and UI.
+            base.enableTicking();
             if (base.getMetaTileEntity() instanceof gregtech.api.metatileentity.MetaTileEntity machine
                 && machine.getProxy() != null)
                 machine.getProxy()
