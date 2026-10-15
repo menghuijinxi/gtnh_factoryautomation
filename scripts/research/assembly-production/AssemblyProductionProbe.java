@@ -146,6 +146,11 @@ public final class AssemblyProductionProbe {
             world = DimensionManager.getWorld(0);
             if (world == null) return;
             ticks++;
+            if (Boolean.getBoolean("assembly.probe.quantumBlueprintAudit")) {
+                QuantumBlueprintAudit.run(world, this::log);
+                finish(null);
+                return;
+            }
             if (!built) { build(); built = true; return; }
             // Removed machines must no longer receive fixture power, maintenance or any other callbacks.
             if (allRemovalAudit && supplied && auditPhase > 0) { auditAllRemoved(); return; }
@@ -648,7 +653,7 @@ public final class AssemblyProductionProbe {
                 log("Ticket next-stage counts: " + ticketStages);
             } catch (Exception diagnosticFailure) { log("Diagnostic failure: " + diagnosticFailure); }
         }
-        log(cpu ? "SCOPE: real world, real AE cells and crafting CPU job; fixture provides power and collects/returns native output bus items to AE." : "LIMIT: materials pushed through the real AE pattern reception protocol by the fixture; no AE crafting CPU job submission in this test.");
+        if (!Boolean.getBoolean("assembly.probe.quantumBlueprintAudit")) log(cpu ? "SCOPE: real world, real AE cells and crafting CPU job; fixture provides power and collects/returns native output bus items to AE." : "LIMIT: materials pushed through the real AE pattern reception protocol by the fixture; no AE crafting CPU job submission in this test.");
         try { Files.write(output.resolve(failure == null ? "complete.txt" : "failed.txt"), report, StandardCharsets.UTF_8); }
         catch (Exception e) { e.printStackTrace(); }
         FMLCommonHandler.instance().exitJava(failure == null ? 0 : 1, false);

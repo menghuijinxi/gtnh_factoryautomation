@@ -110,6 +110,7 @@ public final class BlueprintState {
             settings.setInteger("machine", base.getMetaTileID());
             NBTTagCompound config = new NBTTagCompound();
             copy(saved, config, GT_CONFIG);
+            BlueprintTecTech.capture(machine, saved, config);
             settings.setTag("config", config);
             if (machine instanceof IDataCopyable copyable) {
                 NBTTagCompound copied = copyable.getCopiedData(player);
@@ -242,6 +243,11 @@ public final class BlueprintState {
 
     public static Map<String, IInventory> groupsFor(Object host) {
         Map<String, IInventory> groups = new LinkedHashMap<>();
+        IInventory rack = BlueprintTecTech.rackInventory(host);
+        if (rack != null) {
+            groups.put("main", rack);
+            return groups;
+        }
         Set<IInventory> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         if (host instanceof ISegmentedInventory || host instanceof AEBasePart) {
             for (String name : AE_GROUPS) {
@@ -449,6 +455,7 @@ public final class BlueprintState {
 
     public static boolean restored(BlueprintData.Cell expected, BlueprintData.Cell actual) {
         if (!same(expected, actual)) return false;
+        if (!BlueprintTecTech.restored(expected.settings, actual.settings)) return false;
         if ("laserPlate".equals(expected.settings.getString("adapter"))
             && (!"laserPlate".equals(actual.settings.getString("adapter"))
                 || expected.settings.getBoolean("realism") != actual.settings.getBoolean("realism")))

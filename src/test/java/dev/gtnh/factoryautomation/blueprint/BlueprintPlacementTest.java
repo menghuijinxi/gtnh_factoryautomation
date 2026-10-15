@@ -1244,8 +1244,42 @@ public class BlueprintPlacementTest {
         nativeGtPlacement(true);
     }
 
+    @Test
+    public void hotComputerRackCopiesAllFourPhysicalSlotsAndSurvivalRemovalReturnsPaidModules() throws Exception {
+        nativeGtPlacement(false, NativeCopy.HOT_RACK, false);
+    }
+
+    @Test
+    public void activeComputerRackCaptureKeepsModulesWithoutChangingTheRunningSource() throws Exception {
+        nativeGtPlacement(false, NativeCopy.ACTIVE_RACK, false);
+    }
+
+    @Test
+    public void creativeComputerRackCopyNeedsNoModulesButStillRestoresTheirExactSlots() throws Exception {
+        nativeGtPlacement(false, NativeCopy.HOT_RACK, true);
+    }
+
+    @Test
+    public void quantumComputerCopyRestoresInputRatiosWithoutCopyingComputationOrRunningState() throws Exception {
+        nativeGtPlacement(false, NativeCopy.QUANTUM, false);
+    }
+
     private static void nativeGtPlacement(boolean layoutOnly) throws Exception {
+        nativeGtPlacement(layoutOnly, NativeCopy.HATCH, false);
+    }
+
+    private enum NativeCopy {
+        HATCH,
+        HOT_RACK,
+        ACTIVE_RACK,
+        QUANTUM
+    }
+
+    private static void nativeGtPlacement(boolean layoutOnly, NativeCopy mode, boolean creative) throws Exception {
         Fixture fixture = new Fixture();
+        fixture.player.capabilities.isCreativeMode = creative;
+        boolean rack = mode == NativeCopy.HOT_RACK || mode == NativeCopy.ACTIVE_RACK;
+        boolean quantum = mode == NativeCopy.QUANTUM;
         field(EntityPlayer.class, "field_146106_i")
             .set(fixture.player, new com.mojang.authlib.GameProfile(fixture.player.getUniqueID(), "BlueprintTest"));
         net.minecraft.entity.DataWatcher watcher = new net.minecraft.entity.DataWatcher(fixture.player);
@@ -1288,7 +1322,22 @@ public class BlueprintPlacementTest {
                 "blueprint_test:native_machines",
                 new gregtech.common.blocks.ItemMachines(machines));
             GregTechAPI.sBlockMachines = machines;
-            GregTechAPI.METATILEENTITIES[id] = new NativeHatch();
+            String threadName = Thread.currentThread()
+                .getName();
+            try {
+                Thread.currentThread()
+                    .setName("Server thread");
+                GregTechAPI.METATILEENTITIES[id] = rack
+                    ? new tectech.thing.metaTileEntity.hatch.MTEHatchRack(
+                        "blueprint_rack_test",
+                        8,
+                        new String[0],
+                        new ITexture[0][][])
+                    : quantum ? new NativeComputer() : new NativeHatch();
+            } finally {
+                Thread.currentThread()
+                    .setName(threadName);
+            }
             BlockPos source = new BlockPos(8, 64, 0), target = new BlockPos(0, 64, 0);
             ItemStack hatch = new ItemStack(Item.getItemFromBlock(machines), 1, id);
             assertTrue(
@@ -1305,22 +1354,135 @@ public class BlueprintPlacementTest {
                     0.5F,
                     0));
             BaseMetaTileEntity tile = (BaseMetaTileEntity) fixture.world.getTileEntity(source.x, source.y, source.z);
-            ItemStack lens = ToolBagTestItems.ordinary(4);
-            tile.setInventorySlotContents(0, lens);
+            ItemStack lens = ToolBagTestItems.ordinary(rack ? 1 : 4);
+            if (rack) lens.setStackDisplayName("Named rack module");
+            if (!quantum) tile.setInventorySlotContents(0, lens.copy());
+            if (rack) {
+                tile.setInventorySlotContents(3, lens.copy());
+                ((tectech.thing.metaTileEntity.hatch.MTEHatchRack) tile.getMetaTileEntity())
+                    .setHeat(mode == NativeCopy.HOT_RACK ? 5000 : 0);
+                tile.setActive(mode == NativeCopy.ACTIVE_RACK);
+                assertEquals(0, tile.getSizeInventory());
+            }
+            if (quantum) {
+                NativeComputer computer = (NativeComputer) tile.getMetaTileEntity();
+                assertTrue(computer.parametrization.trySetParameters(0, 2.75, 1.5));
+                computer.parametrization.getGroup(0).parameterOut[0].set(5500);
+                computer.parametrization.getGroup(0).parameterOut[1].set(123456);
+                computer.mMaxProgresstime = 20;
+                computer.mProgresstime = 7;
+                computer.ePowerPass = computer.eSafeVoid = true;
+            }
             BlueprintData.Cell captured = BlueprintState.capture(fixture.world, source, source, fixture.player);
+            if (rack) {
+                assertEquals(
+                    2,
+                    BlueprintState.contents(captured.settings)
+                        .size());
+                assertEquals(
+                    4,
+                    captured.settings.getTagList("inventories", 10)
+                        .getCompoundTagAt(0)
+                        .getTagList("slots", 10)
+                        .tagCount());
+                assertEquals(0, tile.getSizeInventory());
+                assertEquals(
+                    mode == NativeCopy.HOT_RACK ? 5000 : 0,
+                    ((tectech.thing.metaTileEntity.hatch.MTEHatchRack) tile.getMetaTileEntity()).getHeat());
+                assertEquals(mode == NativeCopy.ACTIVE_RACK, tile.isActive());
+                assertEquals(1, tile.getStackInSlot(0).stackSize);
+                assertEquals(1, tile.getStackInSlot(3).stackSize);
+            }
+            if (quantum) {
+                assertEquals(
+                    2.75,
+                    captured.settings.getCompoundTag("config")
+                        .getCompoundTag("eParamsInD")
+                        .getDouble("0"),
+                    0);
+                assertEquals(
+                    1.5,
+                    captured.settings.getCompoundTag("config")
+                        .getCompoundTag("eParamsInD")
+                        .getDouble("10"),
+                    0);
+                assertFalse(
+                    captured.settings.getCompoundTag("config")
+                        .hasKey("eParamsOutD"));
+            }
             if (layoutOnly) captured.settings.removeTag("inventories");
-            BlueprintData data = data(captured, cell(casing, 1));
-            fixture.player.inventory.setInventorySlotContents(0, hatch.copy());
-            fixture.player.inventory.setInventorySlotContents(1, lens.copy());
+            BlueprintData data = BlueprintData.decode(data(captured, cell(casing, 1)).encode());
+            if (!creative) {
+                fixture.player.inventory.setInventorySlotContents(0, hatch.copy());
+                if (!quantum) {
+                    ItemStack stock = lens.copy();
+                    stock.stackSize = rack ? 2 : lens.stackSize;
+                    fixture.player.inventory.setInventorySlotContents(1, stock);
+                }
+            }
             BlueprintPlacement.Result result = BlueprintPlacement
                 .execute(fixture.player, new BlueprintPlan(fixture.player, data, target, 0));
-            assertFalse(result.complete);
+            assertEquals(creative, result.complete);
             BaseMetaTileEntity placed = (BaseMetaTileEntity) fixture.world.getTileEntity(target.x, target.y, target.z);
             assertEquals(id, placed.getMetaTileID());
-            if (layoutOnly) assertNull(placed.getStackInSlot(0));
-            else assertEquals(4, placed.getStackInSlot(0).stackSize);
+            if (quantum) {
+                NBTTagCompound saved = BlueprintState.full(placed);
+                assertEquals(
+                    2.75,
+                    saved.getCompoundTag("eParamsInD")
+                        .getDouble("0"),
+                    0);
+                assertEquals(
+                    1.5,
+                    saved.getCompoundTag("eParamsInD")
+                        .getDouble("10"),
+                    0);
+                assertEquals(
+                    0,
+                    saved.getCompoundTag("eParamsOutD")
+                        .getDouble("0"),
+                    0);
+                assertEquals(
+                    0,
+                    saved.getCompoundTag("eParamsOutD")
+                        .getDouble("10"),
+                    0);
+                assertEquals(0, saved.getInteger("mProgresstime"));
+                assertEquals(0, saved.getInteger("mMaxProgresstime"));
+                assertTrue(saved.getBoolean("ePass"));
+                assertTrue(saved.getBoolean("eVoid"));
+                BlueprintData.Cell actual = BlueprintState.capture(fixture.world, target, target, fixture.player);
+                assertTrue(BlueprintState.restored(captured, actual));
+                ((NativeComputer) placed.getMetaTileEntity()).parametrization.trySetParameters(0, 1, 1);
+                assertFalse(
+                    BlueprintState
+                        .restored(captured, BlueprintState.capture(fixture.world, target, target, fixture.player)));
+            } else if (layoutOnly) assertNull(placed.getStackInSlot(0));
+            else assertEquals(rack ? 1 : 4, placed.getStackInSlot(0).stackSize);
             assertEquals(0, count(fixture.player, hatch.getItem()));
             assertEquals(layoutOnly ? 4 : 0, count(fixture.player, lens.getItem()));
+            if (rack) {
+                assertNull(placed.getStackInSlot(1));
+                assertNull(placed.getStackInSlot(2));
+                assertEquals(1, placed.getStackInSlot(3).stackSize);
+                assertTrue(BlueprintState.matches(lens, placed.getStackInSlot(0)));
+                assertTrue(BlueprintState.matches(lens, placed.getStackInSlot(3)));
+                assertEquals(
+                    0,
+                    ((tectech.thing.metaTileEntity.hatch.MTEHatchRack) placed.getMetaTileEntity()).getHeat());
+                assertFalse(placed.isActive());
+                ((tectech.thing.metaTileEntity.hatch.MTEHatchRack) placed.getMetaTileEntity()).setHeat(5000);
+                BlueprintData onlyRack = data(captured);
+                BlueprintSelection selection = new BlueprintSelection(fixture.world, onlyRack, target, 0);
+                BlueprintPlacement.execute(
+                    fixture.player,
+                    new BlueprintPlan(fixture.player, onlyRack, target, 0, selection, BlueprintOperation.DELETE));
+                assertTrue(fixture.world.isAirBlock(target.x, target.y, target.z));
+                assertEquals(2, count(fixture.player, lens.getItem()));
+                assertEquals(1, count(fixture.player, hatch.getItem()));
+                assertEquals(1, tile.getStackInSlot(0).stackSize);
+                assertEquals(1, tile.getStackInSlot(3).stackSize);
+            }
         } finally {
             GregTechAPI.METATILEENTITIES[id] = previous;
             GregTechAPI.sBlockMachines = previousMachines;
@@ -2801,6 +2963,47 @@ public class BlueprintPlacementTest {
             tag.setBoolean("batchMode", !disableBatch);
             tag.setBoolean("mLockedToSingleRecipe", true);
             tag.setLong("mStoredEnergy", 12345);
+        }
+    }
+
+    /** Real TecTech parameter/NBT implementation without the quantum structure's full modpack registration. */
+    private static final class NativeComputer extends tectech.thing.metaTileEntity.multi.base.TTMultiblockBase {
+
+        NativeComputer() {
+            super("blueprint_quantum_test");
+        }
+
+        @Override
+        protected void parametersInstantiation_EM() {
+            tectech.thing.metaTileEntity.multi.base.Parameters.Group group = parametrization.getGroup(0);
+            group.makeInParameter(0, 1, null, null);
+            group.makeInParameter(1, 1, null, null);
+            group.makeOutParameter(0, 0, null, null);
+            group.makeOutParameter(1, 0, null, null);
+        }
+
+        @Override
+        public IMetaTileEntity newMetaEntity(IGregTechTileEntity base) {
+            return new NativeComputer();
+        }
+
+        @Override
+        public com.gtnewhorizon.structurelib.structure.IStructureDefinition<? extends tectech.thing.metaTileEntity.multi.base.TTMultiblockBase> getStructure_EM() {
+            return null;
+        }
+
+        @Override
+        public void construct(ItemStack stack, boolean hintsOnly) {}
+
+        @Override
+        protected MultiblockTooltipBuilder createTooltip() {
+            return null;
+        }
+
+        @Override
+        public ITexture[] getTexture(IGregTechTileEntity base, ForgeDirection side, ForgeDirection facing, int color,
+            boolean active, boolean redstone) {
+            return new ITexture[0];
         }
     }
 
