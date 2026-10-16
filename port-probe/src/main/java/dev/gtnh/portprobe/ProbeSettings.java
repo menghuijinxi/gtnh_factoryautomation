@@ -7,7 +7,7 @@ import org.apache.logging.log4j.Logger;
 
 public final class ProbeSettings {
 
-    public static final String VERSION = "0.7.21";
+    public static final String VERSION = "0.7.22";
     public static final Logger LOG = LogManager.getLogger("SinglePortHttpProbe");
     public static volatile boolean enabled = true;
     public static volatile boolean logRequests = true;

@@ -231,12 +231,12 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     const stockItem={...item,count:item.stored || '0'}, selected=item.key===materialKey;
     const state=Number(item.active)>0?'active':Number(item.pending)>0?'pending':'completed';
     const stateName={active:'正在加工',pending:'待加工',completed:'已完成'}[state];
-    return `<article class="task-material-card ${selected?'active':''} ${state==='completed'?'finished-card':''}" data-node-key="material:${esc(item.key)}">
+    return `<article class="task-material-card ${selected?'active':''}" data-state="${state}" data-node-key="material:${esc(item.key)}">
       <button class="material-select" data-do="material" data-key="${esc(item.key)}" aria-pressed="${selected}" ${presentationTitle(stockItem,'库存数量')} title="${esc(itemTooltip(stockItem,'库存数量'))}">
-        <span class="material-card-heading">${icon(stockItem)}<strong>${presentationName(item)}</strong></span>
+        <span class="material-card-heading">${icon(stockItem)}<span class="material-card-title"><strong>${presentationName(item)}</strong><span class="material-state">${stateName}</span></span></span>
         <span class="material-card-counts"><span><small>库存</small>${number(item.stored)}</span><span><small>待加工</small>${number(item.pending)}</span><span><small>正在加工</small>${number(item.active)}</span></span>
       </button>
-      <div class="material-card-footer"><span class="state-dot ${state}">${stateName}</span><button class="text-link" data-do="chain" data-key="${esc(item.key)}" data-task="${esc(task.id)}">查看链 →</button></div>
+      <div class="material-card-footer"><button class="text-link" data-do="chain" data-key="${esc(item.key)}" data-task="${esc(task.id)}">查看链 →</button></div>
     </article>`;
   }
   async function renderTasks(stamp) {

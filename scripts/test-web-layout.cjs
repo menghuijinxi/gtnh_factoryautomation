@@ -47,6 +47,12 @@ const measure=page=>page.evaluate(()=>{
   const rect=selector=>{const node=document.querySelector(selector);if(!node)return null;const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom,scrollHeight:node.scrollHeight,clientHeight:node.clientHeight,scrollTop:node.scrollTop};};
   return {viewport:innerHeight,document:document.documentElement.scrollHeight,content:rect('#content'),graph:rect('.chain-graph'),chainPanel:rect('.chain-panel'),grid:rect('.material-grid-scroll'),overview:rect('.task-overview'),main:rect('.task-main'),materials:rect('.task-materials'),columns:document.querySelector('.task-material-grid')?getComputedStyle(document.querySelector('.task-material-grid')).gridTemplateColumns.split(' ').length:0,editor:rect('.editor-panel'),editorNote:rect('.editor-panel .draft-note'),picker:rect('.picker'),inventory:rect('.picker .inventory'),cards:document.querySelectorAll('.picker .item-card').length,firstCard:rect('.picker .item-card')};
 });
+const materialStates=page=>page.locator('.task-material-card').evaluateAll(cards=>cards.map(card=>{
+  const badge=card.querySelector('.material-state'),style=getComputedStyle(badge),box=badge.getBoundingClientRect(),heading=card.querySelector('.material-card-heading').getBoundingClientRect();
+  const luminance=color=>color.match(/[\d.]+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((sum,n,i)=>sum+n*[.2126,.7152,.0722][i],0);
+  const ink=luminance(style.color),background=luminance(style.backgroundColor);
+  return {state:card.dataset.state,label:badge.textContent,background:style.backgroundColor,stripe:getComputedStyle(card).borderLeftColor,font:Number.parseFloat(style.fontSize),weight:Number(style.fontWeight),contrast:(Math.max(ink,background)+.05)/(Math.min(ink,background)+.05),fits:box.height>=24 && box.x>=heading.x && box.right<=heading.right+1 && box.y>=heading.y && box.bottom<=heading.bottom+1};
+}));
 (async()=>{
   let browser;
   try{
@@ -71,11 +77,17 @@ const measure=page=>page.evaluate(()=>{
         assert.ok(data.overview.height<100,'Task summary still crowds out materials');
         assert.ok(data.columns>=5,'Wide screen should show at least five material columns');
         assert.ok(Math.abs(data.materials.bottom-data.grid.bottom)<5,'Material grid does not fill its panel');
+        const states=await materialStates(page);
+        assert.equal(new Set(states.map(s=>s.background)).size,3,'Each material state needs a distinct badge background');
+        assert.equal(new Set(states.map(s=>s.stripe)).size,3,'Selection must preserve the three state colors');
+        assert.ok(states.every(s=>s.label===({active:'正在加工',pending:'待加工',completed:'已完成'}[s.state]) && s.font>=12 && s.weight>=600 && s.contrast>=4.5 && s.fits),'State badges should be readable, unclipped and near the name: '+JSON.stringify(states.slice(0,3)));
         const grid=page.locator('.material-grid-scroll');
         await grid.evaluate(el=>el.scrollTop=300);
         await page.waitForTimeout(4300);assert.ok(await grid.evaluate(el=>el.scrollTop)>=290,'Polling loses grid position');
         const card=page.locator('.task-material-card').nth(data.columns*2);
+        const selectedKey=await card.locator('[data-do="material"]').getAttribute('data-key');
         await card.locator('[data-do="material"]').click();
+        await page.waitForFunction(key=>Array.from(document.querySelectorAll('.material-select')).some(button=>button.dataset.key===key && button.getAttribute('aria-pressed')==='true'),selectedKey);
         assert.equal(await card.locator('[data-do="material"]').getAttribute('aria-pressed'),'true');
         assert.ok(await grid.evaluate(el=>el.scrollTop)>100,'Selecting a material loses grid position');
         const identity=page.locator('[data-inspector-section="identity"]');
@@ -91,8 +103,8 @@ const measure=page=>page.evaluate(()=>{
         await page.waitForFunction(()=>document.querySelectorAll('.task-material-card').length===96);
         for(const filter of ['pending','active','completed']){
           await page.locator('[data-do="material-filter"][data-filter="'+filter+'"]').click();
-          await page.waitForFunction(state=>document.querySelectorAll('.material-card-footer .state-dot.'+state).length===32 && document.getElementById('content').getAttribute('aria-busy')==='false',filter);
-          assert.equal(await page.locator('.material-card-footer .state-dot.'+filter).count(),32);
+          await page.waitForFunction(state=>document.querySelectorAll('.task-material-card[data-state="'+state+'"] .material-state').length===32 && document.getElementById('content').getAttribute('aria-busy')==='false',filter);
+          assert.equal(await page.locator('.task-material-card[data-state="'+filter+'"] .material-state').count(),32);
         }
         await page.locator('[data-do="material-filter"][data-filter="all"]').click();
         await page.waitForFunction(()=>document.querySelectorAll('.task-material-card').length===96);
@@ -147,7 +159,10 @@ const measure=page=>page.evaluate(()=>{
       }
       await page.setViewportSize({width:390,height:844});await page.waitForTimeout(500);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflows mobile width');
-      if(name==='crafting')assert.ok(await page.locator('.material-card-counts>span').evaluateAll(cells=>cells.every(cell=>{const value=cell.querySelector('data').getBoundingClientRect(),label=cell.querySelector('small').getBoundingClientRect(),box=cell.getBoundingClientRect();return value.x>=label.right && value.right<=box.right+1;})),'Large quantities overlap labels on mobile');
+      if(name==='crafting'){
+        assert.ok(await page.locator('.material-card-counts>span').evaluateAll(cells=>cells.every(cell=>{const value=cell.querySelector('data').getBoundingClientRect(),label=cell.querySelector('small').getBoundingClientRect(),box=cell.getBoundingClientRect();return value.x>=label.right && value.right<=box.right+1;})),'Large quantities overlap labels on mobile');
+        assert.ok((await materialStates(page)).every(s=>s.fits),'State badges are clipped on mobile');
+      }
       await page.screenshot({path:path.join(output,name+'-mobile.png'),fullPage:true});
       await page.setViewportSize({width:2048,height:1060});
     }
