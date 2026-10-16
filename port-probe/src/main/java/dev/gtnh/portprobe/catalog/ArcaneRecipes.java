@@ -51,6 +51,11 @@ public final class ArcaneRecipes {
                         }
 
                         @Override
+                        public Object[] itemInputs() {
+                            return input;
+                        }
+
+                        @Override
                         public JsonObject describe() {
                             JsonObject row = new JsonObject();
                             row.addProperty("machine", "神秘时代奥术工作台");

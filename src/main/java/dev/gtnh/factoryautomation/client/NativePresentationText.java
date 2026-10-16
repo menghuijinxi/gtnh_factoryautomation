@@ -110,10 +110,17 @@ final class NativePresentationText {
         }
         resourceDraw = draw;
         if (name.length() > 256) name = name.substring(0, 256);
+        NativeCatalogGroup group = category == null && !descriptor.has("aeResource")
+            ? NativeCatalogGroup.find(item, fluid)
+            : null;
         while (true) {
             PresentationData value;
             try {
-                value = new PresentationData(name, lines);
+                value = new PresentationData(
+                    name,
+                    lines,
+                    group == null ? "" : group.id,
+                    group == null ? "" : group.name);
             } catch (IllegalArgumentException tooLong) {
                 if (lines.isEmpty()) throw tooLong;
                 lines.remove(lines.size() - 1);

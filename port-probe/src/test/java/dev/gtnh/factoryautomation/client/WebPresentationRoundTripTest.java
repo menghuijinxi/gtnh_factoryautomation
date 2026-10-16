@@ -50,6 +50,191 @@ public class WebPresentationRoundTripTest {
     }
 
     @Test
+    public void nativeFluidGroupsReachTheWebCatalogThroughTextUploadsWithoutPublishingPrivateVariants()
+        throws Exception {
+        Class<?> collapsible = Class.forName("codechicken.nei.CollapsibleItems");
+        java.lang.reflect.Field groupsField = collapsible.getDeclaredField("groups");
+        groupsField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        List<Object> groups = (List<Object>) groupsField.get(null);
+        List<Object> saved = new ArrayList<>(groups);
+        gregtech.api.enums.ItemList display = gregtech.api.enums.ItemList.Display_Fluid;
+        java.lang.reflect.Field stackField = display.getClass()
+            .getDeclaredField("mStack");
+        java.lang.reflect.Field unsetField = display.getClass()
+            .getDeclaredField("mHasNotBeenSet");
+        stackField.setAccessible(true);
+        unsetField.setAccessible(true);
+        Object savedStack = stackField.get(display), savedUnset = unsetField.get(display);
+        java.lang.reflect.Field featherField = net.minecraft.init.Items.class.getDeclaredField("feather");
+        Object savedFeather = featherField.get(null);
+        try {
+            net.minecraft.item.Item representation = new net.minecraft.item.Item().setHasSubtypes(true);
+            java.lang.reflect.Method register = net.minecraft.item.Item.itemRegistry.getClass()
+                .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+            register.setAccessible(true);
+            register.invoke(
+                net.minecraft.item.Item.itemRegistry,
+                31977,
+                "native_group:fluid_" + UUID.randomUUID(),
+                representation);
+            if (savedFeather == null) setStatic(featherField, new net.minecraft.item.Item());
+            stackField.set(display, new net.minecraft.item.ItemStack(representation));
+            unsetField.set(display, false);
+            groups.clear();
+            groups.add(nativeGroup(stack -> stack.getItem() == representation, "native-fluid-display", "\u6d41\u4f53"));
+            collapsible.getMethod("clearCache")
+                .invoke(null);
+            for (int i = 0; i < 3; i++) {
+                final String name = i == 0 ? "\u6c1f\u5316\u6c22" : i == 1 ? "\u516d\u6c1f\u5316\u786b" : "\u6c34";
+                Fluid fluid = new Fluid("native_group_" + i + "_" + UUID.randomUUID()) {
+
+                    @Override
+                    public String getLocalizedName(FluidStack stack) {
+                        return name;
+                    }
+                };
+                FluidRegistry.registerFluid(fluid);
+                WebCatalog.key(new FluidStack(fluid, 1000));
+                net.minecraft.nbt.NBTTagCompound privateTag = new net.minecraft.nbt.NBTTagCompound();
+                privateTag.setString("Owner", "private-owner");
+                WebCatalog.key(new FluidStack(fluid, 1000, privateTag));
+            }
+            UUID player = UUID.randomUUID();
+            Object connection = new Object();
+            WebPresentation.start(
+                temporary.getRoot()
+                    .toPath());
+            long deadline = System.currentTimeMillis() + 5000;
+            while (command(player, connection, "{\"action\":\"hello\"}").has("error")) {
+                assertTrue(System.currentTimeMillis() < deadline);
+                Thread.sleep(5);
+            }
+            command(player, connection, "{\"action\":\"toggle\",\"enabled\":true}");
+            command(player, connection, "{\"action\":\"hello\",\"textSync\":true}");
+            JsonObject batch = command(player, connection, "{\"action\":\"poll\"}");
+            JsonArray texts = new JsonArray();
+            for (com.google.gson.JsonElement value : batch.getAsJsonArray("texts")) {
+                JsonObject task = value.getAsJsonObject();
+                assertFalse("Private NBT must not reach the bulk text provider", task.has("nbt"));
+                net.minecraft.item.ItemStack nativeDisplay = gregtech.api.util.GTUtility.getFluidDisplayStack(
+                    new FluidStack(
+                        FluidRegistry.getFluid(
+                            task.get("fluid")
+                                .getAsString()),
+                        1000),
+                    false);
+                assertSame(representation, nativeDisplay.getItem());
+                PresentationData data = new NativePresentationText(task).data;
+                assertFalse("Use the actual GT fluid display stack in the native NEI filter", data.groupId.isEmpty());
+                JsonObject row = data.json();
+                row.add("presentationKey", task.get("presentationKey"));
+                row.addProperty("textHash", data.textHash);
+                texts.add(row);
+            }
+            assertEquals(3, texts.size());
+            JsonObject upload = new JsonObject();
+            upload.addProperty("action", "texts");
+            upload.add("token", batch.get("textToken"));
+            CompletableFuture<String> received = new CompletableFuture<>();
+            WebPresentation.gameRequest(
+                player,
+                connection,
+                upload.toString(),
+                texts.toString()
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                received::complete);
+            assertFalse(
+                new JsonParser().parse(received.get(5, TimeUnit.SECONDS))
+                    .getAsJsonObject()
+                    .has("error"));
+            for (UUID viewer : new UUID[] { player, UUID.randomUUID() }) {
+                WebPresentation.enter(viewer);
+                try {
+                    JsonObject input = new JsonObject();
+                    input.addProperty("type", "all");
+                    input.addProperty("q", "\u6c1f");
+                    input.addProperty("grouped", "true");
+                    JsonObject results = WebCatalog.search(input);
+                    assertEquals(
+                        1,
+                        results.get("total")
+                            .getAsInt());
+                    assertEquals(
+                        2,
+                        results.get("matchedTotal")
+                            .getAsInt());
+                    JsonObject group = results.getAsJsonArray("items")
+                        .get(0)
+                        .getAsJsonObject()
+                        .getAsJsonObject("catalogGroup");
+                    assertEquals(
+                        "\u6d41\u4f53",
+                        group.get("name")
+                            .getAsString());
+                    input.add("group", group.get("id"));
+                    JsonArray members = WebCatalog.search(input)
+                        .getAsJsonArray("items");
+                    assertEquals(2, members.size());
+                    for (com.google.gson.JsonElement member : members) {
+                        assertTrue(
+                            member.getAsJsonObject()
+                                .get("fluid")
+                                .getAsBoolean());
+                        assertFalse(
+                            member.getAsJsonObject()
+                                .get("tagged")
+                                .getAsBoolean());
+                    }
+                } finally {
+                    WebPresentation.leave();
+                }
+            }
+        } finally {
+            stackField.set(display, savedStack);
+            unsetField.set(display, savedUnset);
+            if (savedFeather == null) setStatic(featherField, null);
+            groups.clear();
+            groups.addAll(saved);
+            collapsible.getMethod("clearCache")
+                .invoke(null);
+        }
+    }
+
+    private static void setStatic(java.lang.reflect.Field field, Object value) throws Exception {
+        Class<?> type = Class.forName("sun.misc.Unsafe");
+        java.lang.reflect.Field singleton = type.getDeclaredField("theUnsafe");
+        singleton.setAccessible(true);
+        Object unsafe = singleton.get(null);
+        Object base = type.getMethod("staticFieldBase", java.lang.reflect.Field.class)
+            .invoke(unsafe, field);
+        long offset = (Long) type.getMethod("staticFieldOffset", java.lang.reflect.Field.class)
+            .invoke(unsafe, field);
+        type.getMethod("putObject", Object.class, long.class, Object.class)
+            .invoke(unsafe, base, offset, value);
+    }
+
+    private static Object nativeGroup(java.util.function.Predicate<net.minecraft.item.ItemStack> predicate, String guid,
+        String name) throws Exception {
+        Class<?> type = Class.forName("codechicken.nei.CollapsibleItems$GroupItem");
+        java.lang.reflect.Constructor<?> constructor = type.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        Object group = constructor.newInstance();
+        Class<?> filter = Class.forName("codechicken.nei.api.ItemFilter");
+        Object matches = java.lang.reflect.Proxy.newProxyInstance(
+            filter.getClassLoader(),
+            new Class<?>[] { filter },
+            (proxy, method, args) -> predicate.test((net.minecraft.item.ItemStack) args[0]));
+        java.lang.reflect.Method setFilter = type.getMethod("setFilter", filter, String.class);
+        setFilter.setAccessible(true);
+        setFilter.invoke(group, matches, guid);
+        java.lang.reflect.Field displayName = type.getField("displayName");
+        displayName.setAccessible(true);
+        displayName.set(group, name);
+        return group;
+    }
+
+    @Test
     public void gasNamesReachSearchWithoutWaitingForTheItemCatalog() throws Exception {
         UUID player = UUID.randomUUID();
         Object connection = new Object();

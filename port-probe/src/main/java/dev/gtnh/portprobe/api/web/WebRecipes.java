@@ -33,6 +33,14 @@ public final class WebRecipes {
             return null;
         }
 
+        default Object[] itemInputs() {
+            return new Object[0];
+        }
+
+        default FluidStack[] fluidInputs() {
+            return new FluidStack[0];
+        }
+
         JsonObject describe();
 
         /** The registered recipe, never ingredients supplied by an HTTP client. */
@@ -57,6 +65,9 @@ public final class WebRecipes {
     private static final List<Supplier<Iterator<Entry>>> sources = new ArrayList<>();
     private static final Map<Item, List<Entry>> outputs = new HashMap<>();
     private static final Map<Fluid, List<Entry>> fluidOutputs = new HashMap<>();
+    private static final Map<Item, List<Entry>> itemUses = new HashMap<>();
+    private static final Map<Fluid, List<Entry>> fluidUses = new HashMap<>();
+    private static final Map<Object, java.util.Set<String>> indexedUses = new java.util.IdentityHashMap<>();
     private static final Map<String, Entry> recipes = new HashMap<>();
     private static final Map<Entry, String> recipeIds = new java.util.IdentityHashMap<>();
     private static String generation;
@@ -97,6 +108,9 @@ public final class WebRecipes {
         fluidOutputs.clear();
         recipes.clear();
         recipeIds.clear();
+        itemUses.clear();
+        fluidUses.clear();
+        indexedUses.clear();
         generation = java.util.UUID.randomUUID()
             .toString();
         sourceIndex = 0;
@@ -131,8 +145,9 @@ public final class WebRecipes {
                 ItemStack item = entry.output();
                 FluidStack fluid = entry.fluidOutput();
                 if (item == null && (fluid == null || fluid.getFluid() == null)) continue;
-                if (item != null) WebCatalog.publish(item);
-                else WebCatalog.publish(fluid);
+                if (item != null) {
+                    if (!CatalogTools.assembled(item)) WebCatalog.publish(item);
+                } else WebCatalog.publish(fluid);
                 entry.machinePresentation();
                 if (item != null) outputs.computeIfAbsent(item.getItem(), ignored -> new ArrayList<>())
                     .add(entry);
@@ -142,9 +157,32 @@ public final class WebRecipes {
                 recipes.put(id, entry);
                 recipeIds.put(entry, id);
                 count++;
+                indexUses(entry);
             } catch (RuntimeException | LinkageError unavailable) {
                 indexFailure(unavailable);
             }
+        }
+    }
+
+    private static void indexUses(Entry entry) {
+        Object nativeRecipe = entry.nativeRecipe();
+        if (!indexedUses
+            .computeIfAbsent(nativeRecipe == null ? entry : nativeRecipe, ignored -> new java.util.HashSet<>())
+            .add(entry.recipeMap())) return;
+        java.util.Set<Item> items = new java.util.HashSet<>();
+        for (Object slot : entry.itemInputs())
+            for (Object choice : slot instanceof List ? (List<?>) slot : java.util.Collections.singletonList(slot)) {
+                if (!(choice instanceof ItemStack stack) || stack.getItem() == null) continue;
+                if (items.add(stack.getItem())) itemUses.computeIfAbsent(stack.getItem(), ignored -> new ArrayList<>())
+                    .add(entry);
+                if (stack.getItemDamage() != 32767 && !CatalogTools.assembled(stack)) WebCatalog.publish(stack);
+            }
+        java.util.Set<Fluid> fluids = new java.util.HashSet<>();
+        for (FluidStack stack : entry.fluidInputs()) {
+            if (stack == null || stack.getFluid() == null) continue;
+            if (fluids.add(stack.getFluid())) fluidUses.computeIfAbsent(stack.getFluid(), ignored -> new ArrayList<>())
+                .add(entry);
+            WebCatalog.publish(stack);
         }
     }
 
@@ -161,14 +199,18 @@ public final class WebRecipes {
         FluidStack selectedFluid = WebCatalog.fluid(key);
         ItemStack selected = selectedFluid == null ? WebCatalog.recipeStack(key) : null;
         String query = WebJson.text(parameters, "q", "");
+        boolean uses = "uses".equals(WebJson.text(parameters, "mode", "recipes"));
         int page = WebJson.integer(parameters, "page", 0, 0, 100000), total = 0;
         JsonArray rows = new JsonArray();
         List<Entry> candidates = selectedFluid != null
-            ? fluidOutputs.getOrDefault(selectedFluid.getFluid(), java.util.Collections.emptyList())
+            ? (uses ? fluidUses : fluidOutputs)
+                .getOrDefault(selectedFluid.getFluid(), java.util.Collections.emptyList())
             : selected == null ? java.util.Collections.emptyList()
-                : outputs.getOrDefault(selected.getItem(), java.util.Collections.emptyList());
+                : (uses ? itemUses : outputs).getOrDefault(selected.getItem(), java.util.Collections.emptyList());
         for (Entry entry : candidates) {
-            if (selectedFluid != null) {
+            if (uses) {
+                if (!uses(entry, selected, selectedFluid)) continue;
+            } else if (selectedFluid != null) {
                 if (!selectedFluid.isFluidEqual(entry.fluidOutput())) continue;
             } else {
                 ItemStack output = entry.output();
@@ -195,6 +237,18 @@ public final class WebRecipes {
         result.addProperty("indexing", building);
         result.addProperty("indexed", count);
         return result;
+    }
+
+    private static boolean uses(Entry entry, ItemStack item, FluidStack fluid) {
+        if (fluid != null) {
+            for (FluidStack input : entry.fluidInputs()) if (input != null && fluid.isFluidEqual(input)) return true;
+        } else for (Object slot : entry.itemInputs())
+            for (Object choice : slot instanceof List ? (List<?>) slot : java.util.Collections.singletonList(slot)) {
+                if (choice instanceof ItemStack input && input.getItem() == item.getItem()
+                    && (input.getItemDamage() == 32767 || input.getItemDamage() == item.getItemDamage())
+                    && (!input.hasTagCompound() || ItemStack.areItemStackTagsEqual(input, item))) return true;
+            }
+        return false;
     }
 
     public static Entry require(String id) {
@@ -247,6 +301,16 @@ public final class WebRecipes {
                     }
 
                     @Override
+                    public Object[] itemInputs() {
+                        if (recipe instanceof ShapedRecipes) return ((ShapedRecipes) recipe).recipeItems;
+                        if (recipe instanceof ShapelessRecipes)
+                            return ((ShapelessRecipes) recipe).recipeItems.toArray();
+                        if (recipe instanceof ShapedOreRecipe) return ((ShapedOreRecipe) recipe).getInput();
+                        return ((ShapelessOreRecipe) recipe).getInput()
+                            .toArray();
+                    }
+
+                    @Override
                     public JsonObject describe() {
                         Object[] input;
                         int width = 0;
@@ -285,6 +349,11 @@ public final class WebRecipes {
                     }
 
                     @Override
+                    public Object[] itemInputs() {
+                        return new Object[] { smelting.getKey() };
+                    }
+
+                    @Override
                     public JsonObject describe() {
                         JsonObject row = new JsonObject();
                         row.addProperty("machine", "熔炉");
@@ -306,6 +375,9 @@ public final class WebRecipes {
         fluidOutputs.clear();
         recipes.clear();
         recipeIds.clear();
+        itemUses.clear();
+        fluidUses.clear();
+        indexedUses.clear();
         current = null;
         building = false;
     }

@@ -406,12 +406,11 @@ public final class WebCatalog {
     }
 
     public static JsonObject search(JsonObject parameters) {
-        String query = WebJson.text(parameters, "q", "");
-        int page = WebJson.integer(parameters, "page", 0, 0, 100000);
-        int limit = WebJson.integer(parameters, "limit", 60, 1, 100);
-        SearchPage search = new SearchPage(query, page, limit);
+        CatalogSearch search = new CatalogSearch(parameters);
+        boolean recipes = "recipes".equals(WebJson.text(parameters, "view", ""));
         for (ItemStack stack : new ArrayList<>(stacks.values())) {
             if (stack.hasTagCompound() && !publicVariants.contains(key(stack))) continue;
+            if (recipes && CatalogTools.assembled(stack)) continue;
             search.add(describe(stack, 1));
         }
         // Recipe browsing includes fluids explicitly; item-only pattern pickers keep their existing contents.
@@ -425,52 +424,6 @@ public final class WebCatalog {
             search.add(describe(key));
         }
         return search.result();
-    }
-
-    /** Retain only the requested page prefix of each rank, rather than sorting every catalog description. */
-    private static final class SearchPage {
-
-        final String query;
-        final String normalized;
-        final int page, limit, end;
-        final List<JsonObject> exact = new ArrayList<>(), other = new ArrayList<>();
-        int total, exactCount;
-
-        SearchPage(String query, int page, int limit) {
-            this.query = query;
-            normalized = WebSearch.normalize(query);
-            this.page = page;
-            this.limit = limit;
-            end = (page + 1) * limit;
-        }
-
-        void add(JsonObject row) {
-            if (!matches(row, query)) return;
-            total++;
-            boolean precise = !normalized.isEmpty() && (normalized.equals(
-                WebSearch.normalize(
-                    row.get("name")
-                        .getAsString()))
-                || row.has("registry") && normalized.equals(
-                    WebSearch.normalize(
-                        row.get("registry")
-                            .getAsString())));
-            if (precise) exactCount++;
-            List<JsonObject> target = precise ? exact : other;
-            if (target.size() < end) target.add(row);
-        }
-
-        JsonObject result() {
-            JsonArray result = new JsonArray();
-            for (int index = page * limit; index < Math.min(total, end); index++)
-                result.add(index < exactCount ? exact.get(index) : other.get(index - exactCount));
-            JsonObject output = new JsonObject();
-            output.add("items", result);
-            output.addProperty("total", total);
-            output.addProperty("page", page);
-            output.addProperty("limit", limit);
-            return output;
-        }
     }
 
     public static Object field(Object value, String... names) {

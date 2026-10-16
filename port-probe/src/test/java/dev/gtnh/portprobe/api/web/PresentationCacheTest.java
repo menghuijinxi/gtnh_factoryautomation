@@ -24,6 +24,36 @@ public class PresentationCacheTest {
     @Rule
     public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test
+    public void nativeGroupMetadataSurvivesDiskReloadAndKeepsPersonalSourcesSeparate() throws Exception {
+        Path game = temporary.getRoot()
+            .toPath();
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        String key = PresentationData.hash(new byte[] { 21 });
+        String firstGroup = PresentationData.hash(new byte[] { 22 }),
+            secondGroup = PresentationData.hash(new byte[] { 23 });
+        PresentationCache cache = new PresentationCache(game, 1000000);
+        cache.putTexts(
+            first,
+            Arrays.asList(
+                new PresentationCache.Text(
+                    key,
+                    new PresentationData("Gas", Arrays.asList(), firstGroup, "Fluids"),
+                    true)));
+        cache.putTexts(
+            second,
+            Arrays.asList(
+                new PresentationCache.Text(
+                    key,
+                    new PresentationData("\u6c14\u4f53", Arrays.asList(), secondGroup, "\u6d41\u4f53"),
+                    true)));
+        PresentationCache restored = new PresentationCache(game, 1000000);
+        assertEquals(firstGroup, restored.own(first, key).data.groupId);
+        assertEquals(secondGroup, restored.own(second, key).data.groupId);
+        assertEquals(firstGroup, restored.shared(key, second).data.groupId);
+        assertEquals(secondGroup, restored.shared(key, first).data.groupId);
+    }
+
     static byte[] png(int color) throws Exception {
         BufferedImage image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(20, 20, color);

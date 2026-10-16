@@ -15,10 +15,20 @@ public final class PresentationData {
     public static final int CHUNK = 16384;
     public final String name;
     public final List<String> description;
+    public final String groupId;
+    public final String groupName;
     public final String textHash;
 
     public PresentationData(String name, List<String> description) {
+        this(name, description, "", "");
+    }
+
+    public PresentationData(String name, List<String> description, String groupId, String groupName) {
         this.name = clean(name, 256);
+        this.groupId = clean(groupId, 64);
+        this.groupName = clean(groupName, 256);
+        if (!this.groupId.isEmpty() && !validHash(this.groupId) || this.groupId.isEmpty() && !this.groupName.isEmpty())
+            throw new IllegalArgumentException("invalid_presentation");
         if (this.name.isEmpty() || description.size() > 24) throw new IllegalArgumentException("invalid_presentation");
         List<String> lines = new ArrayList<>();
         for (String line : description) lines.add(clean(line, 256));
@@ -35,6 +45,10 @@ public final class PresentationData {
         JsonArray lines = new JsonArray();
         for (String line : description) lines.add(new com.google.gson.JsonPrimitive(line));
         value.add("description", lines);
+        if (!groupId.isEmpty()) {
+            value.addProperty("groupId", groupId);
+            value.addProperty("groupName", groupName);
+        }
         return value;
     }
 
@@ -44,7 +58,11 @@ public final class PresentationData {
         return new PresentationData(
             value.get("name")
                 .getAsString(),
-            lines);
+            lines,
+            value.has("groupId") ? value.get("groupId")
+                .getAsString() : "",
+            value.has("groupName") ? value.get("groupName")
+                .getAsString() : "");
     }
 
     public static boolean validHash(String value) {

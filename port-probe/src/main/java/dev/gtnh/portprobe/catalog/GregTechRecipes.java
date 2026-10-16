@@ -74,6 +74,16 @@ public final class GregTechRecipes {
         }
 
         @Override
+        public Object[] itemInputs() {
+            return recipe.mInputs;
+        }
+
+        @Override
+        public FluidStack[] fluidInputs() {
+            return recipe.mFluidInputs;
+        }
+
+        @Override
         public String machine() {
             return StatCollector.translateToLocal(category());
         }

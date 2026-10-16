@@ -189,20 +189,7 @@ public final class AeWebServer implements WebDeviceProvider {
                 if (!node.meetsChannelRequirements()) return Access.NO_CHANNEL;
                 return Access.INACTIVE;
             }
-            ISecurityGrid security = grid.getCache(ISecurityGrid.class);
-            if (security == null) return Access.SECURITY_UNREADABLE;
-            // AE returns true during its security startup and when two providers conflict. Fail closed there.
-            if (security instanceof SecurityCache) {
-                Object ticks = WebCatalog.field(security, "startupTicks"),
-                    providers = WebCatalog.field(security, "securityProvider");
-                if (!(ticks instanceof Integer) || !(providers instanceof List)) return Access.SECURITY_UNREADABLE;
-                if ((Integer) ticks < 20) return Access.SECURITY_STARTING;
-                if (((List<?>) providers).size() > 1) return Access.SECURITY_CONFLICT;
-                if (!((List<?>) providers).isEmpty() && !security.isAvailable()) return Access.SECURITY_DISABLED;
-            } else if (!security.isAvailable()) return Access.SECURITY_DISABLED;
-            EntityPlayerMP player = WebPlayers.player(user, (WorldServer) tile.getWorldObj());
-            if (!security.hasPermission(player, SecurityPermissions.EXTRACT)) return Access.READ_DENIED;
-            return security.hasPermission(player, permission) ? Access.READY : Access.OPERATION_DENIED;
+            return gridAccess(grid, (WorldServer) tile.getWorldObj(), user, permission);
         } catch (Exception | LinkageError unavailable) {
             if (tile != null && tile.id != null) {
                 String id = tile.id.toString();
@@ -214,6 +201,28 @@ public final class AeWebServer implements WebDeviceProvider {
             }
             return Access.CHECK_FAILED;
         }
+    }
+
+    static Access gridAccess(IGrid grid, WorldServer world, WebUser user, SecurityPermissions permission) {
+        IPathingGrid pathing = grid.getCache(IPathingGrid.class);
+        IEnergyGrid energy = grid.getCache(IEnergyGrid.class);
+        if (pathing == null || energy == null) return Access.GRID_UNAVAILABLE;
+        if (pathing.isNetworkBooting()) return Access.NETWORK_BOOTING;
+        if (!energy.isNetworkPowered()) return Access.NO_POWER;
+        ISecurityGrid security = grid.getCache(ISecurityGrid.class);
+        if (security == null) return Access.SECURITY_UNREADABLE;
+        // AE returns true during its security startup and when two providers conflict. Fail closed there.
+        if (security instanceof SecurityCache) {
+            Object ticks = WebCatalog.field(security, "startupTicks"),
+                providers = WebCatalog.field(security, "securityProvider");
+            if (!(ticks instanceof Integer) || !(providers instanceof List)) return Access.SECURITY_UNREADABLE;
+            if ((Integer) ticks < 20) return Access.SECURITY_STARTING;
+            if (((List<?>) providers).size() > 1) return Access.SECURITY_CONFLICT;
+            if (!((List<?>) providers).isEmpty() && !security.isAvailable()) return Access.SECURITY_DISABLED;
+        } else if (!security.isAvailable()) return Access.SECURITY_DISABLED;
+        EntityPlayerMP player = WebPlayers.player(user, world);
+        if (!security.hasPermission(player, SecurityPermissions.EXTRACT)) return Access.READ_DENIED;
+        return security.hasPermission(player, permission) ? Access.READY : Access.OPERATION_DENIED;
     }
 
     @Override

@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -32,11 +33,14 @@ import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
 import appeng.api.parts.IPart;
 import appeng.api.parts.PartItemStack;
+import appeng.api.storage.IMEInventory;
 import appeng.api.storage.StorageName;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.helpers.IInterfaceHost;
+import appeng.me.cache.NetworkMonitor;
 import appeng.me.storage.MEInventoryHandler;
+import appeng.me.storage.MEPassThrough;
 import appeng.parts.AEBasePart;
 import appeng.parts.automation.PartBaseExportBus;
 import appeng.parts.automation.PartBaseImportBus;
@@ -80,6 +84,17 @@ final class AeWebTransfers {
             }
             if (AeWebServer.allowed(tile, user, SecurityPermissions.EXTRACT)) scan.addNetwork(tile);
         }
+        BiPredicate<IGrid, TileEntity> access = (grid, anchor) -> discoverable(grid, anchor, user);
+        Set<IGrid> discovered = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (discovered.size() < scan.networks.size()) {
+            IGrid next = null;
+            for (IGrid candidate : scan.networks.keySet()) if (!discovered.contains(candidate)) {
+                next = candidate;
+                break;
+            }
+            discovered.add(next);
+            scan.discover(next, access);
+        }
         for (IGrid grid : scan.networks.keySet()) {
             scan.scan(grid);
         }
@@ -94,17 +109,119 @@ final class AeWebTransfers {
         return "network:" + grid.getId();
     }
 
+    static boolean discoverable(IGrid grid, TileEntity anchor, WebUser user) {
+        boolean explicit = false;
+        for (TileWebInterface tile : AeWebServer.tiles.values()) {
+            IGridNode node = tile.getActionableNode();
+            if (node == null || node.getGrid() != grid) continue;
+            explicit = true;
+            if (AeWebServer.allowed(tile, user, SecurityPermissions.EXTRACT)) return true;
+        }
+        if (explicit || !(anchor.getWorldObj() instanceof net.minecraft.world.WorldServer world)) return false;
+        try {
+            return AeWebServer.gridAccess(grid, world, user, SecurityPermissions.EXTRACT) == AeWebServer.Access.READY;
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
     static final class Scan {
 
         final IAEStack<?> resource;
         final Map<IGrid, TileWebInterface> networks = new IdentityHashMap<>();
         final Map<String, JsonObject> nodes = new LinkedHashMap<>();
         final List<Port> edges = new ArrayList<>();
-        int ports, skipped;
+        int ports, skipped, discoveryPorts;
         boolean limited;
 
         Scan(IAEStack<?> resource) {
             this.resource = resource;
+        }
+
+        void discover(IGrid source, BiPredicate<IGrid, TileEntity> access) {
+            for (Class<? extends IGridHost> type : source.getMachinesClasses()) {
+                if (!IInterfaceHost.class.isAssignableFrom(type) && !PartStorageBus.class.isAssignableFrom(type)
+                    && !PartSharedItemBus.class.isAssignableFrom(type)) continue;
+                for (IGridNode node : source.getMachines(type)) {
+                    if (++discoveryPorts > MAX_PORTS) {
+                        limited = true;
+                        return;
+                    }
+                    try {
+                        if (node.getMachine() instanceof IInterfaceHost host) discover(host, source, access);
+                        else if (node.getMachine() instanceof AEBasePart bus) {
+                            if (!supports(bus)) continue;
+                            TileEntity target = target(bus, false);
+                            if (target == null) continue;
+                            Object attached = target instanceof IInterfaceHost ? target
+                                : Platform.getPartFromTE(
+                                    target,
+                                    bus.getSide()
+                                        .getOpposite());
+                            if (attached instanceof IInterfaceHost host && host.getActionableNode() != null)
+                                addDiscovered(
+                                    host.getActionableNode()
+                                        .getGrid(),
+                                    target,
+                                    access);
+                            if (bus instanceof PartStorageBus storage) {
+                                IGrid other = connectedGrid(storage.getInternalHandler());
+                                if (other == null) other = storage.getConnectedGrid();
+                                if (other != null && other != source) addDiscovered(other, target, access);
+                            }
+                            if (!(attached instanceof IInterfaceHost))
+                                discoverNeighbors(target, source, ForgeDirection.UNKNOWN, access);
+                        }
+                    } catch (RuntimeException | LinkageError unavailable) {
+                        skipped++;
+                    }
+                }
+            }
+        }
+
+        void discover(IInterfaceHost host, IGrid source, BiPredicate<IGrid, TileEntity> access) {
+            discoverNeighbors(
+                host.getTileEntity(),
+                source,
+                host instanceof AEBasePart part ? part.getSide() : ForgeDirection.UNKNOWN,
+                access);
+        }
+
+        private void discoverNeighbors(TileEntity tile, IGrid source, ForgeDirection facing,
+            BiPredicate<IGrid, TileEntity> access) {
+            if (tile == null || tile.getWorldObj() == null) return;
+            for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+                if (facing != ForgeDirection.UNKNOWN && facing != side) continue;
+                int x = tile.xCoord + side.offsetX, y = tile.yCoord + side.offsetY, z = tile.zCoord + side.offsetZ;
+                if (!tile.getWorldObj()
+                    .blockExists(x, y, z)) continue;
+                TileEntity neighbor = tile.getWorldObj()
+                    .getTileEntity(x, y, z);
+                if (neighbor == null) continue;
+                IPart part = Platform.getPartFromTE(neighbor, side.getOpposite());
+                if (!(part instanceof PartStorageBus) && !(part instanceof PartSharedItemBus<?>)) continue;
+                AEBasePart bus = (AEBasePart) part;
+                if (!supports(bus)) continue;
+                IGridNode node = bus.getActionableNode();
+                if (node != null && node.getGrid() != source) addDiscovered(node.getGrid(), neighbor, access);
+            }
+        }
+
+        private void addDiscovered(IGrid grid, TileEntity anchor, BiPredicate<IGrid, TileEntity> access) {
+            if (grid == null || networks.containsKey(grid)) return;
+            if (networks.size() >= MAX_NETWORKS) {
+                limited = true;
+                return;
+            }
+            if (!access.test(grid, anchor)) {
+                skipped++;
+                return;
+            }
+            networks.put(grid, null);
+            JsonObject row = location(anchor, "network", "AE 子网");
+            row.addProperty("id", networkId(grid));
+            row.addProperty("discovered", true);
+            nodes.put(networkId(grid), row);
         }
 
         void addNetwork(TileWebInterface tile) throws Exception {
@@ -139,13 +256,25 @@ final class AeWebTransfers {
         }
 
         TileEntity target(AEBasePart bus) {
+            return target(bus, true);
+        }
+
+        private boolean supports(AEBasePart bus) {
+            return resource.getStackType()
+                .getId()
+                .equals(
+                    (bus instanceof PartStorageBus storage ? storage.getStackType()
+                        : ((PartSharedItemBus<?>) bus).getStackType()).getId());
+        }
+
+        private TileEntity target(AEBasePart bus, boolean report) {
             TileEntity host = bus.getHost()
                 .getTile();
             ForgeDirection side = bus.getSide();
             int x = host.xCoord + side.offsetX, y = host.yCoord + side.offsetY, z = host.zCoord + side.offsetZ;
             if (!host.getWorldObj()
                 .blockExists(x, y, z)) {
-                skipped++;
+                if (report) skipped++;
                 return null;
             }
             return host.getWorldObj()
@@ -177,9 +306,12 @@ final class AeWebTransfers {
                 row.addProperty("id", id);
                 if (attached instanceof IInterfaceHost host) row.addProperty(
                     "network",
-                    networks.get(
-                        host.getActionableNode()
-                            .getGrid()).label);
+                    nodes.get(
+                        networkId(
+                            host.getActionableNode()
+                                .getGrid()))
+                        .get("name")
+                        .getAsString());
                 nodes.put(id, row);
             }
             return id;
@@ -194,13 +326,14 @@ final class AeWebTransfers {
                 return;
             TileEntity target = target(bus);
             if (target == null) return;
-            IGrid other = bus.getConnectedGrid();
+            MEInventoryHandler<?> handler = bus.getInternalHandler();
+            if (handler == null) return;
+            IGrid other = connectedGrid(handler);
+            if (other == null) other = bus.getConnectedGrid();
             if (other != null && !networks.containsKey(other)) {
                 skipped++;
                 return;
             }
-            MEInventoryHandler<?> handler = bus.getInternalHandler();
-            if (handler == null) return;
             String from = networkId(grid), to = other == null ? container(bus, target) : networkId(other);
             if (to == null || to.equals(from)) return;
             if (storageAllows(handler, resource, true))
@@ -367,6 +500,17 @@ final class AeWebTransfers {
             }
         }
         return new ArrayList<>(selected);
+    }
+
+    static IGrid connectedGrid(IMEInventory<?> inventory) {
+        Set<IMEInventory<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (inventory != null && visited.size() < 32 && visited.add(inventory)) {
+            if (inventory instanceof NetworkMonitor<?>monitor) return monitor.getGrid();
+            if (inventory instanceof MEInventoryHandler<?>handler) inventory = handler.getInternal();
+            else if (inventory instanceof MEPassThrough<?>pass) inventory = pass.getInternal();
+            else break;
+        }
+        return null;
     }
 
     @SuppressWarnings({ "unchecked", "rawtypes" })

@@ -35,11 +35,15 @@ import appeng.api.networking.IGridNode;
 import appeng.api.networking.IMachineSet;
 import appeng.api.parts.IPartHost;
 import appeng.api.parts.PartItemStack;
+import appeng.api.storage.IMEInventory;
 import appeng.api.storage.IMEInventoryHandler;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStackType;
 import appeng.api.util.IReadOnlyCollection;
+import appeng.helpers.IInterfaceHost;
+import appeng.me.cache.NetworkMonitor;
 import appeng.me.storage.MEInventoryHandler;
+import appeng.me.storage.MEPassThrough;
 import appeng.parts.misc.PartStorageBus;
 import appeng.util.item.AEItemStack;
 import appeng.util.item.AEItemStackType;
@@ -165,6 +169,138 @@ public class AeWebTransferScanTest {
     }
 
     @Test
+    public void sharedContainerDiscoversAnAdjacentSubnetWithoutAWebInterface() throws Exception {
+        Fixture main = new Fixture(), subnet = new Fixture(main.world);
+        TestBus output = main.bus(0, ForgeDirection.EAST, null);
+        output.handler.setBaseAccess(AccessRestriction.WRITE);
+        TestBus input = subnet.bus(2, ForgeDirection.WEST, null);
+        input.handler.setBaseAccess(AccessRestriction.READ);
+        main.world.neighbor = allocate(TestCable.class);
+        ((TestCable) main.world.neighbor).part = input;
+        main.world.neighbor.setWorldObj(main.world);
+        main.world.neighbor.xCoord = 2;
+        main.world.neighbor.yCoord = 64;
+        AeWebTransfers.Scan scan = main.scan();
+        scan.discover(main.grid, (grid, anchor) -> grid == subnet.grid);
+        assertTrue(scan.networks.containsKey(subnet.grid));
+        scan.scan(main.grid);
+        scan.scan(subnet.grid);
+        JsonObject result = scan.result(main.id(), "out");
+        assertEquals(
+            2,
+            result.get("networkCount")
+                .getAsInt());
+        assertEquals(
+            3,
+            result.getAsJsonArray("nodes")
+                .size());
+        assertEquals(
+            2,
+            result.getAsJsonArray("edges")
+                .size());
+        assertTrue(TransferObservations.watching(output.handler));
+        assertTrue(TransferObservations.watching(input.handler));
+    }
+
+    @Test
+    public void subnetPullingFromAnInterfaceIsDiscoveredWithoutItsOwnWebInterface() throws Exception {
+        Fixture main = new Fixture(), subnet = new Fixture(main.world);
+        TestBus bus = subnet.bus(2, ForgeDirection.WEST, main.grid);
+        bus.stackType = appeng.util.item.AEFluidStackType.FLUID_STACK_TYPE;
+        bus.handler.setBaseAccess(AccessRestriction.READ);
+        IInterfaceHost face = proxy(IInterfaceHost.class, (method, args) -> switch (method) {
+            case "getTileEntity" -> main.world.target;
+            default -> throw new AssertionError(method);
+        });
+        main.world.neighbor = allocate(TestCable.class);
+        ((TestCable) main.world.neighbor).part = bus;
+        main.world.neighbor.setWorldObj(main.world);
+        main.world.neighbor.xCoord = 2;
+        main.world.neighbor.yCoord = 64;
+        net.minecraftforge.fluids.Fluid gas = new net.minecraftforge.fluids.Fluid("diagnostic_gas_" + UUID.randomUUID())
+            .setGaseous(true);
+        net.minecraftforge.fluids.FluidRegistry.registerFluid(gas);
+        AeWebTransfers.Scan scan = new AeWebTransfers.Scan(
+            appeng.util.item.AEFluidStack.create(new net.minecraftforge.fluids.FluidStack(gas, 1000)));
+        main.add(scan, main);
+        scan.discover(face, main.grid, (grid, anchor) -> grid == subnet.grid);
+        scan.scan(subnet.grid);
+        JsonObject result = scan.result(main.id(), "out");
+        assertEquals(
+            2,
+            result.get("networkCount")
+                .getAsInt());
+        assertEquals(
+            1,
+            result.getAsJsonArray("edges")
+                .size());
+        assertEquals(main.id(), scan.edges.get(0).from);
+        assertEquals(subnet.id(), scan.edges.get(0).to);
+        assertTrue(TransferObservations.watching(bus.handler));
+    }
+
+    @Test
+    public void deniedAdjacentSubnetDoesNotPublishItsIdentityOrWatchItsHandler() throws Exception {
+        Fixture main = new Fixture(), subnet = new Fixture(main.world);
+        TestBus bus = subnet.bus(2, ForgeDirection.WEST, main.grid);
+        IInterfaceHost face = proxy(IInterfaceHost.class, (method, args) -> {
+            if (method.equals("getTileEntity")) return main.world.target;
+            throw new AssertionError(method);
+        });
+        main.world.neighbor = allocate(TestCable.class);
+        ((TestCable) main.world.neighbor).part = bus;
+        main.world.neighbor.setWorldObj(main.world);
+        main.world.neighbor.xCoord = 2;
+        main.world.neighbor.yCoord = 64;
+        AeWebTransfers.Scan scan = main.scan();
+        scan.discover(face, main.grid, (grid, anchor) -> false);
+        assertFalse(scan.networks.containsKey(subnet.grid));
+        assertFalse(scan.nodes.containsKey(subnet.id()));
+        assertFalse(TransferObservations.watching(bus.handler));
+    }
+
+    @Test
+    public void nestedNativePassThroughsResolveTheActualNetworkWithoutInventoryOperations() throws Exception {
+        Fixture subnet = new Fixture();
+        NetworkMonitor<IAEItemStack> monitor = allocate(TestMonitor.class);
+        ((TestMonitor) monitor).grid = subnet.grid;
+        IMEInventory<IAEItemStack> wrapped = new MEPassThrough<>(
+            new MEPassThrough<>(monitor, AEItemStackType.ITEM_STACK_TYPE),
+            AEItemStackType.ITEM_STACK_TYPE);
+        MEInventoryHandler<IAEItemStack> handler = new MEInventoryHandler<>(wrapped, AEItemStackType.ITEM_STACK_TYPE);
+        assertSame(subnet.grid, AeWebTransfers.connectedGrid(handler));
+        MEPassThrough<IAEItemStack> loop = new MEPassThrough<>(monitor, AEItemStackType.ITEM_STACK_TYPE);
+        loop.setInternal(loop);
+        assertNull(AeWebTransfers.connectedGrid(loop));
+    }
+
+    private static final class TestMonitor extends NetworkMonitor<IAEItemStack> {
+
+        IGrid grid;
+
+        private TestMonitor() {
+            super(null, AEItemStackType.ITEM_STACK_TYPE);
+        }
+
+        public IGrid getGrid() {
+            return grid;
+        }
+
+        public AccessRestriction getAccess() {
+            return AccessRestriction.READ_WRITE;
+        }
+    }
+
+    private static final class TestCable extends appeng.tile.networking.TileCableBus {
+
+        appeng.api.parts.IPart part;
+
+        public appeng.api.parts.IPart getPart(ForgeDirection side) {
+            return side == ForgeDirection.WEST ? part : null;
+        }
+    }
+
+    @Test
     public void portLimitIsReportedEvenWhenTheFirstNetworkExactlyFillsTheBudget() throws Exception {
         Fixture first = new Fixture(), second = new Fixture();
         TestBus bus = first.bus(0, ForgeDirection.EAST, null);
@@ -216,6 +352,7 @@ public class AeWebTransferScanTest {
             bus.tile.xCoord = x;
             bus.tile.yCoord = 64;
             bus.side = side;
+            bus.stackType = AEItemStackType.ITEM_STACK_TYPE;
             bus.subnet = subnet;
             bus.active = true;
             bus.host = proxy(IPartHost.class, (method, args) -> {
@@ -226,6 +363,7 @@ public class AeWebTransferScanTest {
             bus.node = proxy(IGridNode.class, (method, args) -> switch (method) {
                 case "getMachine" -> bus;
                 case "isActive" -> bus.active;
+                case "getGrid" -> grid;
                 default -> throw new AssertionError(method);
             });
             machines.add(bus.node);
@@ -257,6 +395,7 @@ public class AeWebTransferScanTest {
         IGrid subnet;
         IGridNode node;
         boolean active;
+        IAEStackType<?> stackType;
         MEInventoryHandler<IAEItemStack> handler;
 
         private TestBus() {
@@ -272,7 +411,7 @@ public class AeWebTransferScanTest {
         }
 
         public IAEStackType<?> getStackType() {
-            return AEItemStackType.ITEM_STACK_TYPE;
+            return stackType;
         }
 
         public IGrid getConnectedGrid() {
@@ -281,6 +420,10 @@ public class AeWebTransferScanTest {
 
         public MEInventoryHandler<?> getInternalHandler() {
             return handler;
+        }
+
+        public IGridNode getActionableNode() {
+            return node;
         }
 
         public ItemStack getItemStack(PartItemStack type) {
@@ -302,6 +445,7 @@ public class AeWebTransferScanTest {
         boolean loaded = true;
         int lookups;
         final TileEntity target = new TileEntity();
+        TileEntity neighbor;
 
         TestWorld() {
             super(
@@ -322,7 +466,9 @@ public class AeWebTransferScanTest {
         public TileEntity getTileEntity(int x, int y, int z) {
             assertTrue("Unloaded chunks must not be fetched", loaded);
             lookups++;
-            return target;
+            return neighbor != null
+                ? x == 2 && y == 64 && z == 0 ? neighbor : x == 1 && y == 64 && z == 0 ? target : null
+                : target;
         }
 
         protected IChunkProvider createChunkProvider() {

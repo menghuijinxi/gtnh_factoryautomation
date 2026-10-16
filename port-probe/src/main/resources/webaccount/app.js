@@ -28,7 +28,7 @@
   errors.web_provider_unavailable="服务器暂时无法读取这项数据，请查看 SinglePortHttpProbe 错误日志。";
   let session, devices = [], diagnostics = [], device = "", page = "inventory", busy = false, renderNeeded = false, epoch = 0, debounce, timer;
   let items = new Map(), selectedItem = "", selectedTask = "", materialKey = "", interfaces = [], tasks = [];
-  let chain = {key:"",task:"",mode:"actual"}, recipeItem = "", recipePage = 0, recipeData = null, planId = "", submitting = false, requestId = "";
+  let chain = {key:"",task:"",mode:"actual"}, recipeItem = "", recipePage = 0, recipeMode = "recipes", recipeData = null, planId = "", submitting = false, requestId = "";
   const search = {inventory:"",crafting:"",interfaces:"",picker:"",material:"",recipes:"",chain:"",machines:""};
   const offsets = {inventory:0,interfaces:0,crafting:0,picker:0,machines:0};
   let sort = "name", inventoryFilter = "all", editor = null, selection = {side:"inputs",index:0}, pendingPattern = null;
@@ -310,9 +310,18 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     return `<article class="recipe-card" ${recipe.id?`data-node-key="recipe:${esc(recipe.id)}"`:''}><h3 class="recipe-machine">${recipe.machineDisplay?icon(recipe.machineDisplay)+presentationName(recipe.machineDisplay):esc(recipe.machine)}</h3><div class="recipe-diagram"><div class="recipe-inputs">${input.length?`<div class="recipe-item-grid" style="--columns:${columns}">${input.map(recipeSlot).join('')}</div>`:''}${recipe.fluidInputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidInputs)}</div>`:''}</div><span class="recipe-arrow" aria-hidden="true">→</span><div class="recipe-products">${recipe.outputs.length?`<div class="recipe-item-grid" style="--columns:${Math.min(4,Math.max(1,recipe.outputs.length))}">${recipe.outputs.map(recipeSlot).join('')}</div>`:''}${recipe.fluidOutputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidOutputs)}</div>`:''}</div>${autoButton}</div><div class="recipe-metadata">${recipe.durationTicks?`<span>总耗电 <b>${number(BigInt(recipe.eut||0)*BigInt(recipe.durationTicks))} EU</b></span><span>使用 <b>${number(recipe.eut)} EU/t</b></span><span>时间 <b>${number(Number(recipe.durationTicks)/20)} 秒</b></span>`:`<span>${crafting?(recipe.kind==='arcane'?'奥术工作台':'工作台')+' · 将鼠标放到槽位上查看物品名称':'熔炉'}</span>`}${recipe.special?`<span>特殊参数 ${esc(recipe.special)}</span>`:''}</div>${recipe.inputs.some(i=>i.choices.length>1)?'<p class="muted small">矿辞槽位显示第一种候选；点击物品查看详细配方。</p>':''}</article>`;
   }
   async function renderRecipes(stamp) {
-    if(!recipeItem){const data=await api("catalog/items",{q:search.recipes,page:recipePage,limit:60,type:"all"});if(stamp!==epoch)return;remember(data.items);replaceContent(heading("工作台、奥术工作台、熔炉和 GT 机器配方")+`<section class="panel"><div class="toolbar">${searchBox("recipes","搜索物品或流体、拼音或注册名…")}</div><div class="inventory">${data.items.map(i=>itemCard(i,"recipe")).join("") || '<div class="empty">暂未索引到匹配物品或流体</div>'}</div><div class="pagination"><span>共 ${number(data.total)} 种物品 / 流体</span><div><button data-do="recipe-prev" ${recipePage===0?'disabled':''}>上一页</button><button data-do="recipe-next" ${(recipePage+1)*60>=data.total?'disabled':''}>下一页</button></div></div></section>`);return;}
-    const data=await api("catalog/recipes",{item:items.get(recipeItem)?.fluid?(items.get(recipeItem).presentationKey || recipeItem):recipeItem,q:search.recipes,page:recipePage});if(stamp!==epoch)return;recipeData=data;
-    const item=items.get(recipeItem);replaceContent(heading("读取服务端已注册的配方；特殊 NEI 页面暂不支持")+`<div class="layout"><section><div class="toolbar"><button data-do="recipe-clear">← 所有物品</button>${searchBox("recipes","搜索机器或拼音…")}</div>${data.recipes.map(recipe=>recipeCard(recipe)).join("") || '<div class="empty">暂无支持的配方，或索引仍在建立</div>'}<div class="pagination"><span>共 ${data.total} 个配方${data.indexing?' · 索引中':''}</span><div><button data-do="recipe-prev" ${recipePage===0?'disabled':''}>上一页</button><button data-do="recipe-next" ${(recipePage+1)*12>=data.total?'disabled':''}>下一页</button></div></div></section>${details(item,"recipe")}</div>`);
+    if(!recipeItem){
+      let data=await api("catalog/items",{q:search.recipes,page:recipePage,limit:60,type:"all",grouped:true,view:"recipes"});if(stamp!==epoch)return;
+      const last=Math.max(0,Math.ceil(data.total/60)-1);
+      if(recipePage>last){recipePage=last;data=await api("catalog/items",{q:search.recipes,page:recipePage,limit:60,type:"all",grouped:true,view:"recipes"});if(stamp!==epoch)return;}
+      remember(data.items);
+      const catalog=await window.webCatalogGroups.render('recipes',data,{api,q:search.recipes,filters:{view:"recipes"},limit:60,esc,icon,grid:true,item:i=>itemCard(i,"recipe"),remember,refresh:render,current:()=>stamp===epoch && page==='recipes' && !recipeItem && !!session?.authenticated});
+      if(stamp!==epoch)return;
+      replaceContent(heading("工作台、奥术工作台、熔炉和 GT 机器配方")+`<section class="panel"><div class="toolbar">${searchBox("recipes","搜索物品或流体、拼音或注册名…")}</div><div class="inventory">${catalog || '<div class="empty">暂未索引到匹配物品或流体</div>'}</div><div class="pagination"><span>共 ${number(data.matchedTotal ?? data.total)} 种物品 / 流体 · ${number(data.total)} 项</span><div><button data-do="recipe-prev" ${recipePage===0?'disabled':''}>上一页</button><button data-do="recipe-next" ${(recipePage+1)*60>=data.total?'disabled':''}>下一页</button></div></div></section>`);return;
+    }
+    const data=await api("catalog/recipes",{item:items.get(recipeItem)?.fluid?(items.get(recipeItem).presentationKey || recipeItem):recipeItem,q:search.recipes,page:recipePage,mode:recipeMode});if(stamp!==epoch)return;recipeData=data;
+    const modes=`<div class="tabs" role="group" aria-label="配方查询方向"><button data-do="recipe-mode" data-mode="recipes" class="${recipeMode==='recipes'?'selected':''}" aria-pressed="${recipeMode==='recipes'}">产出配方</button><button data-do="recipe-mode" data-mode="uses" class="${recipeMode==='uses'?'selected':''}" aria-pressed="${recipeMode==='uses'}">材料用途</button></div>`;
+    const item=items.get(recipeItem);replaceContent(heading("读取服务端已注册的配方；特殊 NEI 页面暂不支持")+`<div class="layout"><section><div class="toolbar"><button data-do="recipe-clear">← 所有物品</button>${modes}${searchBox("recipes","搜索机器或拼音…")}</div>${data.recipes.map(recipe=>recipeCard(recipe)).join("") || '<div class="empty">暂无支持的配方，或索引仍在建立</div>'}<div class="pagination"><span>共 ${data.total} 个配方${data.indexing?' · 索引中':''}</span><div><button data-do="recipe-prev" ${recipePage===0?'disabled':''}>上一页</button><button data-do="recipe-next" ${(recipePage+1)*12>=data.total?'disabled':''}>下一页</button></div></div></section>${details(item,"recipe")}</div>`);
   }
   async function renderEditor(stamp) {
     const expanded=page==="expanded";
@@ -409,7 +418,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         case 'filter':inventoryFilter=button.dataset.filter;offsets.inventory=0;await render();return;
         case 'prev':case 'next':offsets[button.dataset.kind]=Math.max(0,offsets[button.dataset.kind]+(command==='next'?1:-1)*Number(button.dataset.size));await render();return;
         case 'plan-recipe':if($('modal').open)$('modal').close();
-        case 'recipe':recipeItem=button.dataset.key;recipePage=0;search.recipes="";navigate('recipes');await render();return;
+        case 'recipe':recipeItem=button.dataset.key;recipePage=0;recipeMode="recipes";search.recipes="";navigate('recipes');await render();return;
         case 'auto-pattern':{
           const recipe=button.dataset.recipeId, target=device, key=target+':'+recipe;
           if(autoPatterns.get(key)?.pending)return;
@@ -423,6 +432,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
           if(page==='recipes' && device===target)await render();return;
         }
         case 'recipe-clear':recipeItem="";search.recipes="";recipePage=0;await render();return;
+        case 'recipe-mode':recipeMode=button.dataset.mode;recipePage=0;await render();return;
         case 'recipe-prev':case 'recipe-next':recipePage=Math.max(0,recipePage+(command==='recipe-next'?1:-1));await render();return;
         case 'preview':await preview(button.dataset.key);return;
         case 'plan-filter':planMissingOnly=button.dataset.filter==='missing';schedulePlanSearch(0);return;
@@ -502,7 +512,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     const initial=location.hash.slice(1);page=names[initial]?initial:'inventory';document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
     try{await directory();await render();}catch(error){toast(error.message);}
   }
-  window.addEventListener('web-presentations-updated',()=>{for(const item of items.values())window.webPresentations.apply(item);for(const response of responses.values())window.webPresentations.apply(response.data);for(const value of [tasks,interfaces,editor,recipeData,planView])window.webPresentations.apply(value);});
+  window.addEventListener('web-presentations-updated',event=>{for(const item of items.values())window.webPresentations.apply(item);for(const response of responses.values())window.webPresentations.apply(response.data);for(const value of [tasks,interfaces,editor,recipeData,planView])window.webPresentations.apply(value);if(event.detail?.groupsChanged){for(const key of responses.keys())if(key.startsWith('catalog/items'))responses.delete(key);if(page==='transfers'||page==='recipes'&&!recipeItem)render();}});
   window.addEventListener('web-session',acceptSession);
   if(window.webSession)acceptSession({detail:window.webSession});
   setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting','machines','transfers'].includes(page)&&!busy)render();},4000);

@@ -56,7 +56,7 @@ async function start(port=0) {
   const sharp=require('sharp'),water=await vanilla.file('assets/minecraft/textures/blocks/water_still.png').async('nodebuffer');
   const metadata=await sharp(water).metadata();
   icons.set(keyFluid,await sharp(water).extract({left:0,top:0,width:metadata.width,height:metadata.width}).tint('#3f76e4').png().toBuffer());
-  const fixture={requests:[],tick:0,fail:false,limited:false,delay:0};
+  const fixture={requests:[],tick:0,fail:false,limited:false,delay:0,catalog:null};
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://127.0.0.1'),p=url.pathname,args=Object.fromEntries(url.searchParams);
     fixture.requests.push({method:req.method,path:p,args});
@@ -69,13 +69,30 @@ async function start(port=0) {
       if(p==='/api/v1/devices')return send({devices,diagnostics:[]});
       if(p==='/api/v1/device-types')return send({types:[{type:'factoryautomation:ae',name:'AE 网络',frontend:'ae'}]});
       if(p==='/api/v1/catalog/items'||p.endsWith('/views/inventory')){
+        if(p==='/api/v1/catalog/items' && fixture.catalog){
+          const word=(args.q || '').toLowerCase(),limit=Number(args.limit || 60),offset=Number(args.page || 0)*limit;
+          let items=fixture.catalog.filter(i=>(args.view!=='recipes'||!i.assembledTool)&&(!word||i.name.includes(word)||i.registry.includes(word))&&(!args.group||i.catalogGroup?.id===args.group));
+          items.sort((a,b)=>Number(b.name===word)-Number(a.name===word));
+          const matchedTotal=items.length;
+          if(args.grouped==='true' && !args.group){
+            const groups=new Map(),rows=[];
+            for(const item of items){
+              if(!item.catalogGroup){rows.push(item);continue;}
+              const id=item.catalogGroup.id;
+              if(groups.has(id))groups.get(id).catalogGroup.count++;
+              else {const row={...item,catalogGroup:{...item.catalogGroup,count:1}};groups.set(id,row);rows.push(row);}
+            }
+            items=rows.map(row=>row.catalogGroup?.count>1?{...row,grouped:true}:row);
+          }
+          return send({items:items.slice(offset,offset+limit),total:items.length,matchedTotal});
+        }
         const word=(args.q || '').toLowerCase(),items=materials.filter(i=>!word||i.name.includes(word)||i.registry.includes(word)||i===materials[0]&&['ljclq','luojichuliqi'].includes(word)||i.registry==='fluorine'&&word==='fu');
         return send({items,total:items.length,types:materials.length});
       }
       if(p.endsWith('/views/transfers')){
         if(fixture.delay)await new Promise(resolve=>setTimeout(resolve,fixture.delay));
         if(fixture.fail)return send({error:'forbidden'},'application/json',403);
-        const data=topology(materials.find(i=>i.key===args.key) || materials[0],p.split('/')[4],args.direction,fixture.tick++);
+        const data=topology((fixture.catalog || materials).find(i=>i.key===args.key) || materials[0],p.split('/')[4],args.direction,fixture.tick++);
         data.limited=fixture.limited;data.complete=!fixture.limited;
         return send(data);
       }

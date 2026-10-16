@@ -254,6 +254,11 @@ public class WebAuthTest {
             assertTrue(request(tls, port, "GET", "/webaccount/numbers.js", "", "").contains("window.webNumbers"));
             assertTrue(page.contains("/webaccount/transfers.js"));
             assertTrue(page.contains("/webaccount/transfers.css"));
+            assertTrue(page.contains("/webaccount/catalog-groups.js"));
+            assertTrue(page.contains("/webaccount/catalog-groups.css"));
+            assertTrue(
+                request(tls, port, "GET", "/webaccount/catalog-groups.js", "", "").contains("window.webCatalogGroups"));
+            assertTrue(request(tls, port, "GET", "/webaccount/catalog-groups.css", "", "").startsWith("HTTP/1.1 200"));
             String transfers = request(tls, port, "GET", "/webaccount/transfers.js", "", "");
             assertTrue(transfers.startsWith("HTTP/1.1 200"));
             assertTrue(transfers.contains("window.webTransfers"));

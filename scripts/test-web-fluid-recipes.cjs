@@ -7,7 +7,7 @@ const fluid=(name,registry,key)=>({key:'fluid:'+registry,presentationKey:key,reg
 const bismuth=fluid('铋等离子体','plasma.bismuth','a'.repeat(64)),zinc=fluid('锌等离子体','plasma.zinc','b'.repeat(64));
 const solid={key:'solid',name:'铋锭',registry:'fixture:bismuth',meta:0,count:'1',icon:''};
 const recipe=(product,input)=>({id:'native-'+product.registry,autoPattern:false,machine:'核聚变反应堆',kind:'machine',inputs:[],outputs:[],fluidInputs:[input],fluidOutputs:[product],eut:'98304',durationTicks:16});
-let queries=[],catalogTypes=[];
+let queries=[],queryModes=[],catalogTypes=[];
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   const json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
@@ -20,8 +20,8 @@ const server=http.createServer(async(req,res)=>{
     return json({items,total:items.length});
   }
   if(url.pathname==='/api/v1/catalog/recipes'){
-    const key=url.searchParams.get('item');queries.push(key);
-    const recipes=key===bismuth.presentationKey?[recipe(bismuth,zinc)]:key===zinc.presentationKey?[recipe(zinc,bismuth)]:[];
+    const key=url.searchParams.get('item'),uses=url.searchParams.get('mode')==='uses';queries.push(key);queryModes.push(url.searchParams.get('mode'));
+    const recipes=key===bismuth.presentationKey?[uses?recipe(zinc,bismuth):recipe(bismuth,zinc)]:key===zinc.presentationKey?[recipe(zinc,bismuth)]:[];
     return json({recipes,total:recipes.length,indexing:false});
   }
   if(url.pathname==='/api/v1/catalog/presentations')return json({items:[]});
@@ -57,10 +57,20 @@ const server=http.createServer(async(req,res)=>{
     assert.equal(queries.at(-1),zinc.presentationKey);
     await page.locator('.recipe-inputs .recipe-fluid').click();
     await page.waitForFunction(()=>document.querySelector('.detail strong')?.textContent==='铋等离子体');
+    await page.locator('[data-do="recipe-mode"][data-mode="uses"]').click();
+    await page.locator('[data-node-key="recipe:native-plasma.zinc"]').waitFor();
+    assert.equal(queries.at(-1),bismuth.presentationKey);
+    assert.equal(queryModes.at(-1),'uses');
+    assert.match(await page.locator('.recipe-products .recipe-fluid').textContent(),/锌等离子体/);
+    assert.equal(await page.locator('[data-do="recipe-mode"][data-mode="uses"]').getAttribute('aria-pressed'),'true');
     await page.screenshot({path:out+'/desktop.png'});
     await page.setViewportSize({width:390,height:844});
     await page.screenshot({path:out+'/mobile.png',fullPage:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mobile fluid recipe fits viewport');
+    await page.locator('[data-do="recipe-mode"][data-mode="recipes"]').click();
+    await page.locator('[data-node-key="recipe:native-plasma.bismuth"]').waitFor();
+    assert.equal(await page.locator('[data-do="recipe-mode"][data-mode="recipes"]').getAttribute('aria-pressed'),'true');
+    assert.ok(queryModes.includes('recipes'),'Switching back may reuse the cached production query');
     await page.locator('[data-do="recipe-clear"]').click();
     await page.locator('#search-recipes').fill('铋等离子体');
     await page.waitForFunction(()=>document.querySelectorAll('.inventory .item-card').length===1&&document.querySelector('.inventory').textContent.includes('铋等离子体'));
@@ -70,6 +80,6 @@ const server=http.createServer(async(req,res)=>{
     await page.waitForFunction(()=>document.querySelector('.detail strong')?.textContent==='铋等离子体');
     assert.ok(queries.includes(bismuth.presentationKey));
     assert.deepEqual(errors,[]);
-    console.log('PASS: inventory fluid recipe entry, pure fluid diagrams, exact fluid identity, chained ingredient navigation, fluid catalog search and mobile layout');
+    console.log('PASS: inventory fluid recipe entry, pure fluid diagrams, exact fluid identity, material uses/results, chained ingredient navigation, fluid catalog search and mobile layout');
   }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

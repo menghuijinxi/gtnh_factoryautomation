@@ -82,6 +82,60 @@ public class GregTechRecipesTest {
     }
 
     @Test
+    public void rawMaterialUsesIncludeEveryProductOnceAndKeepExactItemAndFluidIdentity() throws Exception {
+        ItemStack material = item(), product = item();
+        FluidStack gas = fluid("input_gas", 1000), liquid = fluid("product_liquid", 144);
+        GTRecipe mixed = recipe(new ItemStack[] { product }, new FluidStack[] { liquid });
+        mixed.mInputs = new ItemStack[] { material, material.copy() };
+        mixed.mFluidInputs = new FluidStack[] { gas, gas.copy() };
+        index(Collections.singletonList(mixed));
+        for (String key : new String[] { WebCatalog.key(material), WebCatalog.key(gas) }) {
+            JsonObject input = new JsonObject();
+            input.addProperty("item", key);
+            input.addProperty("mode", "uses");
+            JsonObject result = WebRecipes.query(input);
+            assertEquals(
+                1,
+                result.get("total")
+                    .getAsInt());
+            JsonObject row = result.getAsJsonArray("recipes")
+                .get(0)
+                .getAsJsonObject();
+            assertEquals(
+                1,
+                row.getAsJsonArray("outputs")
+                    .size());
+            assertEquals(
+                1,
+                row.getAsJsonArray("fluidOutputs")
+                    .size());
+            assertEquals(
+                0,
+                query(key, "", 0).get("total")
+                    .getAsInt());
+        }
+        ItemStack otherMaterial = material.copy();
+        otherMaterial.setItemDamage(1);
+        JsonObject input = new JsonObject();
+        input.addProperty("item", WebCatalog.key(otherMaterial));
+        input.addProperty("mode", "uses");
+        assertEquals(
+            0,
+            WebRecipes.query(input)
+                .get("total")
+                .getAsInt());
+        FluidStack variant = gas.copy();
+        variant.tag = new NBTTagCompound();
+        variant.tag.setString("variant", "different");
+        input.addProperty("item", WebCatalog.key(variant));
+        assertEquals(
+            0,
+            WebRecipes.query(input)
+                .get("total")
+                .getAsInt());
+    }
+
+    @Test
     public void pureFluidFusionRecipeIsQueryableFromInventoryAndCatalogWithAllNativeIngredients() throws Exception {
         FluidStack bismuth = fluid("bismuth_plasma", 144), first = fluid("first_plasma", 72),
             second = fluid("second_plasma", 72);

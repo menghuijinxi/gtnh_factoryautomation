@@ -103,6 +103,12 @@ public final class WebPresentation implements AutoCloseable {
         PresentationCache.Entry image = selectedImage(player, key);
         item.addProperty("icon", image == null ? "" : "/api/v1/icons/" + image.image);
         item.addProperty("presentationRevision", (image == null ? "" : image.image) + "-" + entry.data.textHash);
+        if (!entry.data.groupId.isEmpty()) {
+            JsonObject group = new JsonObject();
+            group.addProperty("id", entry.data.groupId);
+            group.addProperty("name", entry.data.groupName);
+            item.add("catalogGroup", group);
+        }
         // These are server catalog fields, not request strings: item metadata is a JSON number.
         String registry = item.has("registry") ? item.get("registry")
             .getAsString() : "";

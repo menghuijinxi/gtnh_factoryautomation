@@ -215,6 +215,27 @@ public class AeWebAccessTest {
     }
 
     @Test
+    public void adjacentNetworkDiscoveryRespectsExplicitWebRestrictionsAndNativeReadPermission() throws Exception {
+        assertTrue(AeWebTransfers.discoverable(grid, tile, user));
+        tile.enabled = false;
+        assertFalse(AeWebTransfers.discoverable(grid, tile, user));
+        tile.enabled = true;
+        tile.team = "different-team";
+        assertFalse(AeWebTransfers.discoverable(grid, tile, user));
+        AeWebServer.tiles.clear();
+        assertTrue(AeWebTransfers.discoverable(grid, tile, user));
+        secure();
+        assertFalse(AeWebTransfers.discoverable(grid, tile, user));
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT));
+        assertTrue(AeWebTransfers.discoverable(grid, tile, user));
+        field(SecurityCache.class, "startupTicks").setInt(security, 19);
+        assertFalse(AeWebTransfers.discoverable(grid, tile, user));
+        field(SecurityCache.class, "startupTicks").setInt(security, 20);
+        secure();
+        assertFalse(AeWebTransfers.discoverable(grid, tile, user));
+    }
+
+    @Test
     public void transferGraphUsesTheExistingReadPermissionAndRejectsOldAccessAfterRevocation() throws Exception {
         JsonObject input = new JsonObject();
         input.addProperty(
