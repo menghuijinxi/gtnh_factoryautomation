@@ -309,6 +309,7 @@ public final class WebPresentation implements AutoCloseable {
                             current.task = null;
                             current.textTask = null;
                             current.textCursor = 0;
+                            current.fluidTextCursor = 0;
                             if (!closed && providers.get(player) == current) {
                                 JsonObject result = new JsonObject();
                                 result.addProperty("enabled", enabled);
@@ -519,6 +520,7 @@ public final class WebPresentation implements AutoCloseable {
         if (!provider.textSync) return false;
         if (provider.textTask != null && provider.textTask.expires < now) {
             provider.textCursor = provider.textTask.start;
+            provider.fluidTextCursor = provider.textTask.fluidStart;
             provider.textTask = null;
         }
         if (provider.textTask != null) {
@@ -532,11 +534,18 @@ public final class WebPresentation implements AutoCloseable {
             reply.addProperty("textToken", provider.textTask.token);
             return true;
         }
-        TextTask batch = new TextTask(provider.textCursor);
+        TextTask batch = new TextTask(provider.textCursor, provider.fluidTextCursor);
         JsonArray descriptors = new JsonArray();
         int size = 0, inspected = 0;
-        while (provider.textCursor < WebCatalog.presentationCount() && descriptors.size() < 32 && inspected++ < 64) {
-            String key = WebCatalog.presentationKeyAt(provider.textCursor++);
+        while ((provider.textCursor < WebCatalog.presentationCount()
+            || provider.fluidTextCursor < WebCatalog.fluidPresentationCount()) && descriptors.size() < 32
+            && inspected++ < 64) {
+            // Reserve half a batch for fluids so a large item catalog cannot delay every gas name.
+            boolean fluid = provider.fluidTextCursor < WebCatalog.fluidPresentationCount()
+                && (descriptors.size() < 16 || provider.textCursor >= WebCatalog.presentationCount());
+            String key = fluid ? WebCatalog.fluidPresentationKeyAt(provider.fluidTextCursor++)
+                : WebCatalog.presentationKeyAt(provider.textCursor++);
+            if (!fluid && WebCatalog.isFluid(key)) continue;
             if (WebCatalog.isRecipeCategory(key) && !provider.recipeCategories) continue;
             if (WebCatalog.isResource(key) && !provider.aeResources) continue;
             if (!WebCatalog.presentationPublic(key) && !allowed(provider.player, key, now)) continue;
@@ -546,7 +555,8 @@ public final class WebPresentation implements AutoCloseable {
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             if (length > 6000) continue;
             if (size + length > 7000) {
-                provider.textCursor--;
+                if (fluid) provider.fluidTextCursor--;
+                else provider.textCursor--;
                 break;
             }
             size += length;
@@ -664,6 +674,7 @@ public final class WebPresentation implements AutoCloseable {
         Task task;
         TextTask textTask;
         int textCursor;
+        int fluidTextCursor;
         long textTrafficTime;
         int textTraffic;
         boolean preferText;
@@ -687,10 +698,12 @@ public final class WebPresentation implements AutoCloseable {
             .toString();
         final long expires = System.currentTimeMillis() + 120000;
         final int start;
+        final int fluidStart;
         final Set<String> keys = new HashSet<>();
 
-        TextTask(int start) {
+        TextTask(int start, int fluidStart) {
             this.start = start;
+            this.fluidStart = fluidStart;
         }
     }
 

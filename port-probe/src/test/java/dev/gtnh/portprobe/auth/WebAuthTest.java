@@ -252,6 +252,16 @@ public class WebAuthTest {
             assertTrue(request(tls, port, "GET", "/webaccount/morphdom.js", "", "").contains("morphdom"));
             assertTrue(page.contains("/webaccount/numbers.js"));
             assertTrue(request(tls, port, "GET", "/webaccount/numbers.js", "", "").contains("window.webNumbers"));
+            assertTrue(page.contains("/webaccount/transfers.js"));
+            assertTrue(page.contains("/webaccount/transfers.css"));
+            String transfers = request(tls, port, "GET", "/webaccount/transfers.js", "", "");
+            assertTrue(transfers.startsWith("HTTP/1.1 200"));
+            assertTrue(transfers.contains("window.webTransfers"));
+            assertEquals("no-store", header(transfers, "Cache-Control"));
+            String transferStyle = request(tls, port, "GET", "/webaccount/transfers.css", "", "");
+            assertTrue(transferStyle.startsWith("HTTP/1.1 200"));
+            assertTrue(transferStyle.contains(".transfer-workspace"));
+            assertEquals("no-store", header(transferStyle, "Cache-Control"));
             assertTrue(
                 illustration.split("\r\n\r\n", 2)[1].substring(0, 8)
                     .contains("PNG"));

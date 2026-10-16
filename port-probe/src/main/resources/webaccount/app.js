@@ -6,6 +6,8 @@
   const errors = {forbidden:"当前账号没有访问这个设备的权限。",web_busy:"服务器忙，请稍后重试。",device_unavailable:"设备暂时不可用。",plan_expired:"合成预览已失效，请重新计算。",cpu_unavailable:"CPU 不可用，请重新预览或选择其他 CPU。",calculation_failed:"AE 无法完成这次合成计算。",plan_not_ready:"请等待预览计算完成。",submit_failed:"AE 未接收任务，库存可能已变化。",slot_changed:"接口槽位内容已变化，请重新加载后再编码。",overwrite_required:"覆盖样板前需要确认，并重新加载槽位。",invalid_or_missing_pattern:"配方无效，或网络没有空白样板／供能不足。",invalid_pattern:"样板的数量或槽位超出原生终端限制。",interface_unavailable:"接口已断开或不再可用。",login_required:"登录已失效，请重新登录。",request_expired:"请求已过期，请重试。",item_not_found:"这件物品尚未被服务器索引。",order_log_unavailable:"订单记录服务不可用，未提交合成。",unsupported_fluid_pattern:"首版流体样板只读，请使用游戏内终端编辑。",unsupported_resource_pattern:"含其他资源的样板当前只读，请使用游戏内终端编辑。"};
   Object.assign(errors,{recipe_expired:"配方索引已更新，请刷新配方页面后重试。",unsupported_auto_recipe:"这类配方暂不能由原生装配设备自动执行。",no_matching_pattern_target:"未找到连接合适机器的接口或装配设备，未创建样板。请检查接口连接、机器配方类型、成型状态、电压、电路／模具配置；流体配方需要支持流体的接口。",pattern_interfaces_full:"匹配设备的样板槽位已满，无法继续安装样板容量卡（已达上限、升级槽已满或设备不支持），或奥术知识核心存在冲突配方。请增加合适的接口或清理槽位。",pattern_capacity_card_missing:"接口样板槽位已满，ME 网络中的样板容量卡不足或供能不足，未创建样板。请补充样板容量卡并检查网络供能后重试。",pattern_capacity_install_failed:"接口未能启用新增样板容量，未创建样板，已尝试退回空白样板和容量卡。请检查接口的升级槽。",recipe_output_changed:"选取的材料无法生成此配方产物，未创建样板。",random_recipe_output:"该产物为概率输出，不能作为自动合成的完成条件。",machine_scan_limit:"已加载机器或接口过多，请缩小网络后重试。",arcane_unavailable:"服务器未安装神秘能源的奥术装配功能。",arcane_research_required:"账号尚未完成这个奥术配方的研究，或材料不匹配。",arcane_core_missing:"请先在奥术装配室中安装知识核心。",interface_write_failed:"接口未接收样板，请检查机器连接和槽位。"});
   const autoPatterns=new Map();
+  names.transfers="网络诊断";
+  errors.unsupported_transfer_resource="网络诊断目前支持物品和流体，请选择相应材料。";
   Object.assign(errors,{
     pattern_target_unformed:"发现了对应机器，但多方块结构尚未成型，请检查结构后重试。",
     pattern_target_mode_mismatch:"对应机器当前模式不匹配。精密配方需要精密模式，普通组装配方需要组装模式；请在游戏内切换模式后重试。",
@@ -69,7 +71,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   function toast(message) {$('toast').textContent = message; $('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,5500);}
   async function api(path, params, action=false) {
     if(!action && params) path += "?" + new URLSearchParams(params);
-    const cached=responses.get(path), ttl=path.includes('/views/tasks')||path.includes('/views/inventory')||path.includes('/views/state')||path.startsWith('devices/overview')?1200:path.includes('/views/plan')?0:10000;
+    const cached=responses.get(path), ttl=path.includes('/views/tasks')||path.includes('/views/inventory')||path.includes('/views/state')||path.includes('/views/transfers')||path.startsWith('devices/overview')?1200:path.includes('/views/plan')?0:10000;
     if(!action && cached && Date.now()-cached.at<ttl)return cached.data;
     if(!action && requests.has(path))return requests.get(path);
     const opts={credentials:"same-origin",cache:"no-store"};
@@ -92,7 +94,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   function pagination(total,kind,size) {return `<div class="pagination"><span>共 ${number(total)} 项 · ${Math.floor(offsets[kind]/size)+1} 页</span><div><button data-do="prev" data-kind="${kind}" data-size="${size}" ${offsets[kind]===0 ? "disabled" : ""}>上一页</button><button data-do="next" data-kind="${kind}" data-size="${size}" ${offsets[kind]+size>=total ? "disabled" : ""}>下一页</button></div></div>`;}
   function details(item, mode="inventory") {
     if(!item) return `<aside class="panel detail"><h3>物品详情</h3><p class="muted small">选择物品查看详情、配方或合成链。</p></aside>`;
-    return `<aside class="panel detail detail-${mode}"><div class="detail-item" ${presentationTitle(item,mode==="inventory"?"库存数量":"数量")} title="${esc(itemTooltip(item,mode==="inventory"?"库存数量":"数量"))}">${icon(item)}<div><strong>${presentationName(item)}</strong><small>${esc(item.registry)}</small></div></div><table class="properties"><tr class="stock-property"><td>库存数量</td><td>${number(item.count)}</td></tr><tr><td>可合成</td><td>${item.craftable?'<span class="badge">可合成</span>':'<span class="muted">不可合成</span>'}</td></tr><tr><td>模组</td><td>${esc(item.mod || (item.fluid ? "流体" : ""))}</td></tr><tr><td>物品类型</td><td>${esc(item.resourceType==='essentia'?'源质':item.resourceTypeName || (item.fluid?'流体':'物品'))}</td></tr><tr><td>注册名</td><td>${esc(item.registry)}${item.meta==null?'':':'+esc(item.meta)}</td></tr>${item.tagged ? `<tr><td>NBT 变体</td><td>${esc(item.variant)}</td></tr>` : ""}</table>${mode==="inventory" ? `<label for="craft-amount">合成数量</label><div class="quantity-input"><button data-do="amount" data-delta="-1" aria-label="减少合成数量">−</button><input id="craft-amount" type="number" min="1" max="1000000000" value="${esc(amounts.get(item.key) ?? '1')}"><button data-do="amount" data-delta="1" aria-label="增加合成数量">+</button></div><button class="primary" data-do="preview" data-key="${esc(item.key)}" ${!item.craftable || !currentDevice()?.canCraft ? "disabled" : ""}>预览合成</button>` : ""}<button class="secondary" data-do="recipe" data-key="${esc(item.key)}">查看配方</button><button class="detail-chain-link" data-do="chain" data-key="${esc(item.key)}" data-task="${esc(mode==="task" ? selectedTask : "")}">查看合成链 →</button>${mode==="inventory" ? '<div class="notice"><strong>合成产物留在当前 ME 网络中。</strong><p>合成完成后，产物将存储在该网络的存储设备内。</p></div>' : ''}</aside>`;
+    return `<aside class="panel detail detail-${mode}"><div class="detail-item" ${presentationTitle(item,mode==="inventory"?"库存数量":"数量")} title="${esc(itemTooltip(item,mode==="inventory"?"库存数量":"数量"))}">${icon(item)}<div><strong>${presentationName(item)}</strong><small>${esc(item.registry)}</small></div></div><table class="properties"><tr class="stock-property"><td>库存数量</td><td>${number(item.count)}</td></tr><tr><td>可合成</td><td>${item.craftable?'<span class="badge">可合成</span>':'<span class="muted">不可合成</span>'}</td></tr><tr><td>模组</td><td>${esc(item.mod || (item.fluid ? "流体" : ""))}</td></tr><tr><td>物品类型</td><td>${esc(item.resourceType==='essentia'?'源质':item.resourceTypeName || (item.fluid?'流体':'物品'))}</td></tr><tr><td>注册名</td><td>${esc(item.registry)}${item.meta==null?'':':'+esc(item.meta)}</td></tr>${item.tagged ? `<tr><td>NBT 变体</td><td>${esc(item.variant)}</td></tr>` : ""}</table>${mode==="inventory" ? `<label for="craft-amount">合成数量</label><div class="quantity-input"><button data-do="amount" data-delta="-1" aria-label="减少合成数量">−</button><input id="craft-amount" type="number" min="1" max="1000000000" value="${esc(amounts.get(item.key) ?? '1')}"><button data-do="amount" data-delta="1" aria-label="增加合成数量">+</button></div><button class="primary" data-do="preview" data-key="${esc(item.key)}" ${!item.craftable || !currentDevice()?.canCraft ? "disabled" : ""}>预览合成</button>` : ""}<button class="secondary" data-do="recipe" data-key="${esc(item.key)}">查看配方</button>${!item.resourceType?`<button class="secondary" data-do="transfers" data-key="${esc(item.key)}">诊断网络传输</button>`:''}<button class="detail-chain-link" data-do="chain" data-key="${esc(item.key)}" data-task="${esc(mode==="task" ? selectedTask : "")}">查看合成链 →</button>${mode==="inventory" ? '<div class="notice"><strong>合成产物留在当前 ME 网络中。</strong><p>合成完成后，产物将存储在该网络的存储设备内。</p></div>' : ''}</aside>`;
   }
   function currentDevice() {return devices.find(d=>d.id===device);}
   function syncNavigation() {
@@ -136,12 +138,14 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
       getNodeKey:node=>node.id || (node.dataset?.provider?'provider:'+node.dataset.provider:node.dataset?.nodeKey),
       onBeforeElUpdated:(from,to)=>{
         if(from.id==="chain-viewport" && from.dataset.layout===to.dataset.layout)return false;
+        if(from.id==="transfer-viewport" && from.dataset.layout===to.dataset.layout)return false;
         if(from.isEqualNode(to))return false;
         if(from===document.activeElement && /^(INPUT|TEXTAREA)$/.test(from.tagName)) {to.value=from.value;to.setAttribute('value',from.value);}
         return true;
       }
     });
     if(page!=="chain")window.webChainGraph.destroy();
+    if(page!=="transfers")window.webTransfers.leave();
     scrolls.forEach(([el,top,left])=>{if(el.isConnected){el.scrollTop=top;el.scrollLeft=left;}});
     if(id && $(id) && samePage){$(id).focus({preventScroll:true});try{$(id).setSelectionRange(start,end);}catch{}}
     renderedPage=snapshotKey();pageSnapshots.set(renderedPage,html);window.webPresentations.scan();watchPicker();
@@ -177,6 +181,10 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
       } else if(page==="patterns" || page==="expanded") await renderEditor(stamp);
       else if(page==="crafting") await renderTasks(stamp);
       else if(page==="chain") await renderChain(stamp);
+      else if(page==="transfers") await window.webTransfers.render({
+        device,api,view,esc,icon,presentationName,number,replace:replaceContent,render,fresh:()=>responses.clear(),
+        current:()=>stamp===epoch && page==="transfers" && !!session?.authenticated
+      });
       else if(page==="recipes") await renderRecipes(stamp);
       else if(page==="device") await renderDevice(stamp);
       else if(page==="machines") await renderMachines(stamp);
@@ -427,6 +435,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         case 'pause':case 'cancel':if(command==='cancel'&&!confirm('确定取消这项合成任务？'))return;await action(command,{id:button.dataset.id,craftingId:button.dataset.craftingId});await render();return;
         case 'chain':case 'plan-chain':chain={key:button.dataset.key,task:command==='plan-chain'?planId:button.dataset.task || '',mode:command==='plan-chain'||button.dataset.task?'actual':'patterns'};if($('modal').open)$('modal').close();navigate('chain');await render();return;
         case 'recenter':chain.key=button.dataset.key;await render();return;
+        case 'transfers':window.webTransfers.select(button.dataset.key);navigate('transfers');await render();return;
         case 'expand-chain':chainDepth[button.dataset.direction]=Math.min(2,chainDepth[button.dataset.direction]+1);await render();return;
         case 'center-chain':window.webChainGraph.center();return;
         case 'chain-fit':window.webChainGraph.fit();return;
@@ -496,6 +505,6 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   window.addEventListener('web-presentations-updated',()=>{for(const item of items.values())window.webPresentations.apply(item);for(const response of responses.values())window.webPresentations.apply(response.data);for(const value of [tasks,interfaces,editor,recipeData,planView])window.webPresentations.apply(value);});
   window.addEventListener('web-session',acceptSession);
   if(window.webSession)acceptSession({detail:window.webSession});
-  setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting','machines'].includes(page)&&!busy)render();},4000);
+  setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting','machines','transfers'].includes(page)&&!busy)render();},4000);
   setInterval(()=>{if(!document.hidden&&session?.authenticated&&!busy)directory().catch(error=>toast(error.message));},15000);
 })();

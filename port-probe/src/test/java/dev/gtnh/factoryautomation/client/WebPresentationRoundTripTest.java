@@ -29,6 +29,8 @@ import dev.gtnh.portprobe.api.web.WebCatalog;
 import dev.gtnh.portprobe.api.web.WebPresentation;
 import dev.gtnh.portprobe.api.web.WebPresentationTest;
 import dev.gtnh.webaccount.PresentationData;
+import gregtech.api.interfaces.IOreMaterial;
+import gregtech.common.fluid.GTFluidBuilder;
 
 /** Exercise the actual client scheduler, server demand queue, disk cache and authorized webpage lookup. */
 public class WebPresentationRoundTripTest {
@@ -45,6 +47,115 @@ public class WebPresentationRoundTripTest {
     public void stop() {
         WebPresentation.stop();
         WebCatalog.clear();
+    }
+
+    @Test
+    public void gasNamesReachSearchWithoutWaitingForTheItemCatalog() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        WebPresentation.start(
+            temporary.getRoot()
+                .toPath());
+        long deadline = System.currentTimeMillis() + 5000;
+        while (command(player, connection, "{\"action\":\"hello\"}").has("error")) {
+            assertTrue(System.currentTimeMillis() < deadline);
+            Thread.sleep(5);
+        }
+        command(player, connection, "{\"action\":\"toggle\",\"enabled\":true}");
+        command(player, connection, "{\"action\":\"hello\",\"textSync\":true}");
+        net.minecraft.item.Item item = new net.minecraft.item.Item().setHasSubtypes(true);
+        java.lang.reflect.Method register = net.minecraft.item.Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        register.invoke(net.minecraft.item.Item.itemRegistry, 31987, "gas_search:backlog_" + UUID.randomUUID(), item);
+        for (int i = 0; i < 256; i++) WebCatalog.key(new net.minecraft.item.ItemStack(item, 1, i));
+        boolean[] clientLanguage = { false };
+        IOreMaterial material = (IOreMaterial) java.lang.reflect.Proxy.newProxyInstance(
+            getClass().getClassLoader(),
+            new Class<?>[] { IOreMaterial.class },
+            (proxy, method, args) -> {
+                if (method.getName()
+                    .equals("getDefaultLocalName")) return "Fluorine";
+                if (method.getName()
+                    .equals("getLocalizedName")) return clientLanguage[0] ? "\u6c1f" : "Fluorine";
+                throw new UnsupportedOperationException(method.getName());
+            });
+        Fluid gas = (Fluid) new GTFluidBuilder("fluorine_search_" + UUID.randomUUID()).withDefaultLocalName("Fluorine")
+            .withStateAndTemperature(gregtech.api.enums.FluidState.GAS, 300)
+            .build();
+        ((gregtech.common.fluid.GTFluid) gas).addLocalizedName(material);
+        gas.setGaseous(true);
+        FluidRegistry.registerFluid(gas);
+        FluidStack stack = new FluidStack(gas, 1000);
+        String key = WebCatalog.key(stack);
+        JsonObject descriptor = WebCatalog.presentationTask(key);
+        JsonObject search = new JsonObject();
+        search.addProperty("type", "all");
+        search.addProperty("q", "fluorine");
+        assertEquals(
+            1,
+            WebCatalog.search(search)
+                .get("total")
+                .getAsInt());
+        search.addProperty("q", "\u6c1f");
+        assertEquals(
+            0,
+            WebCatalog.search(search)
+                .get("total")
+                .getAsInt());
+        clientLanguage[0] = true;
+        assertEquals("\u6c1f", new NativePresentationText(descriptor).data.name);
+        clientLanguage[0] = false;
+        JsonObject batch = command(player, connection, "{\"action\":\"poll\"}");
+        JsonArray rows = new JsonArray();
+        boolean includedGas = false;
+        for (com.google.gson.JsonElement value : batch.getAsJsonArray("texts")) {
+            JsonObject task = value.getAsJsonObject();
+            if (!task.has("fluid")) continue;
+            includedGas = true;
+            clientLanguage[0] = true;
+            PresentationData text = new NativePresentationText(task).data;
+            clientLanguage[0] = false;
+            JsonObject row = text.json();
+            row.add("presentationKey", task.get("presentationKey"));
+            row.addProperty("textHash", text.textHash);
+            rows.add(row);
+        }
+        assertTrue("Gas text must not wait behind every ordinary item", includedGas);
+        JsonObject upload = new JsonObject();
+        upload.addProperty("action", "texts");
+        upload.add("token", batch.get("textToken"));
+        CompletableFuture<String> received = new CompletableFuture<>();
+        WebPresentation.gameRequest(
+            player,
+            connection,
+            upload.toString(),
+            rows.toString()
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            received::complete);
+        assertFalse(
+            new JsonParser().parse(received.get(5, TimeUnit.SECONDS))
+                .getAsJsonObject()
+                .has("error"));
+        WebPresentation.enter(player);
+        try {
+            for (String query : new String[] { "\u6c1f", "fu", "fluorine" }) {
+                JsonObject input = new JsonObject();
+                input.addProperty("type", "all");
+                input.addProperty("q", query);
+                JsonArray results = WebCatalog.search(input)
+                    .getAsJsonArray("items");
+                assertEquals(query, 1, results.size());
+                assertEquals(
+                    key,
+                    results.get(0)
+                        .getAsJsonObject()
+                        .get("presentationKey")
+                        .getAsString());
+            }
+        } finally {
+            WebPresentation.leave();
+        }
     }
 
     @Test

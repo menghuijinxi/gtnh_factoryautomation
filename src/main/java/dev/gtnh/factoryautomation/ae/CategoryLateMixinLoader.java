@@ -40,6 +40,10 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
             mixins.add("MixinPartExportBus");
             mixins.add("MixinPartImportBus");
             mixins.add("MixinPartStorageBus");
+            mixins.add("MixinTransferStorage");
+            mixins.add("MixinTransferExport");
+            mixins.add("MixinTransferImport");
+            if (loadedMods.contains("ae2fc")) mixins.add("MixinTransferFluidImport");
             mixins.add("MixinCellInventoryHandler");
             mixins.add("MixinItemViewCell");
             mixins.add("MixinWirelessProxy");

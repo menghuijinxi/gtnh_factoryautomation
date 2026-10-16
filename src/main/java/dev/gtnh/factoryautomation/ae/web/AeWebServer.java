@@ -302,6 +302,8 @@ public final class AeWebServer implements WebDeviceProvider {
                 return AeWebOrders.plan(user, tile, parameters);
             case "chain":
                 return AeWebChain.view(user, tile, parameters);
+            case "transfers":
+                return AeWebTransfers.view(user, tile, parameters);
             case "interfaces":
                 return AeWebPatterns.interfaces(tile, parameters);
             case "pattern":

@@ -134,6 +134,7 @@ const materialStates=page=>page.locator('.task-material-card').evaluateAll(cards
       if(name==='expanded')assert.equal(await page.locator('#slot-count').inputValue(),'25','Responsive refresh loses edited quantity');
       await page.setViewportSize({width:2560,height:1325});await page.waitForTimeout(600);
       data=await measure(page);results.push({page:name,size:'2560x1325',...data});
+      fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify(results,null,2));
       assert.ok(data.document<=1327,name+' overflows a zoomed-out desktop');
       if(data.picker){
         assert.ok(data.content.bottom-data.picker.bottom<28,'Tall window leaves an empty footer');

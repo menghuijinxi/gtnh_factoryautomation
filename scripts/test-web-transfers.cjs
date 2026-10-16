@@ -1,0 +1,100 @@
+"use strict";
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright'),{start}=require('./research/PreviewNetworkDiagnostics.cjs');
+const output=path.resolve('build/verification/network-diagnostics');
+fs.mkdirSync(output,{recursive:true});
+(async()=>{
+  const {server,fixture,url,materials}=await start();
+  let browser;
+  try{
+    browser=await chromium.launch({headless:true,channel:'msedge'});
+    const page=await browser.newPage({viewport:{width:1600,height:1000}}),failures=[];
+    page.on('pageerror',error=>failures.push(error.message));
+    const settled=()=>page.locator('#content[data-page="transfers"][aria-busy="false"]').waitFor();
+    await page.goto(url+'/#transfers');
+    await page.locator('.transfer-node').first().waitFor();await settled();
+    assert.equal(await page.locator('.transfer-node').count(),6);
+    assert.equal(await page.locator('.transfer-paths g[data-transfer-edge]').count(),6);
+    assert.equal(await page.locator('.transfer-paths g.observed').count(),4);
+    assert.equal(await page.locator('.transfer-paths g.conditional').count(),1);
+    assert.equal(await page.locator('.transfer-paths g.blocked').count(),1);
+    await page.screenshot({path:path.join(output,'desktop.png'),fullPage:true});
+    assert.ok(await page.locator('.transfer-map').evaluate(el=>el.clientHeight)>650,'Graph should use the available height');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.locator('[data-transfer="zoom-in"]').click();await page.waitForTimeout(220);
+    const scale=await page.locator('#transfer-scale').textContent();
+    await page.locator('.transfer-paths [data-transfer-edge="main-circuits"] rect').click();
+    await settled();
+    assert.match(await page.locator('.transfer-inspector').textContent(),/设备坐标/);
+    assert.equal(await page.locator('#transfer-scale').textContent(),scale,'Inspecting a route must preserve zoom');
+    await page.waitForTimeout(4200);await settled();
+    assert.equal(await page.locator('#transfer-scale').textContent(),scale,'Polling must preserve zoom');
+    await page.locator('#transfer-search').fill('ljclq');
+    await page.waitForFunction(()=>document.querySelectorAll('[data-transfer-material]').length===1);
+    assert.equal(await page.locator('#transfer-search').inputValue(),'ljclq');
+    await page.locator('#transfer-search').fill('');
+    await page.waitForFunction(()=>document.querySelectorAll('[data-transfer-material]').length===3);
+    for(const query of ['氟','fu','fluorine']){
+      const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/catalog/items'&&new URL(r.url()).searchParams.get('q')===query);
+      await page.locator('#transfer-search').fill(query);
+      await response;
+      await page.waitForFunction(()=>document.querySelectorAll('[data-transfer-material]').length===1&&document.querySelector('[data-transfer-material] strong')?.textContent==='氟');
+      const request=fixture.requests.filter(r=>r.path==='/api/v1/catalog/items').at(-1);
+      assert.equal(request.args.q,query);assert.equal(request.args.type,'all');
+    }
+    await page.locator(`[data-transfer-material="${materials[2].key}"]`).click();await settled();
+    assert.match(await page.locator('.transfer-selected-material').textContent(),/氟/);
+    assert.match(await page.locator('.transfer-edge-count').first().textContent(),/mB/);
+    await page.locator('#transfer-search').fill('');
+    await page.waitForFunction(()=>document.querySelectorAll('[data-transfer-material]').length===3);
+    await page.locator('[data-transfer-mode="observed"]').click();await settled();
+    assert.equal(await page.locator('.transfer-paths g[data-transfer-edge]').count(),4);
+    await page.locator('[data-transfer-mode="all"]').click();await settled();
+    await page.locator(`[data-transfer-material="${materials[1].key}"]`).click();await settled();
+    assert.match(await page.locator('.transfer-selected-material').textContent(),/水/);
+    assert.match(await page.locator('.transfer-edge-count').first().textContent(),/mB/);
+    await page.locator('#transfer-direction').selectOption('in');await settled();
+    assert.equal(fixture.requests.filter(r=>r.path.endsWith('/views/transfers')).at(-1).args.direction,'in');
+    await page.locator('#transfer-direction').selectOption('out');await settled();
+    const downloadPromise=page.waitForEvent('download');
+    await page.locator('[data-transfer="download"]').click();
+    const download=await downloadPromise;await download.saveAs(path.join(output,'diagnostic.json'));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(output,'diagnostic.json'),'utf8')).resource.key,materials[1].key);
+    fixture.limited=true;
+    await page.locator('[data-transfer="refresh"]').click();await settled();
+    assert.match(await page.locator('.transfer-notice').first().textContent(),/结果不完整/);
+    fixture.limited=false;
+    await page.locator('#networks').selectOption('diagnostic-circuits');await settled();
+    assert.ok(await page.locator('.transfer-node.root').textContent().then(t=>t.includes('电路生产网络')));
+    await page.locator('#networks').selectOption('diagnostic-main');await settled();
+    for(const size of [{width:1440,height:900},{width:2560,height:1440},{width:390,height:844}]){
+      await page.setViewportSize(size);await page.waitForTimeout(180);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal overflow at '+size.width);
+      await page.locator('[data-transfer="fit"]').click();await page.waitForTimeout(220);
+      assert.ok(await page.locator('.transfer-node').evaluateAll(nodes=>nodes.every(n=>{const r=n.getBoundingClientRect();return r.width>0&&r.height>0;})));
+      await page.screenshot({path:path.join(output,`graph-${size.width}.png`),fullPage:true});
+    }
+    fixture.fail=true;
+    await page.locator('[data-transfer="refresh"]').click();await settled();
+    assert.equal(await page.locator('.transfer-node').count(),0,'Revoked permission must clear cached graph');
+    assert.match(await page.locator('.transfer-empty-page').textContent(),/没有访问/);
+    fixture.fail=false;
+    await page.locator('.transfer-empty-page [data-transfer="refresh"]').click();await settled();
+    assert.ok(await page.locator('.transfer-node').count()>0,'Recovery should reload the graph');
+    await page.locator('.sidebar [data-page="recipes"]').click();
+    for(const query of ['氟','fu','fluorine']){
+      const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/catalog/items'&&new URL(r.url()).searchParams.get('q')===query);
+      await page.locator('#search-recipes').fill(query);
+      await response;
+      await page.waitForFunction(()=>document.querySelectorAll('.inventory .item-card').length===1&&document.querySelector('.inventory .item-card')?.textContent.includes('氟'));
+      const request=fixture.requests.filter(r=>r.path==='/api/v1/catalog/items').at(-1);
+      assert.equal(request.args.q,query);assert.equal(request.args.type,'all');
+    }
+    await page.locator('.sidebar [data-page="inventory"]').click();
+    await page.locator('[data-do="transfers"]').first().click();await settled();
+    assert.equal(await page.locator('.transfer-selected-material strong').textContent(),'逻辑处理器');
+    assert.deepEqual(failures,[]);
+    assert.ok(fixture.requests.every(r=>r.method==='GET'),'Read-only diagnostic must not submit game actions');
+    console.log('Network diagnostics browser checks passed; screenshots: '+output);
+  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
+})().catch(error=>{console.error(error);process.exitCode=1;});

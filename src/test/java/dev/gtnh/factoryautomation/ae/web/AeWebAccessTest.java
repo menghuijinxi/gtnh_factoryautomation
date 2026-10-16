@@ -158,6 +158,12 @@ public class AeWebAccessTest {
         });
         grid = proxy(IGrid.class, (method, args) -> {
             if (method.equals("getId")) return gridId;
+            if (method.equals("getMachinesClasses"))
+                return proxy(appeng.api.util.IReadOnlyCollection.class, (name, values) -> {
+                    if (name.equals("iterator")) return java.util.Collections.emptyList()
+                        .iterator();
+                    throw new AssertionError(name);
+                });
             if (method.equals("getCache")) {
                 if (args[0] == ISecurityGrid.class) return security;
                 if (args[0] == IPathingGrid.class) return pathing;
@@ -206,6 +212,39 @@ public class AeWebAccessTest {
             1,
             web.devices(other)
                 .size());
+    }
+
+    @Test
+    public void transferGraphUsesTheExistingReadPermissionAndRejectsOldAccessAfterRevocation() throws Exception {
+        JsonObject input = new JsonObject();
+        input.addProperty(
+            "key",
+            AeWebServer.describe(appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(1)), 1)
+                .get("key")
+                .getAsString());
+        JsonObject graph = web.view(user, tile.id.toString(), "transfers", input);
+        assertEquals(
+            1,
+            graph.getAsJsonArray("nodes")
+                .size());
+        assertEquals(
+            0,
+            graph.getAsJsonArray("edges")
+                .size());
+        secure();
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT));
+        assertEquals(
+            1,
+            web.view(user, tile.id.toString(), "transfers", input)
+                .get("networkCount")
+                .getAsInt());
+        permissions.clear();
+        try {
+            web.view(user, tile.id.toString(), "transfers", input);
+            fail("Revoked permissions must reject an old device id");
+        } catch (WebFailure expected) {
+            assertEquals("forbidden", expected.getMessage());
+        }
     }
 
     @Test

@@ -153,6 +153,8 @@ public final class BlueprintState {
                 // This is the player's rendering preference. Beam visibility, color and alignment belong to the
                 // machine.
                 settings.setBoolean("realism", laser.realism);
+            } else if (BlueprintStructureTiles.supports(block, meta, tile)) {
+                BlueprintStructureTiles.capture(block, meta, tile, settings, player);
             } else if (tile instanceof TileNetworkAccessPoint point) {
                 settings.setString("adapter", "accessPoint");
                 settings.setInteger(
@@ -390,6 +392,8 @@ public final class BlueprintState {
             if (!(tile instanceof RenderingTileEntityLaser laser) || !(tile.getBlockType() instanceof BlockLaser))
                 throw new IllegalArgumentException("factoryautomation.blueprint.placement");
             laser.realism = settings.getBoolean("realism");
+        } else if (BlueprintStructureTiles.supports(tile.getBlockType(), tile.getBlockMetadata(), tile)) {
+            BlueprintStructureTiles.apply(tile, settings, player);
         } else if (tile instanceof TileNetworkAccessPoint point) {
             point.restoreBlueprint(
                 NetworkDirectory.parseId(settings.getString("network")),
@@ -460,6 +464,7 @@ public final class BlueprintState {
 
     public static boolean restored(BlueprintData.Cell expected, BlueprintData.Cell actual) {
         if (!same(expected, actual)) return false;
+        if (!BlueprintStructureTiles.restored(expected.settings, actual.settings)) return false;
         if (!BlueprintTecTech.restored(expected.settings, actual.settings)) return false;
         if ("laserPlate".equals(expected.settings.getString("adapter"))
             && (!"laserPlate".equals(actual.settings.getString("adapter"))

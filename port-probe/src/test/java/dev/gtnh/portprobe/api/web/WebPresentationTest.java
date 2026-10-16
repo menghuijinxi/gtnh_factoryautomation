@@ -676,6 +676,88 @@ public class WebPresentationTest {
     }
 
     @Test
+    public void fluidTextProgressIsIndependentWithoutDuplicatesOrLeakingPrivateVariants() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        JsonObject hello = command("hello");
+        hello.addProperty("textSync", true);
+        game(player, connection, hello, new byte[0]);
+        Item item = new Item().setHasSubtypes(true);
+        java.lang.reflect.Method register = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        register.setAccessible(true);
+        register.invoke(Item.itemRegistry, 31985, "fluid_text:backlog_" + UUID.randomUUID(), item);
+        java.util.Set<String> expected = new java.util.HashSet<>();
+        for (int i = 0; i < 80; i++) expected.add(WebCatalog.key(new ItemStack(item, 1, i)));
+        Fluid fluid = new Fluid("fluid_text_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(fluid);
+        expected.add(WebCatalog.key(new FluidStack(fluid, 1000)));
+        for (int i = 0; i < 40; i++) {
+            NBTTagCompound tag = new NBTTagCompound();
+            tag.setInteger("recipeVariant", i);
+            FluidStack variant = new FluidStack(fluid, 1000, tag);
+            WebCatalog.publish(variant);
+            expected.add(WebCatalog.key(variant));
+        }
+        NBTTagCompound secret = new NBTTagCompound();
+        secret.setString("private", "not a public recipe");
+        String privateKey = WebCatalog.key(new FluidStack(fluid, 1000, secret));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int batchIndex = 0; batchIndex < 12; batchIndex++) {
+            JsonObject batch = game(player, connection, command("poll"), new byte[0]);
+            if (!batch.has("texts")) break;
+            JsonArray texts = batch.getAsJsonArray("texts"), rows = new JsonArray();
+            assertTrue(texts.size() <= 32);
+            if (batchIndex == 0) {
+                JsonObject retried = game(player, connection, command("poll"), new byte[0]);
+                assertEquals(batch.get("textToken"), retried.get("textToken"));
+                assertEquals(
+                    texts.size(),
+                    retried.getAsJsonArray("texts")
+                        .size());
+            }
+            int itemCount = 0, fluidCount = 0;
+            for (com.google.gson.JsonElement value : texts) {
+                JsonObject descriptor = value.getAsJsonObject();
+                String key = descriptor.get("presentationKey")
+                    .getAsString();
+                assertNotEquals(privateKey, key);
+                assertTrue("A completed text must not be sent twice", seen.add(key));
+                if (descriptor.has("fluid")) fluidCount++;
+                else itemCount++;
+                PresentationData data = new PresentationData("Native name", java.util.Collections.emptyList());
+                JsonObject row = data.json();
+                row.add("presentationKey", descriptor.get("presentationKey"));
+                row.addProperty("textHash", data.textHash);
+                rows.add(row);
+            }
+            if (batchIndex < 2) {
+                assertTrue("Items must also make progress", itemCount > 0);
+                assertTrue("Fluids must not wait for the item backlog", fluidCount > 0);
+            }
+            JsonObject upload = command("texts");
+            upload.add("token", batch.get("textToken"));
+            assertTrue(
+                game(
+                    player,
+                    connection,
+                    upload,
+                    rows.toString()
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)).get("textsDone")
+                            .getAsBoolean());
+            if (batchIndex == 0) {
+                Fluid late = new Fluid("fluid_text_late_" + UUID.randomUUID());
+                FluidRegistry.registerFluid(late);
+                expected.add(WebCatalog.key(new FluidStack(late, 1)));
+            }
+        }
+        assertEquals(expected, seen);
+        assertFalse(game(player, connection, command("poll"), new byte[0]).has("texts"));
+    }
+
+    @Test
     public void uploadedEnglishNamesRemainSearchableByNativeChineseTooltipsForOwnAndSharedViewers() throws Exception {
         UUID player = UUID.randomUUID(), other = UUID.randomUUID();
         Object connection = new Object();

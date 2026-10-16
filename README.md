@@ -31,6 +31,7 @@
 - [客户端共用 mod 同步](docs/Client-Update-Architecture.md)：服务器自动扫描、共用 mod 版本双向对齐、C++ 静态链接 EXE 和 Prism 启动前接入。
 - [更新器安装与使用](docs/Client-Mod-Sync.md)：0.3.0 服务端更新与可选同端口 HTTPS、C++ 单 EXE、无需填写指纹、Prism 启动前及包装命令、恢复与构建。
 - [ME 网页接口安装与使用](docs/AE-Web-First-Version.md)：两个既有 mod 的安装、公共 API、默认团队与 AE 权限、页面功能、配方图标与首版验证边界。
+- [AE 材料网络诊断](docs/AE-Network-Transfer-Diagnostics.md)：物品／流体跨网络流程图、总线方向、实际接收计数和支持范围。
 - [网页设备 API 与 AE 网络访问设计](docs/Web-Device-API-and-AE-Design.md)：既有设计与后续目标；当前实现使用游戏绑定账号，实际契约见首版使用文档。
 - [通用工具包](docs/Universal-Tool-Bag.md)：54 格通用储存、长按 R 圆盘、松开选择、真实物品使用与验证范围。
 - [电子单元机械方块升降级](docs/Precise-Assembler-Casing-Upgrades.md)：精密组装机普通电子单元至 Mk-IV 的等级链、跨级选料与登记边界。

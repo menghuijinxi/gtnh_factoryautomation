@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockBeacon;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
@@ -72,6 +73,13 @@ import gregtech.common.blocks.BlockFrameBox;
 import gregtech.common.blocks.BlockLaser;
 import gregtech.common.blocks.ItemFrames;
 import gregtech.common.tileentities.render.RenderingTileEntityLaser;
+import thaumcraft.common.blocks.BlockCosmeticOpaque;
+import thaumcraft.common.blocks.BlockStoneDevice;
+import thaumcraft.common.tiles.TileInfusionMatrix;
+import thaumcraft.common.tiles.TileNodeConverter;
+import thaumcraft.common.tiles.TileNodeStabilizer;
+import thaumcraft.common.tiles.TileOwned;
+import thaumcraft.common.tiles.TilePedestal;
 
 /** Exercise the actual placement transaction against a bounded in-memory world, including native inventories. */
 public class BlueprintPlacementTest {
@@ -88,6 +96,10 @@ public class BlueprintPlacementTest {
     private static TestBlock chest;
     private static TestBlock workingChest;
     private static BlockLaser laserPlate;
+    private static BlockCosmeticOpaque wardedGlass;
+    private static BlockStoneDevice stoneDevice;
+    private static BlockBeacon beacon;
+    private static final Map<Class<?>, String> registeredStructureTiles = new HashMap<>();
     private static boolean registeredLaserTile;
     private static boolean registeredExpandingChest;
     private static int nextId = 3900;
@@ -134,6 +146,20 @@ public class BlueprintPlacementTest {
             mapping.setAccessible(true);
             mapping.invoke(null, RenderingTileEntityLaser.class, "blueprint_test:laser_tile");
             registeredLaserTile = true;
+        }
+        wardedGlass = structureBlock("blueprint_test:warded_glass", BlockCosmeticOpaque.class, Material.glass);
+        stoneDevice = structureBlock("blueprint_test:stone_device", BlockStoneDevice.class, Material.rock);
+        beacon = structureBlock("blueprint_test:beacon", BlockBeacon.class, Material.glass);
+        seededBlocks.put("beacon", Blocks.beacon);
+        setStatic(Blocks.class, "beacon", beacon);
+        for (Class<?> type : new Class<?>[] { TileOwned.class, TilePedestal.class, TileInfusionMatrix.class,
+            TileNodeStabilizer.class, TileNodeConverter.class }) {
+            if (((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null)).containsKey(type)) continue;
+            String name = "blueprint_test:" + type.getSimpleName();
+            Method mapping = TileEntity.class.getDeclaredMethod("addMapping", Class.class, String.class);
+            mapping.setAccessible(true);
+            mapping.invoke(null, type, name);
+            registeredStructureTiles.put(type, name);
         }
         // Forge's native BreakEvent initializes vanilla tool sets. Seed their block references without a game
         // bootstrap.
@@ -184,6 +210,10 @@ public class BlueprintPlacementTest {
             ((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null)).remove(ExpandingChest.class);
             ((Map<?, ?>) field(TileEntity.class, "nameToClassMap").get(null)).remove("blueprint_test:expanding_chest");
         }
+        for (Map.Entry<Class<?>, String> entry : registeredStructureTiles.entrySet()) {
+            ((Map<?, ?>) field(TileEntity.class, "classToNameMap").get(null)).remove(entry.getKey());
+            ((Map<?, ?>) field(TileEntity.class, "nameToClassMap").get(null)).remove(entry.getValue());
+        }
     }
 
     @Test
@@ -204,6 +234,206 @@ public class BlueprintPlacementTest {
                 .filter(BlueprintData.Cell::air)
                 .count());
         assertEquals(new BlockPos(-2, 0, 0), data.cells.get(0).relative);
+    }
+
+    @Test
+    public void neiWardedGlassPlacementUsesTheNativeOwnerAndPassesVerification() throws Exception {
+        Fixture fixture = new Fixture();
+        field(EntityPlayer.class, "field_146106_i")
+            .set(fixture.player, new com.mojang.authlib.GameProfile(fixture.player.getUniqueID(), "BlueprintOwner"));
+        Item item = Item.getItemFromBlock(wardedGlass);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(item, 2, 2));
+        BlockPos target = new BlockPos(25, 11, 71);
+        BlueprintData.Cell glass = new BlueprintData.Cell(
+            new BlockPos(0, 0, 0),
+            Block.blockRegistry.getNameForObject(wardedGlass),
+            2,
+            new ItemStack(item, 1, 2),
+            new NBTTagCompound());
+        BlueprintPlacement.Result result = BlueprintPlacement
+            .execute(fixture.player, new BlueprintPlan(fixture.player, data(glass), target, 0));
+        assertTrue(result.complete);
+        assertEquals(1, result.placed);
+        assertSame(wardedGlass, fixture.world.getBlock(target.x, target.y, target.z));
+        assertEquals(2, fixture.world.getBlockMetadata(target.x, target.y, target.z));
+        TileOwned tile = (TileOwned) fixture.world.getTileEntity(target.x, target.y, target.z);
+        assertEquals("BlueprintOwner", tile.owner);
+        assertTrue(tile.accessList.isEmpty());
+        assertFalse(tile.safeToRemove);
+        assertEquals(1, count(fixture.player, item));
+        BlueprintData captured = BlueprintCapture.region(fixture.player, target, target);
+        assertEquals(1, captured.cells.size());
+        assertTrue(
+            BlueprintState.contents(captured.cells.get(0).settings)
+                .isEmpty());
+    }
+
+    @Test
+    public void neiMatrixComponentsPassNativePlacementVerificationTogether() throws Exception {
+        Fixture fixture = new Fixture();
+        ArrayList<BlueprintData.Cell> cells = new ArrayList<>();
+        Method validate = BlueprintImport.class.getDeclaredMethod("validateCell", BlueprintData.Cell.class);
+        validate.setAccessible(true);
+        int[] variants = { 1, 2, 10, 11, 0 };
+        for (int i = 0; i < variants.length; i++) {
+            Block block = i == variants.length - 1 ? beacon : stoneDevice;
+            ItemStack material = new ItemStack(Item.getItemFromBlock(block), 1, variants[i]);
+            fixture.player.inventory.setInventorySlotContents(i, material.copy());
+            cells.add(
+                (BlueprintData.Cell) validate.invoke(
+                    null,
+                    new BlueprintData.Cell(
+                        new BlockPos(i, 0, 0),
+                        Block.blockRegistry.getNameForObject(block),
+                        variants[i],
+                        material,
+                        new NBTTagCompound())));
+        }
+        BlueprintData imported = data(cells.toArray(new BlueprintData.Cell[0]));
+        BlockPos target = new BlockPos(25, 11, 71);
+        BlueprintPlacement.Result result = BlueprintPlacement
+            .execute(fixture.player, new BlueprintPlan(fixture.player, imported, target, 0));
+        assertTrue(result.complete);
+        assertEquals(variants.length, result.placed);
+        for (int i = 0; i < variants.length; i++) {
+            BlockPos position = new BlockPos(target.x + i, target.y, target.z);
+            BlueprintData.Cell actual = BlueprintState.capture(fixture.world, position, position, fixture.player);
+            assertEquals(variants[i], actual.meta);
+            assertEquals("structureTile", actual.settings.getString("adapter"));
+            assertTrue(
+                BlueprintState.contents(actual.settings)
+                    .isEmpty());
+            assertEquals(0, count(fixture.player, cells.get(i).material.getItem()));
+        }
+    }
+
+    @Test
+    public void wardedGlassCopiesAccessWithoutCopyingRemovalStateAndRetainsNativeOwnership() throws Exception {
+        Fixture fixture = new Fixture();
+        field(EntityPlayer.class, "field_146106_i")
+            .set(fixture.player, new com.mojang.authlib.GameProfile(fixture.player.getUniqueID(), "BlueprintOwner"));
+        BlockPos source = new BlockPos(0, 64, 0), target = new BlockPos(1, 64, 0);
+        fixture.world.setBlock(source.x, source.y, source.z, wardedGlass, 2, 2);
+        TileOwned original = (TileOwned) fixture.world.getTileEntity(source.x, source.y, source.z);
+        original.owner = "BlueprintOwner";
+        original.accessList.add("TrustedPlayer");
+        original.safeToRemove = true;
+        BlueprintData captured = BlueprintData.decode(
+            BlueprintCapture.region(fixture.player, source, source)
+                .encode());
+        assertFalse(captured.cells.get(0).settings.hasKey("safeToRemove"));
+        Item item = Item.getItemFromBlock(wardedGlass);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(item, 2, 2));
+        BlueprintPlacement.execute(fixture.player, new BlueprintPlan(fixture.player, captured, target, 0));
+        TileOwned placed = (TileOwned) fixture.world.getTileEntity(target.x, target.y, target.z);
+        assertEquals("BlueprintOwner", placed.owner);
+        assertEquals(original.accessList, placed.accessList);
+        assertFalse(placed.safeToRemove);
+        assertTrue(original.safeToRemove);
+        NBTTagCompound changed = (NBTTagCompound) captured.cells.get(0).settings.copy();
+        changed.getCompoundTag("config")
+            .setTag("access", new net.minecraft.nbt.NBTTagList());
+        assertFalse(BlueprintStructureTiles.restored(changed, captured.cells.get(0).settings));
+        BlueprintData emptyNei = data(
+            new BlueprintData.Cell(
+                new BlockPos(0, 0, 0),
+                Block.blockRegistry.getNameForObject(wardedGlass),
+                2,
+                new ItemStack(item, 1, 2),
+                new NBTTagCompound()));
+        BlueprintPlan retained = new BlueprintPlan(fixture.player, emptyNei, target, 0);
+        assertEquals(1, retained.kept);
+        BlueprintPlacement.execute(fixture.player, retained);
+        assertSame(placed, fixture.world.getTileEntity(target.x, target.y, target.z));
+        assertEquals(original.accessList, placed.accessList);
+        assertEquals(1, count(fixture.player, item));
+    }
+
+    @Test
+    public void foreignOwnershipAndOwnedTilesOnOtherBlocksAreRejectedWithoutTakingMaterials() throws Exception {
+        Fixture fixture = new Fixture();
+        field(EntityPlayer.class, "field_146106_i")
+            .set(fixture.player, new com.mojang.authlib.GameProfile(fixture.player.getUniqueID(), "BlueprintOwner"));
+        BlockPos target = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(target.x, target.y, target.z, wardedGlass, 2, 2);
+        TileOwned original = (TileOwned) fixture.world.getTileEntity(target.x, target.y, target.z);
+        original.owner = "OtherPlayer";
+        original.accessList.add("BlueprintOwner");
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(Item.getItemFromBlock(casing), 2));
+        IllegalArgumentException denied = assertThrows(
+            IllegalArgumentException.class,
+            () -> new BlueprintPlan(fixture.player, data(cell(casing, 0)), target, 0));
+        assertTrue(
+            denied.getMessage()
+                .contains("permission"));
+        assertEquals("OtherPlayer", original.owner);
+        assertEquals(2, count(fixture.player, Item.getItemFromBlock(casing)));
+        fixture.world.setBlock(target.x, target.y, target.z, casing, 2, 2);
+        fixture.world.setTileEntity(target.x, target.y, target.z, original);
+        assertThrows(
+            BlueprintFailure.class,
+            () -> BlueprintState.capture(fixture.world, target, target, fixture.player));
+    }
+
+    @Test
+    public void activeOrConfiguredMatrixComponentsRemainUnsupportedWithoutChangingTheirState() throws Exception {
+        Fixture fixture = new Fixture();
+        BlockPos position = new BlockPos(0, 64, 0);
+        fixture.world.setBlock(position.x, position.y, position.z, stoneDevice, 2, 2);
+        TileInfusionMatrix matrix = (TileInfusionMatrix) fixture.world
+            .getTileEntity(position.x, position.y, position.z);
+        matrix.active = true;
+        matrix.crafting = true;
+        NBTTagCompound matrixState = BlueprintState.full(matrix);
+        assertThrows(
+            BlueprintFailure.class,
+            () -> BlueprintState.capture(fixture.world, position, position, fixture.player));
+        assertEquals(matrixState, BlueprintState.full(matrix));
+        fixture.world.setBlock(position.x, position.y, position.z, stoneDevice, 1, 2);
+        TilePedestal pedestal = (TilePedestal) fixture.world.getTileEntity(position.x, position.y, position.z);
+        pedestal.setInventorySlotContents(0, ToolBagTestItems.ordinary(1));
+        assertThrows(
+            BlueprintFailure.class,
+            () -> BlueprintState.capture(fixture.world, position, position, fixture.player));
+        assertNotNull(pedestal.getStackInSlot(0));
+        fixture.world.setBlock(position.x, position.y, position.z, stoneDevice, 11, 2);
+        TileNodeConverter converter = (TileNodeConverter) fixture.world
+            .getTileEntity(position.x, position.y, position.z);
+        converter.count = 500;
+        converter.status = 1;
+        assertThrows(
+            BlueprintFailure.class,
+            () -> BlueprintState.capture(fixture.world, position, position, fixture.player));
+        assertEquals(500, converter.count);
+    }
+
+    @Test
+    public void laterPlacementFailureRemovesWardedGlassAndRefundsItsMaterial() throws Exception {
+        Fixture fixture = new Fixture();
+        field(EntityPlayer.class, "field_146106_i")
+            .set(fixture.player, new com.mojang.authlib.GameProfile(fixture.player.getUniqueID(), "BlueprintOwner"));
+        Item glassItem = Item.getItemFromBlock(wardedGlass), casingItem = Item.getItemFromBlock(casing);
+        fixture.player.inventory.setInventorySlotContents(0, new ItemStack(glassItem, 1, 2));
+        fixture.player.inventory.setInventorySlotContents(1, new ItemStack(casingItem, 1));
+        BlueprintData layout = data(
+            new BlueprintData.Cell(
+                new BlockPos(0, 0, 0),
+                Block.blockRegistry.getNameForObject(wardedGlass),
+                2,
+                new ItemStack(glassItem, 1, 2),
+                new NBTTagCompound()),
+            cell(casing, 1));
+        BlockPos target = new BlockPos(0, 64, 0);
+        fixture.world.fail = new BlockPos(1, 64, 0);
+        fixture.world.failBlock = casing;
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> BlueprintPlacement.execute(fixture.player, new BlueprintPlan(fixture.player, layout, target, 0)));
+        assertTrue(fixture.world.isAirBlock(target.x, target.y, target.z));
+        assertNull(fixture.world.getTileEntity(target.x, target.y, target.z));
+        assertEquals(1, count(fixture.player, glassItem));
+        assertEquals(1, count(fixture.player, casingItem));
+        assertFalse(fixture.world.captureBlockSnapshots);
     }
 
     @Test
@@ -3004,6 +3234,30 @@ public class BlueprintPlacementTest {
             method.setAccessible(true);
             method.invoke(entry[0], id, name, entry[1]);
         }
+        return block;
+    }
+
+    private static <T extends Block> T structureBlock(String name, Class<T> type, Material material) throws Exception {
+        T block = allocate(type);
+        field(Block.class, "blockMaterial").set(block, material);
+        field(Block.class, "isTileProvider").setBoolean(block, true);
+        field(Block.class, "delegate").set(
+            block,
+            Block.blockRegistry.getClass()
+                .getMethod("getDelegate", Object.class, Class.class)
+                .invoke(Block.blockRegistry, block, Block.class));
+        register(name, block, nextId++);
+        Method registerItem = Item.itemRegistry.getClass()
+            .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+        registerItem.setAccessible(true);
+        // The TC dev items use incompatible mappings; native tile factories and placement callbacks remain intact.
+        registerItem.invoke(Item.itemRegistry, nextId - 1, name, new ItemBlock(block) {
+
+            @Override
+            public int getMetadata(int damage) {
+                return damage;
+            }
+        }.setHasSubtypes(true));
         return block;
     }
 

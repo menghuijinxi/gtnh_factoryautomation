@@ -70,7 +70,7 @@ public final class WebAuth implements AutoCloseable {
         this.service = service;
         for (String name : new String[] { "index.html", "login.js", "crypto-worker.js", "sjcl.js", "app.js",
             "presentations.js", "style.css", "login-network.png", "morphdom.js", "d3.js", "dagre.js", "numbers.js",
-            "chain-graph.js" }) {
+            "chain-graph.js", "transfers.js", "transfers.css" }) {
             try (InputStream input = WebAuth.class.getResourceAsStream("/webaccount/" + name)) {
                 if (input == null) throw new IllegalStateException("missing_web_resource");
                 ByteArrayOutputStream output = new ByteArrayOutputStream();

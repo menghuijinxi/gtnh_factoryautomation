@@ -26,6 +26,7 @@ public final class WebCatalog {
 
     private static final Map<String, ItemStack> stacks = new LinkedHashMap<>();
     private static final List<String> presentationKeys = new ArrayList<>();
+    private static final List<String> fluidPresentationKeys = new ArrayList<>();
     private static final Map<String, net.minecraftforge.fluids.FluidStack> fluids = new LinkedHashMap<>();
     private static final Map<String, JsonObject> categories = new LinkedHashMap<>();
     private static final Map<String, Resource> resources = new LinkedHashMap<>();
@@ -99,6 +100,7 @@ public final class WebCatalog {
             if (fluids.size() >= MAX_ITEMS) throw new WebFailure(429, "item_limit");
             fluids.put(id, stack.copy());
             presentationKeys.add(id);
+            fluidPresentationKeys.add(id);
         }
         return id;
     }
@@ -370,6 +372,18 @@ public final class WebCatalog {
         return presentationKeys.get(index);
     }
 
+    public static int fluidPresentationCount() {
+        return fluidPresentationKeys.size();
+    }
+
+    public static String fluidPresentationKeyAt(int index) {
+        return fluidPresentationKeys.get(index);
+    }
+
+    public static boolean isFluid(String key) {
+        return fluids.containsKey(key);
+    }
+
     public static boolean matches(JsonObject item, String query) {
         return query.trim()
             .isEmpty() || WebSearch.matches(searchText(item), query);
@@ -395,40 +409,68 @@ public final class WebCatalog {
         String query = WebJson.text(parameters, "q", "");
         int page = WebJson.integer(parameters, "page", 0, 0, 100000);
         int limit = WebJson.integer(parameters, "limit", 60, 1, 100);
-        JsonArray result = new JsonArray();
-        int total = 0;
+        SearchPage search = new SearchPage(query, page, limit);
         for (ItemStack stack : new ArrayList<>(stacks.values())) {
             if (stack.hasTagCompound() && !publicVariants.contains(key(stack))) continue;
-            JsonObject item = describe(stack, 1);
-            if (matches(item, query)) {
-                if (total >= page * limit && result.size() < limit) result.add(item);
-                total++;
-            }
+            search.add(describe(stack, 1));
         }
         // Recipe browsing includes fluids explicitly; item-only pattern pickers keep their existing contents.
         if ("all".equals(WebJson.text(parameters, "type", "item")))
             for (net.minecraftforge.fluids.FluidStack stack : new ArrayList<>(fluids.values())) {
                 if (stack.tag != null && !publicVariants.contains(key(stack))) continue;
-                JsonObject fluid = describe(stack, 1);
-                if (matches(fluid, query)) {
-                    if (total >= page * limit && result.size() < limit) result.add(fluid);
-                    total++;
-                }
+                search.add(describe(stack, 1));
             }
         if ("all".equals(WebJson.text(parameters, "type", "item"))) for (String key : resources.keySet()) {
             if (!presentationPublic(key)) continue;
-            JsonObject resource = describe(key);
-            if (matches(resource, query)) {
-                if (total >= page * limit && result.size() < limit) result.add(resource);
-                total++;
-            }
+            search.add(describe(key));
         }
-        JsonObject output = new JsonObject();
-        output.add("items", result);
-        output.addProperty("total", total);
-        output.addProperty("page", page);
-        output.addProperty("limit", limit);
-        return output;
+        return search.result();
+    }
+
+    /** Retain only the requested page prefix of each rank, rather than sorting every catalog description. */
+    private static final class SearchPage {
+
+        final String query;
+        final String normalized;
+        final int page, limit, end;
+        final List<JsonObject> exact = new ArrayList<>(), other = new ArrayList<>();
+        int total, exactCount;
+
+        SearchPage(String query, int page, int limit) {
+            this.query = query;
+            normalized = WebSearch.normalize(query);
+            this.page = page;
+            this.limit = limit;
+            end = (page + 1) * limit;
+        }
+
+        void add(JsonObject row) {
+            if (!matches(row, query)) return;
+            total++;
+            boolean precise = !normalized.isEmpty() && (normalized.equals(
+                WebSearch.normalize(
+                    row.get("name")
+                        .getAsString()))
+                || row.has("registry") && normalized.equals(
+                    WebSearch.normalize(
+                        row.get("registry")
+                            .getAsString())));
+            if (precise) exactCount++;
+            List<JsonObject> target = precise ? exact : other;
+            if (target.size() < end) target.add(row);
+        }
+
+        JsonObject result() {
+            JsonArray result = new JsonArray();
+            for (int index = page * limit; index < Math.min(total, end); index++)
+                result.add(index < exactCount ? exact.get(index) : other.get(index - exactCount));
+            JsonObject output = new JsonObject();
+            output.add("items", result);
+            output.addProperty("total", total);
+            output.addProperty("page", page);
+            output.addProperty("limit", limit);
+            return output;
+        }
     }
 
     public static Object field(Object value, String... names) {
@@ -458,6 +500,7 @@ public final class WebCatalog {
     public static void clear() {
         stacks.clear();
         presentationKeys.clear();
+        fluidPresentationKeys.clear();
         fluids.clear();
         categories.clear();
         resources.clear();

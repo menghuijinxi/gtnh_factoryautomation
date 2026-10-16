@@ -161,6 +161,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        dev.gtnh.factoryautomation.ae.diagnostic.TransferObservations.clear();
         dev.gtnh.factoryautomation.ae.web.WebContent.call("start", null, null);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
         dev.gtnh.factoryautomation.network.WebPresentationNetwork.clear();
@@ -185,6 +186,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        dev.gtnh.factoryautomation.ae.diagnostic.TransferObservations.clear();
         dev.gtnh.factoryautomation.ae.web.WebContent.call("stop", null, null);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
         dev.gtnh.factoryautomation.network.WebPresentationNetwork.clear();
