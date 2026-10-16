@@ -31,6 +31,7 @@ public final class WebPlatform {
     private static final Map<UUID, Integer> pending = new ConcurrentHashMap<>();
     private static volatile TeamProvider teams;
     private static boolean attached;
+    private static long nextMetrics;
 
     private WebPlatform() {}
 
@@ -96,10 +97,18 @@ public final class WebPlatform {
     }
 
     public static void pump() {
+        if (System.currentTimeMillis() >= nextMetrics) {
+            nextMetrics = System.currentTimeMillis() + 60000;
+            String metrics = dev.gtnh.webaccount.WebPerformance.summary();
+            if (!metrics.isEmpty())
+                dev.gtnh.portprobe.ProbeSettings.LOG.info("Web performance count/total/max: {}", metrics);
+        }
         long end = System.nanoTime() + 6000000;
         for (int i = 0; i < 8 && System.nanoTime() < end; i++) {
             Call call = queue.poll();
             if (call == null) break;
+            long started = System.nanoTime();
+            dev.gtnh.webaccount.WebPerformance.record("web.queue", started - call.created);
             try {
                 if (call.expires <= System.currentTimeMillis() || !call.valid.getAsBoolean())
                     throw new IllegalArgumentException("request_expired");
@@ -121,6 +130,7 @@ public final class WebPlatform {
                     unavailable);
                 call.result.completeExceptionally(new WebFailure(503, "web_provider_unavailable"));
             } finally {
+                dev.gtnh.webaccount.WebPerformance.record("web.dispatch", System.nanoTime() - started);
                 synchronized (pending) {
                     pending.computeIfPresent(call.user.uuid, (id, n) -> n <= 1 ? null : n - 1);
                 }
@@ -193,6 +203,7 @@ public final class WebPlatform {
         final JsonObject input;
         final boolean action;
         final BooleanSupplier valid;
+        final long created = System.nanoTime();
         final long expires = System.currentTimeMillis() + 10000;
         final CompletableFuture<JsonObject> result = new CompletableFuture<>();
 

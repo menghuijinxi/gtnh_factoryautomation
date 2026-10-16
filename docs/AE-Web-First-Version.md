@@ -6,10 +6,12 @@
 
 | 文件 | 服务器 | 客户端 |
 | --- | --- | --- |
-| `build/libs/singleport-http-probe-0.7.24.jar` | 必须安装 | 不安装 |
-| `build/libs/factoryautomation-0.9.37-blueprint.1.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
+| `build/libs/singleport-http-probe-0.7.27.jar` | 必须安装 | 不安装 |
+| `build/libs/factoryautomation-0.9.40-web-performance.1.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
 
 停止游戏后替换同 mod 的旧 JAR，保留账号、TLS 配置和存档；直接上传文件，无需压缩包。不要安装 Probe 的 `-dev.jar` 或 Factory Automation 的 `-dev-dev.jar` 开发制品。现有账号继续使用，不增加客户端 URL 配置。
+
+2026-10-16 性能版：库存首次取得完整快照，之后接收变化，浏览器在本地搜索、排序、筛选和分页。页面支持连接复用、文本压缩、静态条件缓存，图形库按需加载；新客户端协商三通道图标同步，减少文字资料阻塞和传输往返。客户端需更新 Factory Automation 才能启用新图标流程，旧客户端保留旧协议兼容。实现范围、验证结果、制品校验及未实测项目见 [网页性能优化计划](Web-Performance-Optimization-Plan.md)。本次未部署线上，模拟速度不能作为真实游戏或公网承诺。
 
 `0.7.16` 起，网页物品图标、名称和描述缓存位于服务器根目录的 `cache/singleport-presentations/`；玩家资料同步开关也保存在其中。旧存档中的 `data/singleport-presentations/` 不再读取，不执行迁移或删除，由服主自行处理。新目录为空时，玩家需要在“网页账号”中重新开启一次资料同步。网页登录账号与密码不受缓存路径调整影响。
 

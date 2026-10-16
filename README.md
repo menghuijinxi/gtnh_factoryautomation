@@ -1,5 +1,7 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.40-web-performance.1` / HTTP `0.7.27`：库存改为浏览器本地排序、搜索和分页，服务端共享快照与增量同步；连接复用、文本压缩、静态条件缓存及图形库按需加载；客户端图标采用协商并发和首包上传。实施进度、安装与验证边界见 [网页性能优化计划](docs/Web-Performance-Optimization-Plan.md)。
+
 安卓网页容器：首次填写网址，可保存和随时切换多个服务器，不预置网页链接。发行 APK、独立工程和构建说明见 [安卓网页端 APK](docs/Android-Web-Shell.md)。
 
 `0.9.0-dev` 新增 ME 网页接口，提供库存、合成任务、接口与样板编辑、合成链和公共配方页面；图标与拼音由更新服务 mod 提供。当前联调版本为 `factoryautomation-0.9.4-webfix.1.jar` 与仅服务器安装的 `singleport-http-probe-0.6.2.jar`，修复专用服务器物品图标崩溃与资源扫描中断，让 HTTP 首页跳转 HTTPS，并在空网络列表中显示本人接口的接入与权限诊断。安装与首版验收范围见 [ME 网页接口](docs/AE-Web-First-Version.md)。
@@ -23,6 +25,8 @@
 升级材料规则已确定：创造模式无需持有材料且不扣物品；生存模式沿用目标版本多方块机器全息投影仪的取料逻辑与配置顺序。搜索附近箱子取料保留为后续功能，早期版本不实现。
 
 ## 文档
+
+- [网页与客户端资料同步性能优化计划](docs/Web-Performance-Optimization-Plan.md)：用户已确认范围、执行进度、验收标准与继续工作入口。
 
 - [AE 存储诊断仪](docs/AE-Storage-Diagnostics.md)：检查重复库存入口、嵌套子网络和循环连接，定位可疑存储总线并沿用 AE 接口终端高亮 30 秒。
 - [同端口 HTTPS 自动证书](docs/Automatic-HTTPS-Certificates.md)：0.4.0 的阿里云 DNS-01 自动签发、续签和证书热替换；单独上传 JAR 与配置，预填网页域名，只需填写两项 RAM 密钥。

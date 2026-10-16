@@ -1,0 +1,10 @@
+allprojects {
+    def diagnosticProject = project
+    tasks.register('webPerformanceClasspath') {
+        doLast {
+            def output = diagnosticProject.file('build/diagnostics/web-performance/runtime-classpath.txt')
+            output.parentFile.mkdirs()
+            output.text = diagnosticProject.sourceSets.test.runtimeClasspath.asPath
+        }
+    }
+}

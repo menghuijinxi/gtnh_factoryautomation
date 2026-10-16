@@ -76,12 +76,12 @@ window.webPresentations = (() => {
       const response=await fetch('/api/v1/catalog/presentations',{method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify({keys:batch})});
       if(!response.ok)return;
       const data=await response.json();if(stamp!==generation)return;
-      let changed=false,groupsChanged=false;
+      let changed=false,groupsChanged=false;const changedKeys=[];
       for(const row of data.items || []){
         if(JSON.stringify(cache.get(row.presentationKey)?.catalogGroup)!==JSON.stringify(row.catalogGroup))groupsChanged=true;
-        changed=remember(row) || changed;
+        if(remember(row)){changed=true;changedKeys.push(row.presentationKey);}
       }
-      if(changed)window.dispatchEvent(new CustomEvent('web-presentations-updated',{detail:{groupsChanged}}));
+      if(changed)window.dispatchEvent(new CustomEvent('web-presentations-updated',{detail:{groupsChanged,keys:changedKeys}}));
       patch();
     } catch(error) {if(error.name!=='AbortError')console.debug('Item presentation lookup deferred');}
     finally {if(stamp===generation)running=false;}

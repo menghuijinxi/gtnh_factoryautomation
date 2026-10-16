@@ -11,7 +11,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
@@ -34,12 +34,18 @@ import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.network.WebPresentationNetwork;
 import dev.gtnh.webaccount.PresentationData;
 
-/** One in-flight item. Render on the render thread; encode/hash in a bounded background worker. */
+/** Negotiated bounded upload lanes; native drawing stays on the render thread. */
 @SideOnly(Side.CLIENT)
 public final class WebPresentationClient {
 
     private static WebPresentationClient active;
-    private final AtomicReference<WebPresentationNetwork.Packet> response = new AtomicReference<>();
+    private static final AtomicInteger sequences = new AtomicInteger();
+    private final ArrayBlockingQueue<WebPresentationNetwork.Packet> responses = new ArrayBlockingQueue<>(16);
+    private final List<WebPresentationClient> lanes = new ArrayList<>();
+    private int lane;
+    private boolean pipeline;
+    private java.util.Set<String> confirmedImages = new java.util.LinkedHashSet<>();
+    private volatile boolean overflow;
     private final Executor encoder;
     private final Consumer<WebPresentationNetwork.Packet> transport;
     private final LongSupplier clock;
@@ -55,7 +61,7 @@ public final class WebPresentationClient {
             packet -> WebPresentationNetwork.request(packet.sequence, packet.payload, packet.data),
             System::currentTimeMillis,
             descriptor -> new NativePresentationText(descriptor).data,
-            new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), runnable -> {
+            new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(4), runnable -> {
                 Thread thread = new Thread(runnable, "FactoryWebPresentationEncoder");
                 thread.setDaemon(true);
                 return thread;
@@ -81,6 +87,7 @@ public final class WebPresentationClient {
     private int sequence;
     private long next;
     private long sent;
+    private long nextMetrics;
     private JsonObject task;
     private JsonObject outgoing;
     private byte[] outgoingBytes = new byte[0];
@@ -101,7 +108,7 @@ public final class WebPresentationClient {
     }
 
     public static void receive(WebPresentationNetwork.Packet packet) {
-        if (active != null) active.response.set(packet);
+        if (active != null) active.accept(packet);
     }
 
     public static boolean enabled() {
@@ -125,7 +132,7 @@ public final class WebPresentationClient {
     }
 
     void accept(WebPresentationNetwork.Packet packet) {
-        response.set(packet);
+        if (!responses.offer(packet)) overflow = true;
     }
 
     void requestToggle() {
@@ -140,6 +147,8 @@ public final class WebPresentationClient {
 
     private void cancelWork() {
         ++generation;
+        lanes.forEach(WebPresentationClient::cancelWork);
+        lanes.clear();
         task = null;
         png = null;
         encoded = null;
@@ -163,7 +172,11 @@ public final class WebPresentationClient {
             task = outgoing = null;
             png = null;
             encoded = null;
-            response.set(null);
+            responses.clear();
+            lanes.forEach(WebPresentationClient::cancelWork);
+            lanes.clear();
+            pipeline = overflow = false;
+            confirmedImages.clear();
             clearTexts();
             next = 0;
         }
@@ -172,9 +185,42 @@ public final class WebPresentationClient {
     }
 
     void advance() {
+        if (clock.getAsLong() >= nextMetrics) {
+            nextMetrics = clock.getAsLong() + 60000;
+            String metrics = dev.gtnh.webaccount.WebPerformance.summary();
+            if (!metrics.isEmpty()) FactoryAutomation.LOG.info("Web presentation count/total/max: {}", metrics);
+        }
+        advanceOne();
+        if (pipeline && known && enabled && toggleTarget == null) {
+            if (lanes.isEmpty()) for (int n = 1; n < 3; n++) {
+                WebPresentationClient worker = new WebPresentationClient(transport, clock, textReader, encoder);
+                worker.confirmedImages = confirmedImages;
+                worker.lane = n;
+                worker.enabled = worker.known = worker.pipeline = true;
+                lanes.add(worker);
+            }
+            for (WebPresentationClient worker : lanes) worker.advanceOne();
+        }
+    }
+
+    private void advanceOne() {
+        if (overflow) {
+            overflow = false;
+            responses.clear();
+            known = waiting = false;
+            cancelWork();
+        }
         long now = clock.getAsLong();
-        WebPresentationNetwork.Packet packet = response.getAndSet(null);
-        if (packet != null && packet.sequence == sequence && waiting) handle(packet, now);
+        for (WebPresentationNetwork.Packet packet; (packet = responses.poll()) != null;) {
+            for (WebPresentationClient worker : lanes) if (worker.sequence == packet.sequence) {
+                worker.accept(packet);
+                break;
+            }
+            if (packet.sequence == sequence && waiting) {
+                dev.gtnh.webaccount.WebPerformance.record("image.roundtrip", (now - sent) * 1000000);
+                handle(packet, now);
+            }
+        }
         if (waiting && now - sent > 30000) {
             waiting = delayedRetry = false;
             known = false;
@@ -213,7 +259,11 @@ public final class WebPresentationClient {
                     input.addProperty("imageHash", result.imageHash);
                     input.addProperty("textHash", result.data.textHash);
                     input.addProperty("size", png.length);
-                    send(input, new byte[0]);
+                    send(
+                        input,
+                        pipeline && !confirmedImages.contains(result.imageHash)
+                            ? Arrays.copyOf(png, Math.min(png.length, PresentationData.CHUNK))
+                            : new byte[0]);
                 }
             }
         }
@@ -224,9 +274,10 @@ public final class WebPresentationClient {
         }
         if (!known || enabled) {
             JsonObject input = new JsonObject();
-            input.addProperty("action", known ? "poll" : "hello");
+            input.addProperty("action", known || lane != 0 ? "poll" : "hello");
             if (!known) {
-                input.addProperty("textSync", true);
+                input.addProperty("pipeline", true);
+                input.addProperty("textSync", lane == 0);
                 input.addProperty("recipeCategories", true);
                 input.addProperty("aeResources", true);
             }
@@ -252,14 +303,20 @@ public final class WebPresentationClient {
                     return;
                 }
                 toggleSent = false;
-                next = now + 1000;
+                next = now + (input.has("retryAfterMs") ? Math.max(
+                    1,
+                    Math.min(
+                        5000,
+                        input.get("retryAfterMs")
+                            .getAsLong()))
+                    : 1000);
                 return;
             }
             if (input.has("error")) {
                 String reason = input.get("error")
                     .getAsString();
                 if (reason.equals("presentation_busy")) {
-                    retry(now);
+                    retry(now, input);
                     return;
                 }
                 if (reason.equals("presentation_unavailable") || reason.equals("presentation_loading")) known = false;
@@ -270,8 +327,28 @@ public final class WebPresentationClient {
                 return;
             }
             if (input.has("retry")) {
-                retry(now);
+                retry(now, input);
                 return;
+            }
+            if (input.has("pipeline")) pipeline = input.get("pipeline")
+                .getAsInt() >= 3;
+            if (input.has("done")) {
+                if (outgoing != null && outgoing.has("imageHash")) {
+                    if (confirmedImages.size() >= 1024) confirmedImages.remove(
+                        confirmedImages.iterator()
+                            .next());
+                    confirmedImages.add(
+                        outgoing.get("imageHash")
+                            .getAsString());
+                } else if (png != null) {
+                    if (confirmedImages.size() >= 1024) confirmedImages.remove(
+                        confirmedImages.iterator()
+                            .next());
+                    confirmedImages.add(PresentationData.hash(png));
+                }
+                task = null;
+                png = null;
+                next = now;
             }
             if (input.has("enabled")) {
                 enabled = input.get("enabled")
@@ -318,8 +395,15 @@ public final class WebPresentationClient {
         }
     }
 
-    private void retry(long now) {
-        next = now + 1000;
+    private void retry(long now, JsonObject input) {
+        long delay = input.has("retryAfterMs") ? Math.max(
+            1,
+            Math.min(
+                5000,
+                input.get("retryAfterMs")
+                    .getAsLong()))
+            : 1000;
+        next = now + delay;
         waiting = true;
         sent = now;
         delayedRetry = true;
@@ -328,7 +412,17 @@ public final class WebPresentationClient {
     @SubscribeEvent
     public void render(TickEvent.RenderTickEvent event) {
         if (event.phase != TickEvent.Phase.END || connection == null) return;
+        long deadline = System.nanoTime() + 4000000;
+        renderOne();
+        for (WebPresentationClient worker : lanes) {
+            if (System.nanoTime() >= deadline) break;
+            worker.renderOne();
+        }
+    }
+
+    private void renderOne() {
         if (toggleTarget != null || task == null || encoding || waiting || png != null || !enabled) return;
+        long started = System.nanoTime();
         try {
             NativePresentationText text = new NativePresentationText(task);
             PresentationData data = text.data;
@@ -341,6 +435,8 @@ public final class WebPresentationClient {
                 task.get("presentationKey"),
                 unavailable);
             fail();
+        } finally {
+            dev.gtnh.webaccount.WebPerformance.record("image.render", System.nanoTime() - started);
         }
     }
 
@@ -348,6 +444,7 @@ public final class WebPresentationClient {
         int epoch = generation;
         encoding = true;
         encoder.execute(() -> {
+            long started = System.nanoTime();
             try {
                 BufferedImage scaled = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
                 java.awt.Graphics2D graphics = scaled.createGraphics();
@@ -362,6 +459,8 @@ public final class WebPresentationClient {
             } catch (Exception invalid) {
                 FactoryAutomation.LOG.warn("Could not encode a requested web item presentation", invalid);
                 if (epoch == generation) encoded = new Encoded(epoch, null, null, true);
+            } finally {
+                dev.gtnh.webaccount.WebPerformance.record("image.encode", System.nanoTime() - started);
             }
         });
     }
@@ -421,11 +520,13 @@ public final class WebPresentationClient {
     }
 
     private void send(JsonObject input, byte[] bytes) {
+        if (lane != 0) input.addProperty("lane", lane);
         outgoing = input;
         outgoingBytes = bytes;
         waiting = true;
         sent = clock.getAsLong();
-        transport.accept(new WebPresentationNetwork.Packet(++sequence, input.toString(), bytes));
+        sequence = sequences.incrementAndGet();
+        transport.accept(new WebPresentationNetwork.Packet(sequence, input.toString(), bytes));
     }
 
     private static final class Encoded {

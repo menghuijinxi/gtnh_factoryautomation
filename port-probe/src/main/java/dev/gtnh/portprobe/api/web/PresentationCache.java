@@ -266,22 +266,30 @@ public final class PresentationCache {
         }
     }
 
-    public synchronized byte[] image(String hash) throws IOException {
-        if (!hasImage(hash)) throw new IOException("icon_unavailable");
-        imageSizes.get(hash);
-        byte[] cached = imageMemory.get(hash);
-        if (cached != null) return cached;
+    public byte[] image(String hash) throws IOException {
+        synchronized (this) {
+            if (!images.contains(hash)) throw new IOException("icon_unavailable");
+            imageSizes.get(hash);
+            byte[] cached = imageMemory.get(hash);
+            if (cached != null) return cached;
+        }
+        long start = System.nanoTime();
         Path path = imagePath(hash);
         if (Files.size(path) > PresentationData.MAX_PNG) throw new IOException("icon_unavailable");
         byte[] bytes = Files.readAllBytes(path);
-        if (!imageMemory.containsKey(hash)) {
-            imageMemory.put(hash, bytes);
-            memoryBytes += bytes.length;
-            while (memoryBytes > 8388608) {
-                String oldest = imageMemory.keySet()
-                    .iterator()
-                    .next();
-                memoryBytes -= imageMemory.remove(oldest).length;
+        dev.gtnh.webaccount.WebPerformance.record("image.read", System.nanoTime() - start);
+        synchronized (this) {
+            // Eviction may have removed the image while disk IO was in progress.
+            if (!images.contains(hash)) throw new IOException("icon_unavailable");
+            if (!imageMemory.containsKey(hash)) {
+                imageMemory.put(hash, bytes);
+                memoryBytes += bytes.length;
+                while (memoryBytes > 8388608) {
+                    String oldest = imageMemory.keySet()
+                        .iterator()
+                        .next();
+                    memoryBytes -= imageMemory.remove(oldest).length;
+                }
             }
         }
         return bytes;

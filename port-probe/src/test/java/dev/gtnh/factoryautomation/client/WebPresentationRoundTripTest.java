@@ -376,6 +376,11 @@ public class WebPresentationRoundTripTest {
             String action = input.get("action")
                 .getAsString();
             actions.add(action);
+            // Explicitly exercise the compatibility path; negotiated parallel lanes have separate coverage.
+            if (action.equals("hello")) {
+                input.addProperty("pipeline", false);
+                packet.payload = input.toString();
+            }
             if (action.equals("begin") && busy[0]) {
                 busy[0] = false;
                 reference[0].accept(

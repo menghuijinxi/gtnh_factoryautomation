@@ -441,6 +441,102 @@ public class WebPresentationTest {
                 .get(5, TimeUnit.SECONDS));
     }
 
+    @Test
+    public void negotiatedLanesAreDistinctAndInlineUploadsAcknowledgeNextWork() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        JsonObject hello = command("hello");
+        hello.addProperty("pipeline", true);
+        assertEquals(
+            3,
+            game(player, connection, hello, new byte[0]).get("pipeline")
+                .getAsInt());
+        for (int n = 0; n < 8; n++) {
+            Fluid fluid = new Fluid("pipeline_" + UUID.randomUUID());
+            FluidRegistry.registerFluid(fluid);
+            lookup(player, WebCatalog.describe(new FluidStack(fluid, 1), 1));
+        }
+        java.util.Set<String> leased = new java.util.HashSet<>();
+        JsonObject[] tasks = new JsonObject[3];
+        for (int lane = 0; lane < 3; lane++) {
+            JsonObject poll = command("poll");
+            poll.addProperty("lane", lane);
+            tasks[lane] = game(player, connection, poll, new byte[0]).getAsJsonObject("task");
+            assertNotNull(tasks[lane]);
+            assertTrue(
+                leased.add(
+                    tasks[lane].get("presentationKey")
+                        .getAsString()));
+        }
+        for (int lane = 0; lane < 3; lane++) {
+            byte[] png = PresentationCacheTest.png(0xff113300 + lane);
+            JsonObject input = begin(tasks[lane], png, "流水线图标" + lane);
+            input.addProperty("lane", lane);
+            JsonObject done = game(player, connection, input, png);
+            assertTrue(
+                done.toString(),
+                done.get("done")
+                    .getAsBoolean());
+            assertTrue(done.has("task"));
+            assertTrue(
+                leased.add(
+                    done.getAsJsonObject("task")
+                        .get("presentationKey")
+                        .getAsString()));
+        }
+        enable(player, connection, false);
+        JsonObject poll = command("poll");
+        poll.addProperty("lane", 1);
+        assertEquals(
+            "presentation_disabled",
+            game(player, connection, poll, new byte[0]).get("error")
+                .getAsString());
+    }
+
+    @Test
+    public void bulkTextChangesNotifyCachedBrowsersEvenWhenStockDoesNotChange() throws Exception {
+        UUID player = UUID.randomUUID();
+        Object connection = new Object();
+        start(player, connection);
+        enable(player, connection, true);
+        Fluid fluid = new Fluid("text_revision_" + UUID.randomUUID());
+        FluidRegistry.registerFluid(fluid);
+        String key = WebCatalog.key(new FluidStack(fluid, 1));
+        WebPresentation.Updates initial = WebPresentation.updates("", 0);
+        JsonObject hello = command("hello");
+        hello.addProperty("textSync", true);
+        game(player, connection, hello, new byte[0]);
+        JsonObject batch = game(player, connection, command("poll"), new byte[0]);
+        JsonArray rows = new JsonArray();
+        PresentationData data = new PresentationData("后台中文名字", Arrays.asList("新描述"));
+        for (com.google.gson.JsonElement value : batch.getAsJsonArray("texts")) {
+            JsonObject row = data.json();
+            row.addProperty("textHash", data.textHash);
+            row.add(
+                "presentationKey",
+                value.getAsJsonObject()
+                    .get("presentationKey"));
+            rows.add(row);
+        }
+        JsonObject upload = command("texts");
+        upload.add("token", batch.get("textToken"));
+        game(
+            player,
+            connection,
+            upload,
+            rows.toString()
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        WebPresentation.Updates changed = WebPresentation.updates(initial.epoch, initial.version);
+        assertFalse(changed.reset);
+        assertTrue(changed.keys.contains(key));
+        assertTrue(changed.version > initial.version);
+        assertTrue(WebPresentation.updates(changed.epoch, changed.version).keys.isEmpty());
+        enable(player, connection, false);
+        assertTrue(WebPresentation.updates(changed.epoch, changed.version).reset);
+    }
+
     private static JsonObject game(UUID player, Object connection, JsonObject request, byte[] bytes) throws Exception {
         CompletableFuture<String> reply = new CompletableFuture<>();
         WebPresentation.gameRequest(player, connection, request.toString(), bytes, reply::complete);
@@ -705,11 +801,11 @@ public class WebPresentationTest {
         secret.setString("private", "not a public recipe");
         String privateKey = WebCatalog.key(new FluidStack(fluid, 1000, secret));
         java.util.Set<String> seen = new java.util.HashSet<>();
-        for (int batchIndex = 0; batchIndex < 12; batchIndex++) {
+        for (int batchIndex = 0; batchIndex < 40; batchIndex++) {
             JsonObject batch = game(player, connection, command("poll"), new byte[0]);
             if (!batch.has("texts")) break;
             JsonArray texts = batch.getAsJsonArray("texts"), rows = new JsonArray();
-            assertTrue(texts.size() <= 32);
+            assertTrue(texts.size() <= 8);
             if (batchIndex == 0) {
                 JsonObject retried = game(player, connection, command("poll"), new byte[0]);
                 assertEquals(batch.get("textToken"), retried.get("textToken"));

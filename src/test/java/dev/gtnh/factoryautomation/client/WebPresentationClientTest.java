@@ -104,6 +104,71 @@ public class WebPresentationClientTest {
         assertEquals("poll", action());
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    public void negotiatedLanesKeepAllRepliesAndUploadSmallPngsInTheBeginPacket() throws Exception {
+        client.advance();
+        reply("{\"enabled\":true,\"pipeline\":3}");
+        now += 500;
+        client.advance();
+        java.lang.reflect.Field field = WebPresentationClient.class.getDeclaredField("lanes");
+        field.setAccessible(true);
+        List<WebPresentationClient> workers = new ArrayList<>();
+        workers.add(client);
+        workers.addAll((List<WebPresentationClient>) field.get(client));
+        assertEquals(3, workers.size());
+        for (int n = 0; n < 3; n++) {
+            final int lane = n;
+            WebPresentationNetwork.Packet poll = sent.stream()
+                .filter(packet -> {
+                    JsonObject value = new JsonParser().parse(packet.payload)
+                        .getAsJsonObject();
+                    return "poll".equals(
+                        value.get("action")
+                            .getAsString())
+                        && (value.has("lane") ? value.get("lane")
+                            .getAsInt() : 0) == lane;
+                })
+                .reduce((a, b) -> b)
+                .get();
+            client.accept(
+                new WebPresentationNetwork.Packet(
+                    poll.sequence,
+                    "{\"task\":{\"token\":\"task" + n + "\"}}",
+                    new byte[0]));
+        }
+        client.advance();
+        for (WebPresentationClient worker : workers) worker.encodeImage(
+            new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB),
+            new PresentationData("图标", Collections.emptyList()));
+        client.advance();
+        long begins = sent.stream()
+            .filter(
+                packet -> new JsonParser().parse(packet.payload)
+                    .getAsJsonObject()
+                    .get("action")
+                    .getAsString()
+                    .equals("begin") && packet.data.length > 24)
+            .count();
+        assertEquals("Every lane must retain its response and include PNG bytes", 3, begins);
+        client.requestToggle();
+        client.advance();
+        assertTrue(((List<?>) field.get(client)).isEmpty());
+    }
+
+    @Test
+    public void exactRateLimitDelayReplacesTheOldOneSecondPause() {
+        imageBegin();
+        reply("{\"retry\":true,\"retryAfterMs\":75}");
+        int count = sent.size();
+        now += 74;
+        client.advance();
+        assertEquals(count, sent.size());
+        now++;
+        client.advance();
+        assertEquals(count + 1, sent.size());
+    }
+
     private void imageBegin() {
         connect();
         client.advance();

@@ -7,7 +7,9 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.ByteToMessageDecoder;
+import io.netty.handler.codec.http.HttpContentCompressor;
 import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.handler.codec.http.HttpResponse;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.ssl.SslHandler;
 
@@ -130,11 +132,29 @@ public final class ProtocolDetector extends ByteToMessageDecoder {
 
     private static void installHttp(ChannelHandlerContext context, String previous) {
         context.pipeline()
-            .addAfter(previous, "http_probe_codec", new HttpServerCodec(4096, 8192, 4096));
+            .addAfter(previous, "http_probe_codec", new HttpServerCodec(8192, 8192, 4096));
         context.pipeline()
             .addAfter("http_probe_codec", "http_probe_body", new HttpObjectAggregator(65536));
         context.pipeline()
-            .addAfter("http_probe_body", "http_probe_request", new ProbeHttpHandler());
+            .addAfter("http_probe_body", "http_probe_compression", new HttpContentCompressor(6) {
+
+                @Override
+                protected Result beginEncode(HttpResponse response, String accepted) throws Exception {
+                    if (response instanceof io.netty.handler.codec.http.FullHttpResponse
+                        && !((io.netty.handler.codec.http.FullHttpResponse) response).content()
+                            .isReadable())
+                        return null;
+                    String type = response.headers()
+                        .get("Content-Type");
+                    if (type == null || !(type.startsWith("text/") || type.startsWith("application/json")
+                        || type.startsWith("application/javascript"))) return null;
+                    response.headers()
+                        .set("Vary", "Accept-Encoding");
+                    return super.beginEncode(response, accepted);
+                }
+            });
+        context.pipeline()
+            .addAfter("http_probe_compression", "http_probe_request", new ProbeHttpHandler());
     }
 
     @Override

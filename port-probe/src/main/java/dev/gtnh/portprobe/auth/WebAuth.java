@@ -18,13 +18,14 @@ import net.minecraftforge.common.config.Configuration;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import dev.gtnh.portprobe.ProbeHttpHandler;
 import dev.gtnh.portprobe.ProbeSettings;
 import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebPlatform;
 import dev.gtnh.portprobe.api.web.WebUser;
+import dev.gtnh.webaccount.PresentationData;
 import dev.gtnh.webaccount.WebAddress;
 import io.netty.buffer.Unpooled;
-import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.DefaultFullHttpResponse;
 import io.netty.handler.codec.http.FullHttpRequest;
@@ -41,6 +42,7 @@ public final class WebAuth implements AutoCloseable {
     private final ThreadPoolExecutor workers;
     private final Set<UUID> gamePending = new HashSet<>();
     private final java.util.Map<String, byte[]> assets = new java.util.HashMap<>();
+    private final java.util.Map<String, String> assetTags = new java.util.HashMap<>();
 
     public static WebAuth configure(Path game, Path world) throws Exception {
         Configuration config = new Configuration(
@@ -70,13 +72,15 @@ public final class WebAuth implements AutoCloseable {
         this.service = service;
         for (String name : new String[] { "index.html", "login.js", "crypto-worker.js", "sjcl.js", "app.js",
             "presentations.js", "style.css", "login-network.png", "morphdom.js", "d3.js", "dagre.js", "numbers.js",
-            "chain-graph.js", "transfers.js", "transfers.css", "catalog-groups.js", "catalog-groups.css" }) {
+            "chain-graph.js", "transfers.js", "transfers.css", "catalog-groups.js", "catalog-groups.css",
+            "inventory.js", "pinyin.tsv" }) {
             try (InputStream input = WebAuth.class.getResourceAsStream("/webaccount/" + name)) {
                 if (input == null) throw new IllegalStateException("missing_web_resource");
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 byte[] bytes = new byte[4096];
                 for (int read; (read = input.read(bytes)) != -1;) output.write(bytes, 0, read);
                 assets.put(name, output.toByteArray());
+                assetTags.put(name, "W/\"" + PresentationData.hash(output.toByteArray()) + "\"");
             }
         }
         workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16), runnable -> {
@@ -179,15 +183,21 @@ public final class WebAuth implements AutoCloseable {
             if (get && page) {
                 String name = path.equals("/") ? "index.html" : path.substring("/webaccount/".length());
                 byte[] body = assets.get(name);
-                replyBytes(
+                String tag = assetTags.get(name);
+                boolean unchanged = tag != null && tag.equals(
+                    request.headers()
+                        .get("If-None-Match"));
+                replyBytesCookies(
                     context,
-                    body == null ? 404 : 200,
+                    body == null ? 404 : unchanged ? 304 : 200,
                     name.endsWith(".png") ? "image/png"
                         : name.endsWith(".js") ? "application/javascript; charset=utf-8"
-                            : name.endsWith(".css") ? "text/css; charset=utf-8" : "text/html; charset=utf-8",
-                    body == null ? new byte[0] : body,
-                    null,
-                    head);
+                            : name.endsWith(".css") ? "text/css; charset=utf-8"
+                                : name.endsWith(".tsv") ? "text/plain; charset=utf-8" : "text/html; charset=utf-8",
+                    body == null || unchanged ? new byte[0] : body,
+                    new String[0],
+                    head,
+                    tag);
                 return true;
             }
             String sessionToken = cookie(request, AuthService.SESSION_COOKIE);
@@ -485,8 +495,7 @@ public final class WebAuth implements AutoCloseable {
             .set("Cache-Control", "no-store");
         response.headers()
             .set("Referrer-Policy", "no-referrer");
-        context.writeAndFlush(response)
-            .addListener(ChannelFutureListener.CLOSE);
+        ProbeHttpHandler.respond(context, response);
     }
 
     static String code(Exception failure) {
@@ -516,6 +525,11 @@ public final class WebAuth implements AutoCloseable {
 
     private static void replyBytesCookies(ChannelHandlerContext context, int status, String type, byte[] bytes,
         String[] cookies, boolean head) {
+        replyBytesCookies(context, status, type, bytes, cookies, head, null);
+    }
+
+    private static void replyBytesCookies(ChannelHandlerContext context, int status, String type, byte[] bytes,
+        String[] cookies, boolean head, String tag) {
         DefaultFullHttpResponse response = new DefaultFullHttpResponse(
             HttpVersion.HTTP_1_1,
             HttpResponseStatus.valueOf(status),
@@ -536,14 +550,20 @@ public final class WebAuth implements AutoCloseable {
             .set(
                 "Content-Security-Policy",
                 "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+        if (status == 304) response.headers()
+            .remove("Content-Length");
+        if (tag != null) {
+            response.headers()
+                .set("ETag", tag)
+                .set("Cache-Control", "public, max-age=0, must-revalidate");
+        }
         for (String cookie : cookies) response.headers()
             .add("Set-Cookie", cookie);
         if (status == 405) response.headers()
             .set("Allow", "POST");
         if (status == 429) response.headers()
             .set("Retry-After", "60");
-        context.writeAndFlush(response)
-            .addListener(ChannelFutureListener.CLOSE);
+        ProbeHttpHandler.respond(context, response);
     }
 
     @Override

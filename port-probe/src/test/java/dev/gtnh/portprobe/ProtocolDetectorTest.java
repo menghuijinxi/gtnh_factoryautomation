@@ -72,7 +72,8 @@ public class ProtocolDetectorTest {
         AtomicInteger activated = new AtomicInteger();
         EmbeddedChannel channel = probe(original(initialized, activated));
         try {
-            for (byte value : "GET /api/v1/status HTTP/1.1\r\nHost: test\r\n\r\n".getBytes(StandardCharsets.US_ASCII)) {
+            for (byte value : "GET /api/v1/status HTTP/1.1\r\nConnection: close\r\nHost: test\r\n\r\n"
+                .getBytes(StandardCharsets.US_ASCII)) {
                 channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { value }));
             }
             String response = outbound(channel);
@@ -183,9 +184,9 @@ public class ProtocolDetectorTest {
 
     @Test
     public void headAndUnknownRoutesAndUnsupportedMethodsReturnBoundedResponses() {
-        String[] requests = { "HEAD /api/v1/status HTTP/1.1\r\nHost: test\r\n\r\n",
-            "GET /missing HTTP/1.1\r\nHost: test\r\n\r\n",
-            "POST /api/v1/status HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n" };
+        String[] requests = { "HEAD /api/v1/status HTTP/1.1\r\nConnection: close\r\nHost: test\r\n\r\n",
+            "GET /missing HTTP/1.1\r\nConnection: close\r\nHost: test\r\n\r\n",
+            "POST /api/v1/status HTTP/1.1\r\nConnection: close\r\nHost: test\r\nContent-Length: 0\r\n\r\n" };
         String[] statuses = { "200 OK", "404 Not Found", "405 Method Not Allowed" };
         for (int i = 0; i < requests.length; i++) {
             EmbeddedChannel channel = probe(original(new AtomicInteger(), new AtomicInteger()));
@@ -198,6 +199,55 @@ public class ProtocolDetectorTest {
             } finally {
                 channel.finish();
             }
+        }
+    }
+
+    @Test
+    public void sameConnectionSupportsSequentialAndPipelinedRequestsIncludingHead() {
+        EmbeddedChannel channel = probe(original(new AtomicInteger(), new AtomicInteger()));
+        try {
+            channel.writeInbound(
+                Unpooled.copiedBuffer("GET /api/v1/status HTTP/1.1\r\nHost: test\r\n\r\n", StandardCharsets.US_ASCII));
+            assertTrue(outbound(channel).contains("Connection: keep-alive"));
+            assertTrue(channel.isOpen());
+            channel.writeInbound(
+                Unpooled.copiedBuffer(
+                    "HEAD /api/v1/status HTTP/1.1\r\nHost: test\r\n\r\n"
+                        + "GET /missing HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+                    StandardCharsets.US_ASCII));
+            String response = outbound(channel);
+            assertTrue(response, response.startsWith("HTTP/1.1 200"));
+            int second = response.indexOf("HTTP/1.1 404");
+            assertEquals(response.indexOf("\r\n\r\n") + 4, second);
+            assertTrue(response.contains("not_found"));
+            assertFalse(channel.isOpen());
+        } finally {
+            channel.finish();
+        }
+    }
+
+    @Test
+    public void inventoryVisibleKeysFitTheRequestLineLimit() {
+        EmbeddedChannel channel = probe(original(new AtomicInteger(), new AtomicInteger()));
+        try {
+            StringBuilder request = new StringBuilder("GET /api/v1/status?");
+            for (int n = 0; n < 24; n++) {
+                request.append("seen")
+                    .append(n)
+                    .append('=');
+                for (int key = 0; key < 3; key++) {
+                    if (key > 0) request.append("%2C");
+                    for (int digit = 0; digit < 64; digit++) request.append('a');
+                }
+                request.append('&');
+            }
+            request.append("version=9223372036854775807 HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
+            assertTrue(request.length() > 4096);
+            channel.writeInbound(Unpooled.copiedBuffer(request, StandardCharsets.US_ASCII));
+            String response = outbound(channel);
+            assertTrue(response, response.startsWith("HTTP/1.1 200 OK"));
+        } finally {
+            channel.finish();
         }
     }
 

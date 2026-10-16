@@ -101,17 +101,23 @@ public class ActualNetworkSystemTest {
             assertEquals(1, endpoints.size());
             Channel listener = ((ChannelFuture) endpoints.get(0)).channel();
             int port = ((InetSocketAddress) listener.localAddress()).getPort();
-            String response = http(port, "GET /api/v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            String response = http(port, "GET /api/v1/status HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\n\r\n");
             assertTrue(response, response.startsWith("HTTP/1.1 200 OK"));
             assertTrue(response, response.contains("\"sharedMinecraftPort\":true"));
             assertTrue(response, response.contains("\"transport\":\"http\""));
-            String secure = https(tls, port, "GET /api/v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            String secure = https(
+                tls,
+                port,
+                "GET /api/v1/status HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\n\r\n");
             assertTrue(secure, secure.startsWith("HTTP/1.1 200 OK"));
             assertTrue(secure, secure.contains("\"transport\":\"https\""));
             assertTrue(secure, secure.contains("\"tlsAvailable\":true"));
-            String page = https(tls, port, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            String page = https(tls, port, "GET / HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\n\r\n");
             assertTrue(page, page.contains("同端口 HTTPS 访问成功"));
-            String head = https(tls, port, "HEAD /api/v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            String head = https(
+                tls,
+                port,
+                "HEAD /api/v1/status HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\n\r\n");
             assertTrue(head, head.startsWith("HTTP/1.1 200 OK"));
             assertEquals("", head.substring(head.indexOf("\r\n\r\n") + 4));
             // A broken replacement certificate must not discard the previously loaded valid identity.
@@ -122,7 +128,7 @@ public class ActualNetworkSystemTest {
                 assertTrue(ProbeTls.available());
             }
             assertTrue(
-                https(tls, port, "GET /api/v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                https(tls, port, "GET /api/v1/status HTTP/1.1\r\nConnection: close\r\nHost: localhost\r\n\r\n")
                     .contains("\"transport\":\"https\""));
             List<?> managers = (List<?>) field(type, "networkManagers").get(system);
             assertEquals(0, managers.size());

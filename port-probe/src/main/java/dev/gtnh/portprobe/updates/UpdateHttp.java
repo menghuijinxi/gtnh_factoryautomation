@@ -112,8 +112,7 @@ public final class UpdateHttp {
             status,
             head ? Unpooled.EMPTY_BUFFER : Unpooled.wrappedBuffer(bytes));
         headers(response, type, bytes.length);
-        context.writeAndFlush(response)
-            .addListener(ChannelFutureListener.CLOSE);
+        dev.gtnh.portprobe.ProbeHttpHandler.respond(context, response);
     }
 
     private static void headers(HttpResponse response, String type, long size) {

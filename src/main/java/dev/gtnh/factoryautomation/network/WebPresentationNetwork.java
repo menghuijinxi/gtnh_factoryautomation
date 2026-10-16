@@ -2,6 +2,7 @@ package dev.gtnh.factoryautomation.network;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
@@ -26,7 +27,7 @@ import io.netty.buffer.ByteBuf;
 public final class WebPresentationNetwork {
 
     private static SimpleNetworkWrapper channel;
-    private static final Map<NetHandlerPlayServer, Packet> pending = new ConcurrentHashMap<>();
+    private static final Map<NetHandlerPlayServer, ArrayBlockingQueue<Packet>> pending = new ConcurrentHashMap<>();
     private static final Map<NetHandlerPlayServer, UUID> connected = new ConcurrentHashMap<>();
     private static final ConcurrentLinkedQueue<Reply> replies = new ConcurrentLinkedQueue<>();
     private static volatile int generation;
@@ -63,24 +64,30 @@ public final class WebPresentationNetwork {
                     .invoke(null, entry.getValue(), entry.getKey());
             } catch (ReflectiveOperationException ignored) {}
         }
-        for (Map.Entry<NetHandlerPlayServer, Packet> entry : pending.entrySet()) {
-            if (!pending.remove(entry.getKey(), entry.getValue())) continue;
+        for (Map.Entry<NetHandlerPlayServer, ArrayBlockingQueue<Packet>> entry : pending.entrySet()) {
             NetHandlerPlayServer handler = entry.getKey();
-            if (handler.playerEntity == null || !handler.netManager.isChannelOpen()) continue;
-            UUID player = handler.playerEntity.getUniqueID();
-            connected.put(handler, player);
-            Packet packet = entry.getValue();
-            int epoch = generation;
-            Consumer<String> callback = result -> {
-                if (generation == epoch)
-                    replies.add(new Reply(handler, new Packet(packet.sequence, result, new byte[0])));
-            };
-            try {
-                Class.forName("dev.gtnh.portprobe.api.web.WebPresentation")
-                    .getMethod("gameRequest", UUID.class, Object.class, String.class, byte[].class, Consumer.class)
-                    .invoke(null, player, handler, packet.payload, packet.data, callback);
-            } catch (ReflectiveOperationException unavailable) {
-                callback.accept("{\"error\":\"presentation_unavailable\"}");
+            if (handler.playerEntity == null || !handler.netManager.isChannelOpen()) {
+                pending.remove(handler);
+                continue;
+            }
+            for (int n = 0; n < 4; n++) {
+                Packet packet = entry.getValue()
+                    .poll();
+                if (packet == null) break;
+                UUID player = handler.playerEntity.getUniqueID();
+                connected.put(handler, player);
+                int epoch = generation;
+                Consumer<String> callback = result -> {
+                    if (generation == epoch)
+                        replies.add(new Reply(handler, new Packet(packet.sequence, result, new byte[0])));
+                };
+                try {
+                    Class.forName("dev.gtnh.portprobe.api.web.WebPresentation")
+                        .getMethod("gameRequest", UUID.class, Object.class, String.class, byte[].class, Consumer.class)
+                        .invoke(null, player, handler, packet.payload, packet.data, callback);
+                } catch (ReflectiveOperationException unavailable) {
+                    callback.accept("{\"error\":\"presentation_unavailable\"}");
+                }
             }
         }
         for (Reply reply; (reply = replies.poll()) != null;)
@@ -144,8 +151,10 @@ public final class WebPresentationNetwork {
 
         @Override
         public IMessage onMessage(Packet message, MessageContext context) {
-            pending.putIfAbsent(context.getServerHandler(), message);
-            return null;
+            ArrayBlockingQueue<Packet> queue = pending
+                .computeIfAbsent(context.getServerHandler(), handler -> new ArrayBlockingQueue<>(8));
+            return queue.offer(message) ? null
+                : new Packet(message.sequence, "{\"error\":\"presentation_busy\",\"retryAfterMs\":50}", new byte[0]);
         }
     }
 

@@ -72,22 +72,25 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   async function api(path, params, action=false) {
     if(!action && params) path += "?" + new URLSearchParams(params);
     const cached=responses.get(path), ttl=path.includes('/views/tasks')||path.includes('/views/inventory')||path.includes('/views/state')||path.includes('/views/transfers')||path.startsWith('devices/overview')?1200:path.includes('/views/plan')?0:10000;
-    if(!action && cached && Date.now()-cached.at<ttl)return cached.data;
+    if(!action && !path.includes("sync=1") && cached && Date.now()-cached.at<ttl)return cached.data;
     if(!action && requests.has(path))return requests.get(path);
     const opts={credentials:"same-origin",cache:"no-store"};
     if(action) Object.assign(opts,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":session.csrf},body:JSON.stringify(params || {})});
     else if(path.startsWith('devices/')||path.startsWith('catalog/'))opts.signal=requestController.signal;
     const promise=(async()=>{
       const response=await fetch("/api/v1/"+path,opts), result=window.webPresentations.accept(await response.json());
-      if(!response.ok) {if(response.status===401) window.webAccountRefresh();throw new Error(errors[result.error] || result.error || "请求失败");}
+      if(!response.ok) {if(response.status===401) window.webAccountRefresh();
+        if(response.status===403&&path.includes('/views/inventory')){window.webInventory?.drop(device);items.clear();stockCounts.clear();pageSnapshots.clear();selectedItem='';replaceContent(`<div class="empty">${esc(errors[result.error] || result.error)}</div>`);}
+        throw new Error(errors[result.error] || result.error || "请求失败");}
       if(action){responses.clear();pageSnapshots.clear();}
-      else {if(responses.size>80)responses.delete(responses.keys().next().value);responses.set(path,{at:Date.now(),data:result});}
+      else if(!path.includes("sync=1")) {if(responses.size>80)responses.delete(responses.keys().next().value);responses.set(path,{at:Date.now(),data:result});}
       return result;
     })();
     if(!action)requests.set(path,promise);
     try{return await promise;}finally{if(requests.get(path)===promise)requests.delete(path);}
   }
-  const view=(name,params={})=>api(`devices/${device}/views/${name}`,params), action=(name,input)=>api(`devices/${device}/actions/${name}`,input,true);
+  const inventoryFetch=id=>input=>api(`devices/${id}/views/inventory`,input);
+  const view=(name,params={})=>name==='inventory' && window.webInventory ? window.webInventory.view(device,params,inventoryFetch(device)) : api(`devices/${device}/views/${name}`,params), action=(name,input)=>api(`devices/${device}/actions/${name}`,input,true);
   function heading(subtitle="") {return `<div class="page-heading"><div><h1>${names[page]}</h1><p>${subtitle || "中文、拼音全拼及首字母均可搜索"}</p></div><button data-do="refresh">↻ 刷新</button></div>`;}
   function headingSearch(key, placeholder) {return `<div class="page-heading heading-search"><h1>${names[page]}</h1><div class="search-field"><span aria-hidden="true">⌕</span>${searchBox(key,placeholder)}</div><button data-do="refresh" aria-label="刷新页面">↻</button></div>`;}
   function searchBox(key,placeholder="搜索物品、拼音或模组…") {return `<input id="search-${key}" class="search" data-search="${key}" value="${esc(search[key])}" placeholder="${placeholder}" aria-label="${placeholder}" maxlength="200">`;}
@@ -157,7 +160,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     diagnostics=data.diagnostics || [];
     if(!schemas.size){const types=await api('device-types');if(stamp!==epoch || !session?.authenticated)return;schemas=new Map((types.types || []).map(type=>[type.type,type]));}
     if(!devices.some(d=>d.id===device)) device=(devices.find(d=>d.type==='factoryautomation:ae') || devices[0])?.id || "";
-    if(previous && previous!==device){invalidateReads();responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem="";selectedTask="";materialKey="";editor=null;chain={key:"",task:"",mode:"actual"};}
+    if(previous && previous!==device){window.webInventory?.drop(previous);invalidateReads();responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem="";selectedTask="";materialKey="";editor=null;chain={key:"",task:"",mode:"actual"};}
     $('networks').innerHTML=devices.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} · ${esc(d.location)}</option>`).join("");
     $('networks').value=device;$('networks').hidden=!devices.length;$('connection').textContent=device ? (currentDevice().teamOnly ? "● 在线 · 同团队" : currentDevice().type==="factoryautomation:ae" ? "● 在线 · AE 权限" : "● 在线 · 已授权") : "暂无可访问的网络";
     syncNavigation();
@@ -173,18 +176,18 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         replaceContent(heading()+`<div class="empty"><h2>尚无可访问的 AE 网络</h2>${explanation}<button data-do="directory">重新查找网络</button></div>`);return;
       }
       if(page==="inventory") {
-        const data=await view("inventory",{q:search.inventory,offset:offsets.inventory,limit:60,sort,filter:inventoryFilter});if(stamp!==epoch)return;
-        if(page==='inventory')data.items.forEach(i=>stockCounts.set(i.key,i.count));remember(data.items);if(!selectedItem)selectedItem=data.items[0]?.key || "";const chosen=items.get(selectedItem);
+        const data=await view("inventory",{q:search.inventory,offset:offsets.inventory,limit:60,sort,filter:inventoryFilter,selected:selectedItem});if(stamp!==epoch)return;
+        if(page==='inventory')data.items.forEach(i=>stockCounts.set(i.key,i.count));remember(data.items);if(data.selected){stockCounts.set(data.selected.key,data.selected.count);remember([data.selected]);}if(data.selected===null)selectedItem='';if(!selectedItem)selectedItem=data.items[0]?.key || "";const chosen=items.get(selectedItem);
         replaceContent(headingSearch("inventory","搜索名称、描述或注册名 · 支持拼音")+`<div class="layout inventory-layout"><section class="inventory-workspace"><div class="inventory-toolbar"><div class="tabs">${[["all","全部"],["stored","有库存"],["craftable","可合成"]].map(([key,title])=>`<button class="${inventoryFilter===key?"selected":""}" data-do="filter" data-filter="${key}">${title}</button>`).join("")}</div><label class="sort-control">排序：<select id="sort" aria-label="库存排序"><option value="name" ${sort==="name"?"selected":""}>名称</option><option value="count" ${sort==="count"?"selected":""}>库存数量</option></select></label>${pagination(data.total,"inventory",60)}</div><div class="inventory">${data.items.map(i=>itemCard(i)).join("") || '<div class="empty">未找到匹配物品</div>'}</div><p class="muted small">已开启同步的游戏客户端会同步名称与描述，并按需提供图标。</p></section>${details(chosen)}</div>`);
       } else if(page==="interfaces") {
         await renderInterfaces(stamp);
       } else if(page==="patterns" || page==="expanded") await renderEditor(stamp);
       else if(page==="crafting") await renderTasks(stamp);
       else if(page==="chain") await renderChain(stamp);
-      else if(page==="transfers") await window.webTransfers.render({
+      else if(page==="transfers") {await window.webGraphLibraries?.();if(stamp!==epoch)return;await window.webTransfers.render({
         device,api,view,esc,icon,presentationName,number,replace:replaceContent,render,fresh:()=>responses.clear(),
         current:()=>stamp===epoch && page==="transfers" && !!session?.authenticated
-      });
+      });}
       else if(page==="recipes") await renderRecipes(stamp);
       else if(page==="device") await renderDevice(stamp);
       else if(page==="machines") await renderMachines(stamp);
@@ -278,6 +281,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
       ${task?`<div class="task-action-bar"><span title="${esc(task.output?.name)}">${presentationName(task.output)} ×${number(task.output?.count)}</span><div><button data-do="pause" data-id="${esc(task.id)}" data-crafting-id="${esc(task.craftingId)}" ${task.canControl?'':'disabled'}>${task.status==='paused'?'继续任务':'Ⅱ 暂停任务'}</button><button class="danger" data-do="cancel" data-id="${esc(task.id)}" data-crafting-id="${esc(task.craftingId)}" ${task.canControl?'':'disabled'}>取消任务</button></div></div>`:''}`);
   }
   async function renderChain(stamp) {
+    await window.webGraphLibraries?.();if(stamp!==epoch)return;
     if(!chain.key){replaceContent(heading()+`<div class="empty"><h2>选择要检查的材料</h2><p>在合成进度中点击材料的“查看链”，或在库存物品详情中打开当前样板关系。</p></div>`);return;}
     const [data,providerData]=await Promise.all([view('chain',{...chain,q:search.chain}),view('interfaces',{limit:80})]);if(stamp!==epoch)return;remember(data.nodes);interfaces=providerData.interfaces;
     const nodes=new Map(data.nodes.map(n=>[n.key,n])),center=nodes.get(chain.key) || items.get(chain.key),visible=new Map([[chain.key,0]]);
@@ -409,7 +413,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     try {
       switch(command) {
         case 'close':$('modal').close();planId="";return;
-        case 'refresh':responses.clear();await directory();await render();return;
+        case 'refresh':window.webInventory?.drop(device);responses.clear();await directory();await render();return;
         case 'machine':selectedMachine=button.dataset.id;await render();if(matchMedia('(max-width:1100px)').matches)document.querySelector('.machine-inspector')?.scrollIntoView({behavior:'smooth',block:'start'});return;
         case 'machine-filter':machineFilter=button.dataset.filter;offsets.machines=0;await render();return;
         case 'amount':$('craft-amount').value=String(Math.min(1000000000,Math.max(1,Number($('craft-amount').value || 1)+Number(button.dataset.delta))));amounts.set(selectedItem,$('craft-amount').value);return;
@@ -493,7 +497,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   document.addEventListener('change',async event=>{
     try {
       switch(event.target.id){
-        case 'networks':device=event.target.value;invalidateReads();responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem="";selectedTask="";materialKey="";editor=null;inspectedPattern=null;collapsedInterfaces.clear();genericView='';syncNavigation();await render();break;
+        case 'networks':window.webInventory?.drop(device);device=event.target.value;invalidateReads();responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem="";selectedTask="";materialKey="";editor=null;inspectedPattern=null;collapsedInterfaces.clear();genericView='';syncNavigation();await render();break;
         case 'device-view':genericView=event.target.value;await render();break;
         case 'sort':sort=event.target.value;offsets.inventory=0;await render();break;
         case 'write-interface':editor.interface=event.target.value;editor.slot=0;editor.expectedKey=interfaces.find(i=>i.id===editor.interface)?.slots[0]?.item?.key||"";await render();break;
@@ -505,16 +509,17 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
       }
     }catch(error){toast(error.message);}
   });
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session?.authenticated){directory().then(async()=>{await window.webInventory.refresh(device,inventoryFetch(device));render();}).catch(error=>toast(error.message));}});
   window.addEventListener('hashchange',()=>{const next=location.hash.slice(1);if(names[next])navigate(next);});
   document.addEventListener('toggle',event=>{const section=event.target.dataset?.inspectorSection;if(section){if(event.target.open)openInspectorSections.add(section);else openInspectorSections.delete(section);}const id=event.target.dataset?.provider;if(id){if(event.target.open)collapsedInterfaces.delete(id);else collapsedInterfaces.add(id);}},true);
   async function acceptSession(event) {
-    session=event.detail;planId="";clearTimeout(planSearchTimer);planSearchEpoch++;window.webPresentations.reset(session);epoch++;if(!session.authenticated){invalidateReads();responses.clear();pageSnapshots.clear();amounts.clear();stockCounts.clear();device="";devices=[];diagnostics=[];selectedMachine="";search.machines="";offsets.machines=0;machineFilter="all";schemas.clear();items.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
+    session=event.detail;window.webInventory?.reset(session);planId="";clearTimeout(planSearchTimer);planSearchEpoch++;window.webPresentations.reset(session);epoch++;if(!session.authenticated){invalidateReads();responses.clear();pageSnapshots.clear();amounts.clear();stockCounts.clear();device="";devices=[];diagnostics=[];selectedMachine="";search.machines="";offsets.machines=0;machineFilter="all";schemas.clear();items.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
     const initial=location.hash.slice(1);page=names[initial]?initial:'inventory';document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
     try{await directory();await render();}catch(error){toast(error.message);}
   }
-  window.addEventListener('web-presentations-updated',event=>{for(const item of items.values())window.webPresentations.apply(item);for(const response of responses.values())window.webPresentations.apply(response.data);for(const value of [tasks,interfaces,editor,recipeData,planView])window.webPresentations.apply(value);if(event.detail?.groupsChanged){for(const key of responses.keys())if(key.startsWith('catalog/items'))responses.delete(key);if(page==='transfers'||page==='recipes'&&!recipeItem)render();}});
+  window.addEventListener('web-presentations-updated',event=>{window.webInventory?.presentations(event.detail?.keys);if(page==='inventory')render();for(const item of items.values())window.webPresentations.apply(item);for(const response of responses.values())window.webPresentations.apply(response.data);for(const value of [tasks,interfaces,editor,recipeData,planView])window.webPresentations.apply(value);if(event.detail?.groupsChanged){for(const key of responses.keys())if(key.startsWith('catalog/items'))responses.delete(key);if(page==='transfers'||page==='recipes'&&!recipeItem)render();}});
   window.addEventListener('web-session',acceptSession);
   if(window.webSession)acceptSession({detail:window.webSession});
-  setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting','machines','transfers'].includes(page)&&!busy)render();},4000);
+  setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting','machines','transfers'].includes(page)&&!busy){if(page==='inventory')window.webInventory.refresh(device,inventoryFetch(device)).then(()=>render()).catch(error=>toast(error.message));else render();}},4000);
   setInterval(()=>{if(!document.hidden&&session?.authenticated&&!busy)directory().catch(error=>toast(error.message));},15000);
 })();

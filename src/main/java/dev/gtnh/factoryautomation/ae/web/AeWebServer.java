@@ -90,6 +90,7 @@ public final class AeWebServer implements WebDeviceProvider {
                 reported.clear();
                 failures.clear();
                 cpuIds.clear();
+                AeWebInventory.clear();
                 AeWebPatterns.clear();
                 AeWebOrders.start();
                 return null;
@@ -98,6 +99,7 @@ public final class AeWebServer implements WebDeviceProvider {
                 reported.clear();
                 failures.clear();
                 cpuIds.clear();
+                AeWebInventory.clear();
                 AeWebPatterns.clear();
                 AeWebOrders.clear();
                 return null;
@@ -108,7 +110,10 @@ public final class AeWebServer implements WebDeviceProvider {
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) AeWebOrders.tick();
+        if (event.phase == TickEvent.Phase.END) {
+            AeWebOrders.tick();
+            AeWebInventory.expire();
+        }
     }
 
     @Override
@@ -304,6 +309,8 @@ public final class AeWebServer implements WebDeviceProvider {
         TileWebInterface tile = require(user, device, SecurityPermissions.EXTRACT);
         switch (view) {
             case "inventory":
+                if ("1".equals(WebJson.text(parameters, "sync", "")))
+                    return AeWebInventory.sync(tile, user.uuid, parameters);
                 return inventory(tile, parameters);
             case "tasks":
                 return AeWebOrders.tasks(user, tile, parameters);

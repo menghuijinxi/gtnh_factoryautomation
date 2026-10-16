@@ -1,25 +1,28 @@
 package dev.gtnh.portprobe;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 
 import dev.gtnh.portprobe.auth.WebAuth;
 import dev.gtnh.portprobe.cert.CertificateManager;
 import dev.gtnh.portprobe.updates.UpdateHttp;
 import io.netty.buffer.Unpooled;
-import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.handler.codec.http.DefaultFullHttpResponse;
 import io.netty.handler.codec.http.FullHttpRequest;
+import io.netty.handler.codec.http.HttpHeaders;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import io.netty.handler.ssl.SslHandler;
+import io.netty.util.ReferenceCountUtil;
 
 public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
 
-    private boolean answered;
+    private boolean answered, keepAlive;
+    private final ArrayDeque<FullHttpRequest> pending = new ArrayDeque<>();
     private static final String PAGE = "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\">"
         + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         + "<title>同端口 %s 测试</title><style>body{font:18px system-ui;margin:60px auto;padding:0 24px;max-width:760px;line-height:1.7;background:#f4f7fa;color:#203040}"
@@ -32,9 +35,18 @@ public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttp
 
     @Override
     protected void channelRead0(ChannelHandlerContext context, FullHttpRequest request) {
-        // Every response closes the connection. Ignore pipelined requests while an async download runs.
-        if (answered) return;
+        // Async account/game replies must finish before a later request may produce a response.
+        if (answered) {
+            if (pending.size() >= 8) context.close();
+            else pending.add(request.retain());
+            return;
+        }
+        dispatch(context, request);
+    }
+
+    private void dispatch(ChannelHandlerContext context, FullHttpRequest request) {
         answered = true;
+        keepAlive = HttpHeaders.isKeepAlive(request);
         boolean https = context.pipeline()
             .get(SslHandler.class) != null;
         HttpResponseStatus status = HttpResponseStatus.OK;
@@ -113,8 +125,48 @@ public final class ProbeHttpHandler extends SimpleChannelInboundHandler<FullHttp
             .set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
         if (unsupported) response.headers()
             .set("Allow", "GET, HEAD");
-        context.writeAndFlush(response)
-            .addListener(ChannelFutureListener.CLOSE);
+        respond(context, response);
+    }
+
+    /** Complete one ordered response, including calls from account IO and game tick threads. */
+    public static void respond(ChannelHandlerContext context, DefaultFullHttpResponse response) {
+        context.executor()
+            .execute(() -> {
+                if (!context.channel()
+                    .isActive()) {
+                    response.release();
+                    return;
+                }
+                ProbeHttpHandler handler = context.pipeline()
+                    .get(ProbeHttpHandler.class);
+                boolean reuse = handler != null && handler.keepAlive;
+                response.headers()
+                    .set("Connection", reuse ? "keep-alive" : "close");
+                context.writeAndFlush(response)
+                    .addListener(future -> {
+                        if (!future.isSuccess() || !reuse) {
+                            context.close();
+                            return;
+                        }
+                        handler.answered = false;
+                        FullHttpRequest next = handler.pending.poll();
+                        if (next != null) {
+                            try {
+                                handler.dispatch(context, next);
+                            } catch (Throwable error) {
+                                context.close();
+                            } finally {
+                                next.release();
+                            }
+                        }
+                    });
+            });
+    }
+
+    @Override
+    public void channelInactive(ChannelHandlerContext context) throws Exception {
+        while (!pending.isEmpty()) ReferenceCountUtil.release(pending.remove());
+        super.channelInactive(context);
     }
 
     @Override

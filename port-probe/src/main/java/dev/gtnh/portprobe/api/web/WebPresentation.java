@@ -37,6 +37,82 @@ public final class WebPresentation implements AutoCloseable {
     private int traffic;
     private long demandSequence;
     private boolean closed;
+    private final String changeEpoch = UUID.randomUUID()
+        .toString();
+    private long presentationVersion;
+    private final java.util.ArrayDeque<PresentationChange> presentationChanges = new java.util.ArrayDeque<>();
+
+    public static final class Updates {
+
+        public final String epoch;
+        public final long version;
+        public final boolean reset, more;
+        public final java.util.List<String> keys;
+
+        Updates(String epoch, long version, boolean reset, boolean more, java.util.List<String> keys) {
+            this.epoch = epoch;
+            this.version = version;
+            this.reset = reset;
+            this.more = more;
+            this.keys = keys;
+        }
+    }
+
+    private static final class PresentationChange {
+
+        final long version;
+        final String key;
+
+        PresentationChange(long version, String key) {
+            this.version = version;
+            this.key = key;
+        }
+    }
+
+    private void changed(String key) {
+        presentationChanges.add(new PresentationChange(++presentationVersion, key));
+        while (presentationChanges.size() > 32768) presentationChanges.remove();
+    }
+
+    /** Internal notification cursor only. Callers still authorize the network and decorate each returned row. */
+    public static Updates updates(String epoch, long since) {
+        WebPresentation service = active;
+        if (service == null) return new Updates("", 0, !epoch.isEmpty(), false, java.util.Collections.emptyList());
+        synchronized (service) {
+            boolean reset = !epoch.isEmpty() && (!service.changeEpoch.equals(epoch) || since < 0
+                || since > service.presentationVersion
+                || !service.presentationChanges.isEmpty() && since < service.presentationChanges.peek().version - 1);
+            if (epoch.isEmpty() || reset) return new Updates(
+                service.changeEpoch,
+                service.presentationVersion,
+                reset,
+                false,
+                java.util.Collections.emptyList());
+            if (since == service.presentationVersion)
+                return new Updates(service.changeEpoch, since, false, false, java.util.Collections.emptyList());
+            java.util.Set<String> keys = new java.util.LinkedHashSet<>();
+            long next = since;
+            int count = 0;
+            for (PresentationChange change : service.presentationChanges) {
+                if (change.version <= since) continue;
+                if (change.key == null) return new Updates(
+                    service.changeEpoch,
+                    service.presentationVersion,
+                    true,
+                    false,
+                    java.util.Collections.emptyList());
+                keys.add(change.key);
+                next = change.version;
+                if (++count >= 128) break;
+            }
+            return new Updates(
+                service.changeEpoch,
+                next,
+                false,
+                next < service.presentationVersion,
+                new java.util.ArrayList<>(keys));
+        }
+    }
 
     private WebPresentation(Path game) {
         imageIo = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(256), runnable -> {
@@ -51,9 +127,13 @@ public final class WebPresentation implements AutoCloseable {
         });
         io.execute(() -> {
             try {
-                cache = new PresentationCache(
+                PresentationCache loaded = new PresentationCache(
                     game,
                     dev.gtnh.portprobe.ProbeSettings.presentationImageCacheMiB * 1048576L);
+                synchronized (this) {
+                    cache = loaded;
+                    changed(null);
+                }
                 dev.gtnh.portprobe.ProbeSettings.LOG.info(
                     "Player-provided item cache ready at {}; PNG budget={} MiB with automatic reclamation; uploads are opt-in",
                     game.resolve("cache/singleport-presentations")
@@ -284,6 +364,12 @@ public final class WebPresentation implements AutoCloseable {
                 provider = new Provider(player, connection, demandSequence);
                 providers.put(player, provider);
             }
+            Provider root = provider;
+            int lane = WebJson.integer(input, "lane", 0, 0, 2);
+            if (lane != 0) {
+                if (!root.pipeline) throw new IllegalArgumentException("invalid_request");
+                provider = root.lanes.computeIfAbsent(lane, n -> new Provider(root));
+            }
             final Provider current = provider;
             if (action.equals("hello")) {
                 provider.textSync = input.has("textSync") && input.get("textSync")
@@ -291,10 +377,12 @@ public final class WebPresentation implements AutoCloseable {
                 provider.recipeCategories = input.has("recipeCategories") && input.get("recipeCategories")
                     .getAsBoolean();
                 provider.aeResources = WebJson.bool(input, "aeResources", false);
+                provider.pipeline = WebJson.bool(input, "pipeline", false);
             }
             JsonObject reply = new JsonObject();
             reply.addProperty("enabled", cache.enabled(player));
             reply.addProperty("textSync", true);
+            if (root.pipeline) reply.addProperty("pipeline", 3);
             if (action.equals("hello")) {
                 callback.accept(reply.toString());
                 return;
@@ -302,21 +390,25 @@ public final class WebPresentation implements AutoCloseable {
             if (action.equals("toggle")) {
                 boolean enabled = input.get("enabled")
                     .getAsBoolean();
-                if (provider.writing) throw new IllegalArgumentException("presentation_busy");
+                if (root.lanes.values()
+                    .stream()
+                    .anyMatch(value -> value.writing)) throw new IllegalArgumentException("presentation_busy");
                 provider.writing = true;
                 execute(() -> {
                     try {
                         synchronized (this) {
-                            if (closed || providers.get(player) != current) return;
+                            if (closed || !connected(current)) return;
                         }
                         cache.enabled(player, enabled);
                         synchronized (this) {
                             current.writing = false;
+                            changed(null);
+                            for (Provider value : root.lanes.values()) value.task = null;
                             current.task = null;
                             current.textTask = null;
                             current.textCursor = 0;
                             current.fluidTextCursor = 0;
-                            if (!closed && providers.get(player) == current) {
+                            if (!closed && connected(current)) {
                                 JsonObject result = new JsonObject();
                                 result.addProperty("enabled", enabled);
                                 callback.accept(result.toString());
@@ -341,55 +433,7 @@ public final class WebPresentation implements AutoCloseable {
                 return;
             }
             if (action.equals("poll")) {
-                if (!provider.writing && provider.task != null
-                    && !provider.task.demand.publicItem
-                    && !allowed(player, provider.task.demand.key, now)) provider.task = null;
-                if (!provider.writing && provider.task == null
-                    && provider.preferText
-                    && textBatch(provider, reply, now)) {
-                    provider.preferText = false;
-                    callback.accept(reply.toString());
-                    return;
-                }
-                if (!provider.writing && (provider.task == null || provider.task.expires < now) && activeTasks() < 8) {
-                    provider.task = null;
-                    for (Demand demand : demands.values()) {
-                        if (WebCatalog.isRecipeCategory(demand.key) && !provider.recipeCategories) continue;
-                        if (WebCatalog.isResource(demand.key) && !provider.aeResources) continue;
-                        if (demand.expires < now || demand.sequence <= provider.connectedSequence) continue;
-                        if (provider.checked.contains(demand.key) && (!provider.confirmedImages.containsKey(demand.key)
-                            || cache.hasImage(provider.confirmedImages.get(demand.key)))) continue;
-                        if (provider.retryAfter.getOrDefault(demand.key, 0L) > now) continue;
-                        if (!demand.publicItem && !allowed(player, demand.key, now)) continue;
-                        boolean personal = demand.users.contains(player);
-                        PresentationCache.Entry fallback = cache.sharedImage(demand.key, null);
-                        boolean common = demand.publicItem && (fallback == null || fallback.player.equals(player)
-                            || demand.needsShared && !demand.users.contains(player));
-                        if (!personal && !common) continue;
-                        if (!personal && leased(demand.key, now)) continue;
-                        JsonObject descriptor = WebCatalog.presentationTask(demand.key);
-                        if (descriptor.toString()
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 6000) {
-                            provider.checked.add(demand.key);
-                            continue;
-                        }
-                        provider.task = new Task(demand);
-                        descriptor.addProperty("token", provider.task.token);
-                        descriptor.addProperty("presentationKey", demand.key);
-                        reply.add("task", descriptor);
-                        provider.preferText = true;
-                        break;
-                    }
-                }
-                // A client may time out or lose local work while this lease is still live. Re-send it
-                // on poll so it can restart begin/chunk, rather than silently withholding work for 120s.
-                if (!reply.has("task") && !provider.writing && provider.task != null && provider.task.expires >= now) {
-                    JsonObject descriptor = WebCatalog.presentationTask(provider.task.demand.key);
-                    descriptor.addProperty("token", provider.task.token);
-                    descriptor.addProperty("presentationKey", provider.task.demand.key);
-                    reply.add("task", descriptor);
-                }
-                if (!reply.has("task") && !provider.writing && provider.task == null) textBatch(provider, reply, now);
+                assign(provider, reply, now);
                 callback.accept(reply.toString());
                 return;
             }
@@ -397,6 +441,8 @@ public final class WebPresentation implements AutoCloseable {
             if (task == null || task.expires < now
                 || provider.writing
                 || !task.token.equals(WebJson.text(input, "token", "")))
+                throw new IllegalArgumentException("presentation_task_expired");
+            if (!task.demand.publicItem && !allowed(player, task.demand.key, now))
                 throw new IllegalArgumentException("presentation_task_expired");
             if (action.equals("fail")) {
                 failed(provider, task.demand.key);
@@ -415,6 +461,15 @@ public final class WebPresentation implements AutoCloseable {
                 }
                 task.png = new byte[size];
                 task.offset = 0;
+                if (provider.pipeline && bytes.length > 0) {
+                    JsonObject chunk = new JsonObject();
+                    chunk.addProperty("action", "chunk");
+                    chunk.addProperty("token", task.token);
+                    chunk.addProperty("offset", 0);
+                    chunk.addProperty("lane", lane);
+                    game(player, connection, chunk.toString(), bytes, callback);
+                    return;
+                }
                 reply.addProperty("upload", true);
                 reply.addProperty("offset", 0);
             } else if (action.equals("chunk")) {
@@ -427,15 +482,22 @@ public final class WebPresentation implements AutoCloseable {
                     trafficTime = now;
                     traffic = 0;
                 }
-                if (now - provider.trafficTime >= 1000) {
-                    provider.trafficTime = now;
-                    provider.traffic = 0;
+                if (now - root.trafficTime >= 1000) {
+                    root.trafficTime = now;
+                    root.traffic = 0;
                 }
-                if (traffic + bytes.length > 131072 || provider.traffic + bytes.length > 32768) {
+                if (traffic + bytes.length > 131072 || root.traffic + bytes.length > 32768) {
                     reply.addProperty("retry", true);
+                    reply.addProperty(
+                        "retryAfterMs",
+                        Math.max(
+                            1,
+                            Math.max(
+                                traffic + bytes.length > 131072 ? trafficTime + 1000 - now : 0,
+                                root.traffic + bytes.length > 32768 ? root.trafficTime + 1000 - now : 0)));
                 } else {
                     traffic += bytes.length;
-                    provider.traffic += bytes.length;
+                    root.traffic += bytes.length;
                     System.arraycopy(bytes, 0, task.png, task.offset, bytes.length);
                     task.offset += bytes.length;
                     if (task.offset == task.png.length) {
@@ -451,13 +513,82 @@ public final class WebPresentation implements AutoCloseable {
             error.addProperty(
                 "error",
                 failure instanceof IllegalArgumentException ? failure.getMessage() : "invalid_presentation");
+            if ("presentation_busy".equals(WebJson.text(error, "error", ""))) error.addProperty("retryAfterMs", 50);
             callback.accept(error.toString());
         }
     }
 
+    private void assign(Provider provider, JsonObject reply, long now) {
+        UUID player = provider.player;
+        if (!provider.writing && provider.task != null
+            && !provider.task.demand.publicItem
+            && !allowed(player, provider.task.demand.key, now)) provider.task = null;
+        if (!provider.writing && provider.task == null
+            && provider.imagesSinceText >= 4
+            && textBatch(provider, reply, now)) {
+            provider.imagesSinceText = 0;
+            return;
+        }
+        if (!provider.writing && (provider.task == null || provider.task.expires < now) && activeTasks() < 8) {
+            provider.task = null;
+            for (Demand demand : demands.values()) {
+                if (WebCatalog.isRecipeCategory(demand.key) && !provider.recipeCategories) continue;
+                if (WebCatalog.isResource(demand.key) && !provider.aeResources) continue;
+                if (demand.expires < now || demand.sequence <= provider.connectedSequence) continue;
+                if (provider.checked.contains(demand.key) && (!provider.confirmedImages.containsKey(demand.key)
+                    || cache.hasImage(provider.confirmedImages.get(demand.key)))) continue;
+                if (leasedBy(provider.root, demand.key, now)) continue;
+                if (provider.retryAfter.getOrDefault(demand.key, 0L) > now) continue;
+                if (!demand.publicItem && !allowed(player, demand.key, now)) continue;
+                boolean personal = demand.users.contains(player);
+                PresentationCache.Entry fallback = cache.sharedImage(demand.key, null);
+                boolean common = demand.publicItem && (fallback == null || fallback.player.equals(player)
+                    || demand.needsShared && !demand.users.contains(player));
+                if (!personal && !common) continue;
+                if (!personal && leased(demand.key, now)) continue;
+                JsonObject descriptor = WebCatalog.presentationTask(demand.key);
+                if (descriptor.toString()
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 6000) {
+                    provider.checked.add(demand.key);
+                    continue;
+                }
+                provider.task = new Task(demand);
+                descriptor.addProperty("token", provider.task.token);
+                descriptor.addProperty("presentationKey", demand.key);
+                reply.add("task", descriptor);
+                provider.imagesSinceText++;
+                break;
+            }
+        }
+        // A client may time out or lose local work while this lease is still live. Re-send it
+        // on poll so it can restart begin/chunk, rather than silently withholding work for 120s.
+        if (!reply.has("task") && !provider.writing && provider.task != null && provider.task.expires >= now) {
+            JsonObject descriptor = WebCatalog.presentationTask(provider.task.demand.key);
+            descriptor.addProperty("token", provider.task.token);
+            descriptor.addProperty("presentationKey", provider.task.demand.key);
+            reply.add("task", descriptor);
+        }
+        if (!reply.has("task") && !provider.writing && provider.task == null) textBatch(provider, reply, now);
+    }
+
+    private boolean connected(Provider provider) {
+        return providers.get(provider.player) == provider.root && !closed;
+    }
+
+    private boolean leasedBy(Provider root, String key, long now) {
+        for (Provider lane : root.lanes.values()) {
+            Task task = lane.task;
+            if (task != null && task.expires >= now
+                && (task.demand.key.equals(key) || task.next != null && task.next.demand.key.equals(key))) return true;
+        }
+        return false;
+    }
+
     private boolean leased(String key, long now) {
-        for (Provider provider : providers.values())
-            if (provider.task != null && provider.task.expires >= now && provider.task.demand.key.equals(key))
+        for (Provider root : providers.values())
+            for (Provider provider : root.lanes.values()) if (provider.task != null && provider.task.expires >= now
+                && (provider.task.demand.key.equals(key)
+                    || provider.task.next != null && provider.task.next.demand.key.equals(key)))
                 return true;
         return false;
     }
@@ -473,29 +604,43 @@ public final class WebPresentation implements AutoCloseable {
     private int activeTasks() {
         long now = System.currentTimeMillis();
         int count = 0;
-        for (Provider provider : providers.values()) if (provider.task != null && provider.task.expires >= now) count++;
+        for (Provider root : providers.values()) for (Provider provider : root.lanes.values())
+            if (provider.task != null && provider.task.expires >= now) count += provider.task.next == null ? 1 : 2;
         return count;
     }
 
     private void commit(Provider provider, Task task, byte[] png, Consumer<String> callback) {
+        JsonObject completion = new JsonObject();
+        completion.addProperty("done", true);
+        if (provider.pipeline && activeTasks() < 7) {
+            provider.task = null;
+            boolean checked = provider.checked.add(task.demand.key);
+            assign(provider, completion, System.currentTimeMillis());
+            task.next = provider.task;
+            provider.task = task;
+            if (checked) provider.checked.remove(task.demand.key);
+        }
         provider.writing = true;
         execute(() -> {
+            long started = System.nanoTime();
             try {
                 synchronized (this) {
-                    if (closed || providers.get(provider.player) != provider || provider.task != task) return;
+                    if (closed || !connected(provider) || provider.task != task) return;
                 }
                 cache.put(provider.player, task.demand.key, task.image, task.data, png, task.demand.publicItem);
                 synchronized (this) {
                     provider.writing = false;
-                    if (!closed && providers.get(provider.player) == provider && provider.task == task) {
+                    if (connected(provider) && provider.task == task) {
                         task.demand.needsShared = task.demand.users.stream()
                             .anyMatch(user -> selectedImage(user, task.demand.key) == null);
+                        changed(task.demand.key);
                         provider.checked.add(task.demand.key);
                         provider.confirmedImages.put(task.demand.key, task.image);
                         provider.failures.remove(task.demand.key);
                         provider.retryAfter.remove(task.demand.key);
-                        provider.task = null;
-                        callback.accept("{\"done\":true}");
+                        provider.task = task.next;
+                        dev.gtnh.webaccount.WebPerformance.record("image.commit", System.nanoTime() - started);
+                        callback.accept(completion.toString());
                     }
                 }
             } catch (Exception failure) {
@@ -544,11 +689,11 @@ public final class WebPresentation implements AutoCloseable {
         JsonArray descriptors = new JsonArray();
         int size = 0, inspected = 0;
         while ((provider.textCursor < WebCatalog.presentationCount()
-            || provider.fluidTextCursor < WebCatalog.fluidPresentationCount()) && descriptors.size() < 32
+            || provider.fluidTextCursor < WebCatalog.fluidPresentationCount()) && descriptors.size() < 8
             && inspected++ < 64) {
             // Reserve half a batch for fluids so a large item catalog cannot delay every gas name.
             boolean fluid = provider.fluidTextCursor < WebCatalog.fluidPresentationCount()
-                && (descriptors.size() < 16 || provider.textCursor >= WebCatalog.presentationCount());
+                && (descriptors.size() < 4 || provider.textCursor >= WebCatalog.presentationCount());
             String key = fluid ? WebCatalog.fluidPresentationKeyAt(provider.fluidTextCursor++)
                 : WebCatalog.presentationKeyAt(provider.textCursor++);
             if (!fluid && WebCatalog.isFluid(key)) continue;
@@ -590,7 +735,8 @@ public final class WebPresentation implements AutoCloseable {
             provider.textTraffic = 0;
         }
         if (provider.textTraffic + bytes.length > 65536) {
-            callback.accept("{\"retry\":true}");
+            callback
+                .accept("{\"retry\":true,\"retryAfterMs\":" + Math.max(1, provider.textTrafficTime + 1000 - now) + "}");
             return;
         }
         provider.textTraffic += bytes.length;
@@ -618,12 +764,13 @@ public final class WebPresentation implements AutoCloseable {
         execute(() -> {
             try {
                 synchronized (this) {
-                    if (closed || providers.get(provider.player) != provider || provider.textTask != task) return;
+                    if (closed || !connected(provider) || provider.textTask != task) return;
                 }
                 cache.putTexts(provider.player, texts);
                 synchronized (this) {
                     provider.writing = false;
-                    if (closed || providers.get(provider.player) != provider || provider.textTask != task) return;
+                    if (closed || !connected(provider) || provider.textTask != task) return;
+                    for (PresentationCache.Text text : texts) changed(text.key);
                     task.keys.removeAll(completed);
                     boolean done = task.keys.isEmpty();
                     if (done) provider.textTask = null;
@@ -673,17 +820,20 @@ public final class WebPresentation implements AutoCloseable {
         final UUID player;
         final Object connection;
         final long connectedSequence;
-        final Set<String> checked = new HashSet<>();
-        final Map<String, String> confirmedImages = new HashMap<>();
-        final Map<String, Integer> failures = new HashMap<>();
-        final Map<String, Long> retryAfter = new HashMap<>();
+        final Provider root;
+        final Map<Integer, Provider> lanes;
+        final Set<String> checked;
+        final Map<String, String> confirmedImages;
+        final Map<String, Integer> failures;
+        final Map<String, Long> retryAfter;
         Task task;
         TextTask textTask;
         int textCursor;
         int fluidTextCursor;
         long textTrafficTime;
         int textTraffic;
-        boolean preferText;
+        int imagesSinceText;
+        boolean pipeline;
         boolean textSync;
         boolean recipeCategories;
         boolean aeResources;
@@ -695,6 +845,28 @@ public final class WebPresentation implements AutoCloseable {
             this.player = player;
             this.connection = connection;
             this.connectedSequence = connectedSequence;
+            this.root = this;
+            this.lanes = new LinkedHashMap<>();
+            this.lanes.put(0, this);
+            this.checked = new HashSet<>();
+            this.confirmedImages = new HashMap<>();
+            this.failures = new HashMap<>();
+            this.retryAfter = new HashMap<>();
+        }
+
+        Provider(Provider root) {
+            this.root = root;
+            this.lanes = root.lanes;
+            this.player = root.player;
+            this.connection = root.connection;
+            this.connectedSequence = root.connectedSequence;
+            this.checked = root.checked;
+            this.confirmedImages = root.confirmedImages;
+            this.failures = root.failures;
+            this.retryAfter = root.retryAfter;
+            this.pipeline = true;
+            this.recipeCategories = root.recipeCategories;
+            this.aeResources = root.aeResources;
         }
     }
 
@@ -734,6 +906,7 @@ public final class WebPresentation implements AutoCloseable {
         final String token = UUID.randomUUID()
             .toString();
         final long expires = System.currentTimeMillis() + 120000;
+        Task next;
         PresentationData data;
         String image;
         byte[] png;

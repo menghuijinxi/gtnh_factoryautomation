@@ -447,7 +447,7 @@ public class CertificateManagerTest {
         String get(SSLSocket socket) throws Exception {
             socket.getOutputStream()
                 .write(
-                    ("GET /api/v1/status HTTP/1.1\r\nHost: " + DOMAIN + "\r\n\r\n")
+                    ("GET /api/v1/status HTTP/1.1\r\nConnection: close\r\nHost: " + DOMAIN + "\r\n\r\n")
                         .getBytes(StandardCharsets.US_ASCII));
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             byte[] buffer = new byte[2048];

@@ -48,7 +48,7 @@ public class WebAuthTest {
             socket.setSoTimeout(5000);
             String request = method + " "
                 + path
-                + " HTTP/1.1\r\nHost: "
+                + " HTTP/1.1\r\nConnection: close\r\nHost: "
                 + host
                 + "\r\nContent-Length: "
                 + body.getBytes(StandardCharsets.UTF_8).length
@@ -63,6 +63,24 @@ public class WebAuthTest {
             byte[] buffer = new byte[4096];
             for (int read; (read = input.read(buffer)) != -1;) bytes.write(buffer, 0, read);
             return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static int binaryIndex(byte[] value, int start) {
+        for (int i = start; i < value.length - 1; i++) if (value[i] == 13 && value[i + 1] == 10) return i;
+        throw new AssertionError("Incomplete chunk");
+    }
+
+    private static byte[] raw(TlsTestSupport tls, int port, String request) throws Exception {
+        try (Socket socket = tls.connect(port)) {
+            socket.setSoTimeout(5000);
+            socket.getOutputStream()
+                .write(request.getBytes(StandardCharsets.UTF_8));
+            ByteArrayOutputStream result = new ByteArrayOutputStream();
+            byte[] block = new byte[4096];
+            for (int n; (n = socket.getInputStream()
+                .read(block)) != -1;) result.write(block, 0, n);
+            return result.toByteArray();
         }
     }
 
@@ -241,14 +259,61 @@ public class WebAuthTest {
             assertTrue(page.contains("/webaccount/login.js"));
             assertTrue(page.contains("背包左侧"));
             assertTrue(page.contains("无需输入旧密码"));
-            assertEquals("no-store", header(page, "Cache-Control"));
+            assertEquals("public, max-age=0, must-revalidate", header(page, "Cache-Control"));
+            String cached = request(tls, port, "GET", "/", "If-None-Match: " + header(page, "ETag") + "\r\n", "");
+            assertTrue(cached.startsWith("HTTP/1.1 304"));
+            assertEquals("", cached.split("\r\n\r\n", 2)[1]);
+            byte[] zipped = raw(
+                tls,
+                port,
+                "GET /webaccount/app.js HTTP/1.1\r\nHost: " + HOST
+                    + "\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n");
+            String binary = new String(zipped, StandardCharsets.ISO_8859_1);
+            String[] parts = binary.split("\r\n\r\n", 2);
+            assertTrue(parts[0].contains("Content-Encoding: gzip"));
+            byte[] compressed = parts[1].getBytes(StandardCharsets.ISO_8859_1);
+            if (parts[0].contains("Transfer-Encoding: chunked")) {
+                ByteArrayOutputStream decoded = new ByteArrayOutputStream();
+                int at = 0;
+                while (true) {
+                    int line = binaryIndex(compressed, at);
+                    int count = Integer.parseInt(new String(compressed, at, line - at, StandardCharsets.US_ASCII), 16);
+                    at = line + 2;
+                    if (count == 0) break;
+                    decoded.write(compressed, at, count);
+                    at += count + 2;
+                }
+                compressed = decoded.toByteArray();
+            }
+            ByteArrayOutputStream plain = new ByteArrayOutputStream();
+            try (InputStream unzip = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(compressed))) {
+                byte[] block = new byte[4096];
+                for (int n; (n = unzip.read(block)) != -1;) plain.write(block, 0, n);
+            }
+            assertTrue(new String(plain.toByteArray(), StandardCharsets.UTF_8).contains("webInventory"));
+            assertTrue(compressed.length < plain.size() / 2);
+            // The second response is ready immediately; the first one goes through account IO.
+            String ordered = new String(
+                raw(
+                    tls,
+                    port,
+                    "POST /api/v1/auth/start HTTP/1.1\r\nHost: " + HOST
+                        + "\r\nOrigin: "
+                        + ORIGIN
+                        + "\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+                        + "GET /webaccount/absent.js HTTP/1.1\r\nHost: "
+                        + HOST
+                        + "\r\nConnection: close\r\n\r\n"),
+                StandardCharsets.UTF_8);
+            assertTrue(ordered, ordered.startsWith("HTTP/1.1 403"));
+            assertTrue(ordered, ordered.indexOf("HTTP/1.1 404") > ordered.indexOf("invalid_request"));
             assertTrue(header(page, "Content-Security-Policy").contains("script-src 'self'"));
             assertTrue(request(tls, port, "GET", "/webaccount/crypto-worker.js", "", "").contains("sjcl.misc.pbkdf2"));
             assertTrue(request(tls, port, "GET", "/webaccount/sjcl.js", "", "").startsWith("HTTP/1.1 200"));
             String illustration = request(tls, port, "GET", "/webaccount/login-network.png", "", "");
             assertTrue(illustration.startsWith("HTTP/1.1 200"));
             assertEquals("image/png", header(illustration, "Content-Type"));
-            assertEquals("private, max-age=86400", header(illustration, "Cache-Control"));
+            assertEquals("public, max-age=0, must-revalidate", header(illustration, "Cache-Control"));
             assertTrue(request(tls, port, "GET", "/webaccount/morphdom.js", "", "").contains("morphdom"));
             assertTrue(page.contains("/webaccount/numbers.js"));
             assertTrue(request(tls, port, "GET", "/webaccount/numbers.js", "", "").contains("window.webNumbers"));
@@ -262,11 +327,11 @@ public class WebAuthTest {
             String transfers = request(tls, port, "GET", "/webaccount/transfers.js", "", "");
             assertTrue(transfers.startsWith("HTTP/1.1 200"));
             assertTrue(transfers.contains("window.webTransfers"));
-            assertEquals("no-store", header(transfers, "Cache-Control"));
+            assertEquals("public, max-age=0, must-revalidate", header(transfers, "Cache-Control"));
             String transferStyle = request(tls, port, "GET", "/webaccount/transfers.css", "", "");
             assertTrue(transferStyle.startsWith("HTTP/1.1 200"));
             assertTrue(transferStyle.contains(".transfer-workspace"));
-            assertEquals("no-store", header(transferStyle, "Cache-Control"));
+            assertEquals("public, max-age=0, must-revalidate", header(transferStyle, "Cache-Control"));
             assertTrue(
                 illustration.split("\r\n\r\n", 2)[1].substring(0, 8)
                     .contains("PNG"));
