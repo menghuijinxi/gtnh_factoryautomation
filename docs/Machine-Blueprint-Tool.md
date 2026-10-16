@@ -1,6 +1,45 @@
 # 机器蓝图仪
 
-版本：`0.9.35-blueprint.1`。基线：GTNH 2.9.0-RC-1、GT 5.09.54.183、StructureLib 1.4.45、AE2 rv3-beta-1073-GTNH、AE2FC 1.5.110-gtnh。
+版本：`0.9.35-blueprint.2`。基线：GTNH 2.9.0-RC-1、GT 5.09.54.183、StructureLib 1.4.45、AE2 rv3-beta-1073-GTNH、AE2FC 1.5.110-gtnh。
+
+## 大型 NEI 投影导入断线修复（0.9.35-blueprint.2）
+
+工业注魔矩阵等大型 NEI 投影导入时，旧实现把最多 1 MiB 的压缩蓝图放入一个客户端自定义包。
+Forge 1.7.10 的 `FMLProxyPacket.toC17Packet()` 最终调用原版 `C17PacketCustomPayload`，
+包体达到 32,767 字节便抛出 `Payload may not be larger than 32k`，客户端因此断线，
+此时服务端尚未收到和校验蓝图。2026-10-16 的实例日志中两次断线均符合这一堆栈；
+通过同一 Forge／原版封包路径已复现。物品 NBT 的扩展长度配置不影响这条限制。
+
+现在超过 24 KiB 的蓝图按每片最多 24 KiB 发送，另带导入标识、手持栏位、总长度和偏移。
+服务端按连接重组，收齐后才作为一个请求进入原有队列，并在主线程核对手持道具、栏位和界面，
+继续执行 `BlueprintImport.validate` 后保存，不信任客户端提供的机器配置或库存。
+分片不占用原有八个完整请求的队列额度，因此最大 1 MiB 导入的 43 片不会被队列上限截断。
+
+每个连接仅保留一份未完成导入，沿用 1 MiB 压缩／64 MiB 展开上限。
+导入标识、栏位、总长度或顺序不符时丢弃本次重组；30 秒超时、断线和服务端停止时清理缓存。
+未收齐的分片不会覆盖旧蓝图；重新导入可从第一片开始。小蓝图仍走原有单包，
+接收端也保留对安全长度内旧版单包的支持。蓝图存储格式未变化，旧蓝图无需重新捕获。
+大蓝图分片需要客户端和服务端同时更新本 mod 并重启。
+
+新增七项回归，网络测试共十二项通过：原版 C17 的真实封包、32 KiB 附近边界、
+最大 1 MiB 数据、压缩蓝图逐坐标恢复、未完成／乱序／重复／混片拒绝、超时与重新导入、
+小蓝图取代未完成传输、八请求队列上限，以及非法长度与栏位拒绝。
+两项原有服务端操作测试改为通过 `RequestHandler` 接收请求，继续验证栏位、空气框选与固定投影，
+不再向私有映射注入旧队列类型。
+
+Java 25 下 `scripts/build.ps1` 完整执行 `test build --offline` 通过，767 项主工程测试中
+766 项通过、1 项跳过，Spotless 与 Checkstyle 通过；发行 JAR 的 370 个类均为 Java 8 字节码（52）。
+本机 Java 25 路径使用 `D:/Game/MC/java/java-runtime-epsilon`，Java 17 编译工具链显式指定
+`C:/Program Files/Android/Android Studio/jbr`，未修改项目工具链设置或全局环境。
+远程开发依赖下载超时，本轮通过工作区内
+`.gradle/blueprint-verification/local-dependencies.init.gradle` 使用匹配版本 JAR 的反混淆副本；
+开发依赖版本保持不变。全量复核期间原有
+`BlueprintBatchPatternTest.nativeCpuRestoresTheOwnerAndPreparedMaterialsAfterSaving`
+曾出现断言失败，单项与随后全量重跑均通过；本次未修改 AE CPU 读档实现。
+
+发行产物：`build/libs/factoryautomation-0.9.35-blueprint.2.jar`，SHA256：
+`DF6D78CF397628CD419447CF3E377C7BBE787FB6C48E6D8547A9EC30098D3183`。
+尚未在完整联网游戏中重新操作工业注魔矩阵的 NEI 按钮；没有替换日常实例或操作存档。
 
 ## 备料追加、直接放置与一步撤销（0.9.35-blueprint.1）
 

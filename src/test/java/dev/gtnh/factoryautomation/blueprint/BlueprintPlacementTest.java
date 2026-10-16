@@ -9,7 +9,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentLinkedQueue;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -54,6 +53,7 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.EventBus;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import dev.gtnh.factoryautomation.FactoryAutomation;
 import dev.gtnh.factoryautomation.gui.ContainerBlueprint;
 import dev.gtnh.factoryautomation.gui.UpgradeGuiHandler;
@@ -855,12 +855,10 @@ public class BlueprintPlacementTest {
         handler.packets = new ArrayList<>();
         handler.playerEntity = fixture.player;
         field(NetHandlerPlayServer.class, "netManager").set(handler, allocate(OpenBlueprintConnection.class));
-        @SuppressWarnings("unchecked")
-        Map<NetHandlerPlayServer, ConcurrentLinkedQueue<BlueprintNetwork.Request>> pending = (Map<NetHandlerPlayServer, ConcurrentLinkedQueue<BlueprintNetwork.Request>>) field(
-            BlueprintNetwork.class,
-            "PENDING").get(null);
-        ConcurrentLinkedQueue<BlueprintNetwork.Request> queue = new ConcurrentLinkedQueue<>();
-        pending.put(handler, queue);
+        Map<?, ?> pending = (Map<?, ?>) field(BlueprintNetwork.class, "PENDING").get(null);
+        MessageContext context = allocate(MessageContext.class);
+        field(MessageContext.class, "netHandler").set(context, handler);
+        BlueprintNetwork.RequestHandler receiver = new BlueprintNetwork.RequestHandler();
         try (RemovalTool held = new RemovalTool(fixture)) {
             NBTTagCompound tag = BlueprintTool.tag(held.stack);
             tag.setBoolean("region", true);
@@ -870,26 +868,26 @@ public class BlueprintPlacementTest {
             BlueprintNetwork.Request request = new BlueprintNetwork.Request();
             request.action = 13;
             request.slot = 1;
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             assertNull(BlueprintTool.start(held.stack, 0));
             request.slot = 0;
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             BlockPos first = BlueprintTool.start(held.stack, 0);
             assertNotNull(first);
             fixture.player.posX += 20;
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             assertEquals(first, BlueprintTool.start(held.stack, 0));
             BlueprintData saved = data(cell(casing, 0));
             BlueprintTool.save(held.stack, saved);
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             assertNull(BlueprintTool.start(held.stack, 0));
             assertEquals(saved.id, BlueprintTool.read(held.stack).id);
             request.action = 12;
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             assertTrue(BlueprintTool.fixed(fixture.player, held.stack));
             assertNull(BlueprintTool.start(held.stack, 0));
@@ -2007,12 +2005,10 @@ public class BlueprintPlacementTest {
         net.minecraft.entity.DataWatcher watcher = new net.minecraft.entity.DataWatcher(fixture.player);
         watcher.addObject(0, (byte) 0);
         field(Entity.class, "dataWatcher").set(fixture.player, watcher);
-        @SuppressWarnings("unchecked")
-        Map<NetHandlerPlayServer, ConcurrentLinkedQueue<BlueprintNetwork.Request>> pending = (Map<NetHandlerPlayServer, ConcurrentLinkedQueue<BlueprintNetwork.Request>>) field(
-            BlueprintNetwork.class,
-            "PENDING").get(null);
-        ConcurrentLinkedQueue<BlueprintNetwork.Request> queue = new ConcurrentLinkedQueue<>();
-        pending.put(handler, queue);
+        Map<?, ?> pending = (Map<?, ?>) field(BlueprintNetwork.class, "PENDING").get(null);
+        MessageContext context = allocate(MessageContext.class);
+        field(MessageContext.class, "netHandler").set(context, handler);
+        BlueprintNetwork.RequestHandler receiver = new BlueprintNetwork.RequestHandler();
         try (RemovalTool held = new RemovalTool(fixture)) {
             BlueprintData saved = data(cell(casing, 0));
             BlueprintTool.save(held.stack, saved);
@@ -2021,11 +2017,11 @@ public class BlueprintPlacementTest {
             BlueprintNetwork.Request request = new BlueprintNetwork.Request();
             request.action = 12;
             request.slot = 1;
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             assertFalse(BlueprintTool.fixed(fixture.player, held.stack));
             request.slot = 0;
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             assertTrue(BlueprintTool.fixed(fixture.player, held.stack));
             assertSame(fixture.player.inventoryContainer, fixture.player.openContainer);
@@ -2034,11 +2030,11 @@ public class BlueprintPlacementTest {
             fixture.player.posX += 20;
             fixture.player.rotationYaw += 90;
             assertEquals(pinned, BlueprintTool.anchor(fixture.player, held.stack));
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             assertFalse(BlueprintTool.fixed(fixture.player, held.stack));
             BlueprintTool.cycleOperation(held.stack);
-            queue.add(request);
+            receiver.onMessage(request, context);
             input.tick(tick);
             assertFalse(BlueprintTool.fixed(fixture.player, held.stack));
             assertEquals(BlueprintOperation.CUT, BlueprintTool.operation(held.stack));

@@ -1,9 +1,13 @@
 package dev.gtnh.factoryautomation.network;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -33,7 +37,11 @@ import io.netty.buffer.ByteBuf;
 
 public final class BlueprintNetwork {
 
-    private static final Map<NetHandlerPlayServer, ConcurrentLinkedQueue<Request>> PENDING = new ConcurrentHashMap<>();
+    static final int PREVIEW_CHUNK_BYTES = 24 * 1024;
+    static final long PREVIEW_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);
+    // Leave room for the discriminator, action, slot and length below C17's exclusive 32767-byte limit.
+    private static final int MAX_SINGLE_PREVIEW_BYTES = 32759;
+    private static final Map<NetHandlerPlayServer, PendingRequests> PENDING = new ConcurrentHashMap<>();
     private static final Map<NetHandlerPlayServer, Long> LAST_QUERY = new ConcurrentHashMap<>();
     private static SimpleNetworkWrapper channel;
 
@@ -60,9 +68,28 @@ public final class BlueprintNetwork {
     }
 
     public static void importPreview(BlueprintData data, int slot) {
-        Request request = new Request(11, slot);
-        request.preview = data.encode();
-        channel.sendToServer(request);
+        sendPreview(data.encode(), slot, channel::sendToServer);
+    }
+
+    static void sendPreview(byte[] preview, int slot, Consumer<Request> send) {
+        if (preview.length == 0 || preview.length > BlueprintData.MAX_BYTES || slot < 0 || slot >= 9)
+            throw new IllegalArgumentException("Invalid blueprint import");
+        if (preview.length <= PREVIEW_CHUNK_BYTES) {
+            Request request = new Request(11, slot);
+            request.preview = preview;
+            send.accept(request);
+            return;
+        }
+        UUID transfer = UUID.randomUUID();
+        for (int offset = 0; offset < preview.length; offset += PREVIEW_CHUNK_BYTES) {
+            Request request = new Request(15, slot);
+            request.transfer = transfer;
+            request.total = preview.length;
+            request.offset = offset;
+            request.preview = Arrays
+                .copyOfRange(preview, offset, Math.min(offset + PREVIEW_CHUNK_BYTES, preview.length));
+            send.accept(request);
+        }
     }
 
     public static void send(EntityPlayerMP player, NBTTagCompound tag) {
@@ -79,10 +106,11 @@ public final class BlueprintNetwork {
     public void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         dev.gtnh.factoryautomation.blueprint.BlueprintUndo.tick();
-        for (Map.Entry<NetHandlerPlayServer, ConcurrentLinkedQueue<Request>> pending : PENDING.entrySet()) {
+        for (Map.Entry<NetHandlerPlayServer, PendingRequests> pending : PENDING.entrySet()) {
             NetHandlerPlayServer handler = pending.getKey();
             EntityPlayerMP player = handler.playerEntity;
-            ConcurrentLinkedQueue<Request> queue = pending.getValue();
+            PendingRequests queue = pending.getValue();
+            queue.expire(System.nanoTime());
             for (int i = 0; i < 8; i++) {
                 Request request = queue.poll();
                 if (request == null) break;
@@ -196,6 +224,9 @@ public final class BlueprintNetwork {
         public int group;
         public int category;
         public boolean checked;
+        public UUID transfer;
+        public int total;
+        public int offset;
         public byte[] preview = new byte[0];
 
         public Request() {}
@@ -209,7 +240,7 @@ public final class BlueprintNetwork {
         public void fromBytes(ByteBuf buffer) {
             action = buffer.readByte();
             slot = buffer.readUnsignedByte();
-            if (action < -1 || action > 14 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
+            if (action < -1 || action > 15 || slot >= 9) throw new IllegalArgumentException("Invalid blueprint input");
             if (action == 10) {
                 window = buffer.readUnsignedByte();
                 group = buffer.readInt();
@@ -219,17 +250,26 @@ public final class BlueprintNetwork {
                     || group >= dev.gtnh.factoryautomation.blueprint.BlueprintGeometry.MAX_CELLS
                     || category < -1
                     || category > 3) throw new IllegalArgumentException("Invalid blueprint selection");
-            } else if (action == 11) {
+            } else if (action == 11 || action == 15) {
+                if (action == 15) {
+                    transfer = new UUID(buffer.readLong(), buffer.readLong());
+                    total = buffer.readInt();
+                    offset = buffer.readInt();
+                }
                 int length = buffer.readInt();
-                if (length <= 0 || length > BlueprintData.MAX_BYTES || length > buffer.readableBytes())
-                    throw new IllegalArgumentException("Invalid blueprint import");
+                if (length <= 0 || length > (action == 15 ? PREVIEW_CHUNK_BYTES : MAX_SINGLE_PREVIEW_BYTES)
+                    || length != buffer.readableBytes()) throw new IllegalArgumentException("Invalid blueprint import");
                 preview = new byte[length];
                 buffer.readBytes(preview);
+                if (action == 15) validateFragment();
             }
         }
 
         @Override
         public void toBytes(ByteBuf buffer) {
+            if (action == 15) validateFragment();
+            else if (action == 11 && (preview.length == 0 || preview.length > MAX_SINGLE_PREVIEW_BYTES))
+                throw new IllegalArgumentException("Invalid blueprint import");
             buffer.writeByte(action);
             buffer.writeByte(slot);
             if (action == 10) {
@@ -237,12 +277,91 @@ public final class BlueprintNetwork {
                 buffer.writeInt(group);
                 buffer.writeByte(category);
                 buffer.writeBoolean(checked);
-            } else if (action == 11) {
-                if (preview.length == 0 || preview.length > BlueprintData.MAX_BYTES)
-                    throw new IllegalArgumentException("Invalid blueprint import");
+            } else if (action == 11 || action == 15) {
+                if (action == 15) {
+                    buffer.writeLong(transfer.getMostSignificantBits());
+                    buffer.writeLong(transfer.getLeastSignificantBits());
+                    buffer.writeInt(total);
+                    buffer.writeInt(offset);
+                }
                 buffer.writeInt(preview.length);
                 buffer.writeBytes(preview);
             }
+        }
+
+        private void validateFragment() {
+            if (transfer == null || total <= 0
+                || total > BlueprintData.MAX_BYTES
+                || slot < 0
+                || slot >= 9
+                || offset < 0
+                || offset >= total
+                || preview.length != Math.min(PREVIEW_CHUNK_BYTES, total - offset))
+                throw new IllegalArgumentException("Invalid blueprint import fragment");
+        }
+    }
+
+    /** Reassemble before enqueueing so the eight-request limit cannot discard a large import's later fragments. */
+    static final class PendingRequests {
+
+        private final ConcurrentLinkedQueue<Request> requests = new ConcurrentLinkedQueue<>();
+        private PreviewTransfer preview;
+
+        synchronized void offer(Request request, long now) {
+            expire(now);
+            if (request.action == 15) {
+                try {
+                    if (request.offset == 0) preview = new PreviewTransfer(request, now);
+                    if (preview == null) return;
+                    request = preview.append(request);
+                    if (request == null) return;
+                    preview = null;
+                } catch (IllegalArgumentException failure) {
+                    preview = null;
+                    FactoryAutomation.LOG.warn("NEI blueprint transfer rejected", failure);
+                    return;
+                }
+            } else if (request.action == 11) preview = null;
+            if (requests.size() < 8) requests.add(request);
+        }
+
+        Request poll() {
+            return requests.poll();
+        }
+
+        synchronized void expire(long now) {
+            if (preview != null && now - preview.started >= PREVIEW_TIMEOUT_NANOS) preview = null;
+        }
+    }
+
+    private static final class PreviewTransfer {
+
+        private final UUID id;
+        private final int slot;
+        private final byte[] bytes;
+        private final long started;
+        private int received;
+
+        PreviewTransfer(Request first, long now) {
+            first.validateFragment();
+            id = first.transfer;
+            slot = first.slot;
+            bytes = new byte[first.total];
+            started = now;
+        }
+
+        Request append(Request fragment) {
+            fragment.validateFragment();
+            if (!id.equals(fragment.transfer) || slot != fragment.slot
+                || bytes.length != fragment.total
+                || received != fragment.offset)
+                throw new IllegalArgumentException("Mismatched blueprint import fragment");
+            System.arraycopy(fragment.preview, 0, bytes, received, fragment.preview.length);
+            received += fragment.preview.length;
+            if (received != bytes.length) return null;
+            Request request = new Request(11, slot);
+            request.preview = bytes;
+            return request;
         }
     }
 
@@ -288,11 +407,8 @@ public final class BlueprintNetwork {
 
         @Override
         public IMessage onMessage(Request message, MessageContext context) {
-            ConcurrentLinkedQueue<Request> queue = PENDING
-                .computeIfAbsent(context.getServerHandler(), ignored -> new ConcurrentLinkedQueue<>());
-            synchronized (queue) {
-                if (queue.size() < 8) queue.add(message);
-            }
+            PENDING.computeIfAbsent(context.getServerHandler(), ignored -> new PendingRequests())
+                .offer(message, System.nanoTime());
             return null;
         }
     }
