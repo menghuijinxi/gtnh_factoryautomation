@@ -1,7 +1,17 @@
 # 无线 AE 设备与编号信息框
 
-更新日期：2026-10-14。当前开发版本：`0.9.20-dev`。
+更新日期：2026-10-17。当前开发版本：`0.9.48-wireless-gui.1`。
 基线仍为 GTNH 2.9.0-RC-1，AE2 rv3-beta-1073-GTNH、AE2 Fluid Crafting 1.5.110-gtnh、Waila 1.19.34。
+
+## 统一编号网络按钮与 NEI 避让（0.9.48-wireless-gui.1）
+
+无线 GT 输入／输出总线、输入／输出仓、高级输入变体、样板输入总成／总线，以及装配线样板输入总成、发料口、专用物品总线和流体输入仓，共用的侧边图标改为“编号网络”文字按钮。位置、64×20 尺寸、原版灰色背景和悬停效果与无线 ME 接口按钮一致。
+
+原侧边按钮没有登记 NEI 避让区域，物品列表会覆盖按钮并干扰点击。新按钮通过目标版本 ModularUI2 的 `excludeAreaInRecipeViewer()` 登记实际区域，随 GUI 位置和尺寸变化自动更新。只让 NEI 避让按钮所占区域，保留其余物品列表。
+
+按钮仍通过原服务端交互处理器打开编号选择，返回原生设备界面；原有编号权限、库存与机器配置规则继续使用。服务器与客户端更新主 Mod，HTTP 服务保持 `0.7.31`。
+
+验证：`./scripts/build.ps1 -Tasks @('spotlessApply','check','build')` 通过。主 Mod 841 项测试（1 项跳过）、HTTP 106 项测试（5 项夹具跳过）无失败；Spotless、Checkstyle 通过。发行包 390 个 class 均为 Java 8 字节码，未打包 GT、AE、ModularUI 或测试依赖；版本、按钮纹理、文字及 NEI 避让调用已核对。验证报告位于 `build/verification/wireless-gui/final-verification.json`。未进行完整游戏内 GUI 验收，未修改日常实例或生产服务器。
 
 ## 掉落清除编号与 Ctrl 放置（0.9.20-dev）
 

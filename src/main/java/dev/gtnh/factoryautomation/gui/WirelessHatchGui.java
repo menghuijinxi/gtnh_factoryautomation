@@ -26,12 +26,21 @@ public final class WirelessHatchGui {
             WirelessNetwork.openSelector((EntityPlayerMP) syncManager.getPlayer(), tile);
         });
         return panel.child(
-            new ButtonWidget<>().size(24)
+            new ButtonWidget<>().size(64, 20)
                 .leftRel(1)
-                .top(24)
-                .background(GuiTextures.TAB_RIGHT.get(0, false))
-                .overlay(GuiTextures.SERVER)
-                .tooltip(t -> t.addLine(IKey.lang("factoryautomation.wireless.select_network")))
+                .top(30)
+                .background(GuiTextures.MC_BUTTON)
+                .hoverBackground(GuiTextures.MC_BUTTON_HOVERED)
+                .overlay(
+                    IKey.lang("factoryautomation.wireless.select_network")
+                        .color(0xE0E0E0)
+                        .shadow(true))
+                .hoverOverlay(
+                    IKey.lang("factoryautomation.wireless.select_network")
+                        .color(0xFFFFA0)
+                        .shadow(true))
+                // Side controls lie outside the main panel; NEI must reserve their actual widget bounds.
+                .excludeAreaInRecipeViewer()
                 .syncHandler(open));
     }
 }

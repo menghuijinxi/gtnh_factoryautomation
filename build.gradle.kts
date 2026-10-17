@@ -1,4 +1,10 @@
 
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.FieldVisitor
+import org.objectweb.asm.Opcodes
+
 plugins {
     id("com.gtnewhorizons.gtnhconvention")
 }
@@ -13,6 +19,43 @@ tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion.set(JavaLanguageVersion.of(25))
     })
+}
+
+// AE's native NBT hashing expects its Forge access transformer. Apply that one field access
+// to a test-only classpath copy so encoding tests can run without bootstrapping a game.
+val nativeAeTestClasses = layout.buildDirectory.dir("native-ae-test-classes")
+abstract class PrepareNativeAeTests : DefaultTask() {
+    @get:InputFile abstract val originalClass: RegularFileProperty
+    @get:OutputDirectory abstract val classes: DirectoryProperty
+
+    @TaskAction
+    fun prepare() {
+        val path = "net/minecraft/nbt/NBTTagList.class"
+        val writer = ClassWriter(0)
+        var matched = false
+        ClassReader(originalClass.get().asFile.readBytes()).accept(object : ClassVisitor(Opcodes.ASM9, writer) {
+            override fun visitField(access: Int, name: String, descriptor: String, signature: String?, value: Any?): FieldVisitor? {
+                if (name == "tagList") matched = true
+                val flags = if (name == "tagList") (access and (Opcodes.ACC_PRIVATE or Opcodes.ACC_PROTECTED).inv()) or Opcodes.ACC_PUBLIC else access
+                return super.visitField(flags, name, descriptor, signature, value)
+            }
+        }, 0)
+        check(matched) { "Missing native AE access-transformer field: NBTTagList.tagList" }
+        val output = classes.get().file(path).asFile
+        output.parentFile.mkdirs()
+        output.writeBytes(writer.toByteArray())
+    }
+}
+val prepareNativeAeTests = tasks.register<PrepareNativeAeTests>("prepareNativeAeTests") {
+    dependsOn(tasks.named("compilePatchedMcJava"))
+    originalClass.set(layout.file(sourceSets.named("patchedMc").map {
+        it.output.classesDirs.singleFile.resolve("net/minecraft/nbt/NBTTagList.class")
+    }))
+    classes.set(nativeAeTestClasses)
+}
+tasks.named<Test>("test") {
+    dependsOn(prepareNativeAeTests)
+    classpath = files(nativeAeTestClasses) + classpath
 }
 
 // JST needs Java 21 or newer. Use the selected Java 25 instead of downloading another runtime.
@@ -70,7 +113,7 @@ tasks.named("reobfJar") {
 val portProbeDevJar = tasks.register<org.gradle.jvm.tasks.Jar>("portProbeDevJar") {
     description = "Build the standalone server-only HTTP probe without bundling Factory Automation."
     dependsOn(testPortProbe, portProbeConfig)
-    archiveFileName.set("singleport-http-probe-0.7.28-dev.jar")
+    archiveFileName.set("singleport-http-probe-0.7.31-dev.jar")
     from(portProbe.output)
     manifest.attributes(
         "FMLCorePlugin" to "dev.gtnh.portprobe.core.PortProbeLoadingPlugin",
@@ -81,7 +124,7 @@ val portProbeDevJar = tasks.register<org.gradle.jvm.tasks.Jar>("portProbeDevJar"
 tasks.register<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("portProbeJar") {
     val base = tasks.named<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("reobfJar")
     setInputJarFromTask(portProbeDevJar)
-    archiveFileName.set("singleport-http-probe-0.7.28.jar")
+    archiveFileName.set("singleport-http-probe-0.7.31.jar")
     mcVersion.set(base.flatMap { it.mcVersion })
     srg.set(base.flatMap { it.srg })
     fieldCsv.set(base.flatMap { it.fieldCsv })

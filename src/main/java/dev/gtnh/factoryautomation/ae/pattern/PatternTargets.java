@@ -48,17 +48,24 @@ public final class PatternTargets {
         public final long voltage;
         public final int slot, occupied;
         private final PatternRecipe recipe;
+        private final List<TileEntity> receivers;
 
         Target(IInterfaceViewable provider, TileEntity machine, long voltage) {
             this(provider, machine, voltage, null);
         }
 
         Target(IInterfaceViewable provider, TileEntity machine, long voltage, PatternRecipe recipe) {
+            this(provider, machine, voltage, recipe, Collections.singletonList(machine));
+        }
+
+        Target(IInterfaceViewable provider, TileEntity machine, long voltage, PatternRecipe recipe,
+            List<TileEntity> receivers) {
             this.provider = provider;
             this.inventory = provider.getPatterns();
             this.machine = machine;
             this.voltage = voltage;
             this.recipe = recipe;
+            this.receivers = new ArrayList<>(receivers);
             int first = -1, used = 0;
             int size = Math.min(provider.numSlots(), inventory.getSizeInventory());
             for (int i = 0; i < size; i++) {
@@ -74,7 +81,11 @@ public final class PatternTargets {
             if (recipe == null) return;
             Search current = search(recipe, Collections.singletonList(provider));
             if (current.targets.stream()
-                .noneMatch(t -> t.machine == machine))
+                .noneMatch(
+                    t -> t.receivers.size() == receivers.size() && receivers.stream()
+                        .allMatch(
+                            receiver -> t.receivers.stream()
+                                .anyMatch(currentReceiver -> currentReceiver == receiver))))
                 throw new PatternRecipe.Failure(
                     current.targets.isEmpty() ? current.failureCode() : "pattern_target_changed");
         }
@@ -118,6 +129,24 @@ public final class PatternTargets {
             return new Machine(meta, controller, combined);
         }
 
+        Machine retainingOwnersOf(Machine other) {
+            List<IMetaTileEntity> common = new ArrayList<>();
+            for (IMetaTileEntity owner : owners) if (other.owners.stream()
+                .anyMatch(candidate -> candidate == owner)) common.add(owner);
+            return selecting(common);
+        }
+
+        Machine selecting(List<IMetaTileEntity> candidates) {
+            IMetaTileEntity selected = candidates.stream()
+                .min(Comparator.comparingLong(MachineRecipeChecks::voltage))
+                .orElse(null);
+            return selected == null ? null
+                : new Machine(
+                    selected,
+                    selected == meta ? controller : (TileEntity) selected.getBaseMetaTileEntity(),
+                    candidates);
+        }
+
         long voltage() {
             return owners.stream()
                 .mapToLong(MachineRecipeChecks::voltage)
@@ -151,7 +180,7 @@ public final class PatternTargets {
                 for (Object raw : world.loadedTileEntityList) if (raw instanceof TileEntity tile && !tile.isInvalid()
                     && tile instanceof IGregTechTileEntity base
                     && base.getMetaTileEntity() instanceof MTEMultiBlockBase multi) {
-                        // Keep every owner so a shared hatch can be checked against all controllers and modes.
+                        // Keep every owner so any capable controller may accept a shared hatch's recipe.
                         Machine machine = new Machine(multi, tile);
                         for (MTEHatchInputBus bus : multi.mInputBusses) addHatch(inputs, bus, machine);
                         for (MTEHatch hatch : multi.mInputHatches) addHatch(inputs, hatch, machine);
@@ -172,10 +201,15 @@ public final class PatternTargets {
                 continue;
             }
             if (recipe.kind == PatternRecipe.Kind.MACHINE && !(provider instanceof IInterfaceHost)) {
-                Machine machine = inputs.get(own);
-                if (machine != null && matches(own, machine, recipe, search)) {
-                    if (supports(provider, recipe))
-                        found.add(new Target(provider, machine.controller, machine.voltage(), recipe));
+                Machine machine = matching(own, inputs.get(own), recipe, search);
+                if (machine != null) {
+                    if (supports(provider, recipe)) found.add(
+                        new Target(
+                            provider,
+                            machine.controller,
+                            machine.voltage(),
+                            recipe,
+                            Collections.singletonList(own)));
                     else search.reject(PatternTargetFailure.PATH);
                 }
                 continue;
@@ -183,6 +217,8 @@ public final class PatternTargets {
             if (!(provider instanceof IInterfaceHost host)) continue;
             boolean supported = supports(provider, recipe);
             TileEntity matched = null;
+            Machine matchedMachine = null;
+            List<TileEntity> receivers = new ArrayList<>();
             long voltage = 0;
             boolean ambiguous = false, itemInput = false, fluidInput = false, configuredInput = false;
             for (ForgeDirection direction : host.getTargets()) {
@@ -195,11 +231,13 @@ public final class PatternTargets {
                 if (adjacent == null || adjacent.isInvalid()) continue;
                 if (recipe.kind == PatternRecipe.Kind.CRAFTING && adjacent instanceof TileMolecularAssembler) {
                     if (matched == null) matched = adjacent;
+                    receivers.add(adjacent);
                     continue;
                 }
-                Machine machine = machine(adjacent, inputs);
-                if (recipe.kind == PatternRecipe.Kind.MACHINE && machine != null
-                    && matches(adjacent, machine, recipe, search)) {
+                Machine machine = recipe.kind == PatternRecipe.Kind.MACHINE
+                    ? matching(adjacent, machine(adjacent, inputs), recipe, search)
+                    : null;
+                if (machine != null) {
                     if (!supported) {
                         search.reject(PatternTargetFailure.PATH);
                         continue;
@@ -218,11 +256,17 @@ public final class PatternTargets {
                         search.reject(PatternTargetFailure.PATH);
                         continue;
                     }
-                    if (matched != null && matched != machine.controller) {
-                        ambiguous = true;
-                        search.reject(PatternTargetFailure.AMBIGUOUS);
+                    if (matchedMachine != null) {
+                        machine = machine.retainingOwnersOf(matchedMachine);
+                        if (machine == null) {
+                            ambiguous = true;
+                            search.reject(PatternTargetFailure.AMBIGUOUS);
+                            continue;
+                        }
                     }
+                    matchedMachine = machine;
                     matched = machine.controller;
+                    receivers.add(adjacent);
                     voltage = machine.voltage();
                     if (adjacent instanceof IGregTechTileEntity base
                         && (base.getMetaTileEntity() instanceof MTEBasicMachine
@@ -255,7 +299,7 @@ public final class PatternTargets {
                 && (recipe.kind != PatternRecipe.Kind.MACHINE || fluidInput
                     || java.util.Arrays.stream(recipe.inputs)
                         .noneMatch(s -> s instanceof appeng.api.storage.data.IAEFluidStack)))
-                found.add(new Target(provider, matched, voltage, recipe));
+                found.add(new Target(provider, matched, voltage, recipe, receivers));
             else if (matched != null)
                 search.reject(ambiguous ? PatternTargetFailure.AMBIGUOUS : PatternTargetFailure.PATH);
         }
@@ -323,19 +367,23 @@ public final class PatternTargets {
             || meta instanceof MTEHatchSolidifier;
     }
 
-    private static boolean matches(TileEntity target, Machine machine, PatternRecipe recipe, Search search) {
-        if (machine.owners.size() > 1) for (IMetaTileEntity owner : machine.owners)
-            if (owner.getClass() != machine.meta.getClass() || !MachineRecipeChecks.supports(owner, recipe.map)
-                || MachineRecipeChecks.check(owner, recipe) != null) {
-                    search.reject(PatternTargetFailure.AMBIGUOUS);
-                    return false;
-                }
-        if (!MachineRecipeChecks.supports(machine.meta, recipe.map)) return false;
-        PatternTargetFailure reason = MachineRecipeChecks.check(machine.meta, recipe);
-        if (reason != null) {
-            search.reject(reason);
-            return false;
+    private static Machine matching(TileEntity target, Machine machine, PatternRecipe recipe, Search search) {
+        if (machine == null) return null;
+        List<IMetaTileEntity> capable = new ArrayList<>();
+        for (IMetaTileEntity owner : machine.owners) {
+            if (!MachineRecipeChecks.supports(owner, recipe.map)) continue;
+            PatternTargetFailure reason = MachineRecipeChecks.check(owner, recipe);
+            if (reason != null) {
+                search.reject(reason);
+                continue;
+            }
+            capable.add(owner);
         }
+        Machine selected = machine.selecting(capable);
+        return selected != null && matchesConfiguration(target, recipe, search) ? selected : null;
+    }
+
+    private static boolean matchesConfiguration(TileEntity target, PatternRecipe recipe, Search search) {
         if (!(target instanceof IGregTechTileEntity base)) return recipe.catalysts.isEmpty();
         IMetaTileEntity meta = base.getMetaTileEntity();
         if (!hasItemConfiguration(meta)) return true; // ordinary fluid hatch; cannot provide catalysts

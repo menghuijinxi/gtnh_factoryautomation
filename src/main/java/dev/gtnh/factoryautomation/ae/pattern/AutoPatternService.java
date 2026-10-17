@@ -266,9 +266,7 @@ public final class AutoPatternService {
             throw new PatternRecipe.Failure("invalid_pattern");
         appeng.api.networking.crafting.ICraftingPatternDetails details = item.getPatternForItem(encoded, world);
         if (details == null || java.util.Arrays.stream(details.getCondensedAEOutputs())
-            .noneMatch(
-                out -> out instanceof IAEItemStack stack && PatternRecipe.same(stack.getItemStack(), recipe.goal)))
-            throw new PatternRecipe.Failure("recipe_output_changed");
+            .noneMatch(recipe::isGoal)) throw new PatternRecipe.Failure("recipe_output_changed");
         return encoded;
     }
 

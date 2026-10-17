@@ -11,6 +11,7 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.oredict.ShapedOreRecipe;
 import net.minecraftforge.oredict.ShapelessOreRecipe;
 
+import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.util.item.AEFluidStack;
@@ -32,30 +33,53 @@ public final class PatternRecipe {
     public final Object nativeRecipe;
     public final RecipeMap<?> map;
     public final ItemStack goal;
+    public final FluidStack fluidGoal;
     public final Object[] ingredients;
     public final int width;
     public final List<ItemStack> catalysts = new ArrayList<>();
     public IAEStack<?>[] inputs, outputs;
     public ItemStack[] grid;
+    private long multiplier = 1;
+
+    public PatternRecipe withMultiplier(long value) {
+        if (value <= 0) throw new Failure("invalid_pattern_multiplier");
+        if (kind != Kind.MACHINE && value != 1) throw new Failure("pattern_amount_processing_only");
+        multiplier = value;
+        return this;
+    }
 
     private PatternRecipe(Kind kind, Object recipe, RecipeMap<?> map, ItemStack goal, Object[] ingredients, int width) {
+        this(kind, recipe, map, goal, null, ingredients, width);
+    }
+
+    private PatternRecipe(Kind kind, Object recipe, RecipeMap<?> map, ItemStack goal, FluidStack fluidGoal,
+        Object[] ingredients, int width) {
         this.kind = kind;
         this.nativeRecipe = recipe;
         this.map = map;
-        this.goal = goal.copy();
+        this.goal = goal == null ? null : goal.copy();
+        this.fluidGoal = fluidGoal == null ? null : fluidGoal.copy();
         this.ingredients = ingredients;
         this.width = width;
     }
 
     public static PatternRecipe of(Object recipe, String mapId, ItemStack goal) throws ReflectiveOperationException {
-        if (goal == null) throw new Failure("unsupported_auto_recipe");
+        return of(recipe, mapId, goal, null);
+    }
+
+    public static PatternRecipe of(Object recipe, String mapId, ItemStack goal, FluidStack fluidGoal)
+        throws ReflectiveOperationException {
+        if ((goal == null) == (fluidGoal == null)
+            || (fluidGoal != null && (fluidGoal.getFluid() == null || fluidGoal.amount <= 0)))
+            throw new Failure("unsupported_auto_recipe");
         if (recipe instanceof GTRecipe gt) {
             RecipeMap<?> map = RecipeMap.ALL_RECIPE_MAPS.get(mapId);
             if (map == null || !map.getAllRecipes()
                 .contains(gt)) throw new Failure("recipe_expired");
             if (gt.mFakeRecipe || !gt.mEnabled) throw new Failure("unsupported_auto_recipe");
-            return new PatternRecipe(Kind.MACHINE, gt, map, goal, gt.mInputs, 0);
+            return new PatternRecipe(Kind.MACHINE, gt, map, goal, fluidGoal, gt.mInputs, 0);
         }
+        if (fluidGoal != null) throw new Failure("unsupported_auto_recipe");
         Object[] in;
         int width = 0;
         if (recipe instanceof ShapedRecipes shaped) {
@@ -124,12 +148,15 @@ public final class PatternRecipe {
                     guaranteedGoal = true;
                 } else out.add(AEItemStack.create(item));
             }
-            if (!guaranteedGoal) throw new Failure("random_recipe_output");
             for (int i = 0; i < recipe.mFluidOutputs.length; i++) {
                 FluidStack fluid = recipe.mFluidOutputs[i];
-                if (fluid != null && fluid.amount > 0 && recipe.getFluidOutputChance(i) >= 10000)
-                    out.add(AEFluidStack.create(fluid));
+                if (fluid == null || fluid.amount <= 0 || recipe.getFluidOutputChance(i) < 10000) continue;
+                if (fluidGoal != null && fluidGoal.isFluidEqual(fluid)) {
+                    out.add(0, AEFluidStack.create(fluid));
+                    guaranteedGoal = true;
+                } else out.add(AEFluidStack.create(fluid));
             }
+            if (!guaranteedGoal) throw new Failure("random_recipe_output");
             if (in.isEmpty() || out.isEmpty()) throw new Failure("invalid_pattern");
             inputs = in.toArray(new IAEStack<?>[0]);
         } else {
@@ -138,6 +165,12 @@ public final class PatternRecipe {
             out.add(AEItemStack.create(goal));
         }
         outputs = out.toArray(new IAEStack<?>[0]);
+        if (kind == Kind.MACHINE && multiplier != 1) {
+            IAEStack<?>[] scaledInputs = PatternAmounts.scale(inputs, multiplier, 1);
+            IAEStack<?>[] scaledOutputs = PatternAmounts.scale(outputs, multiplier, 1);
+            inputs = scaledInputs;
+            outputs = scaledOutputs;
+        }
     }
 
     private static ItemStack choose(Object raw, List<IAEItemStack> stored) {
@@ -167,6 +200,13 @@ public final class PatternRecipe {
             && a.getItem() == b.getItem()
             && a.getItemDamage() == b.getItemDamage()
             && ItemStack.areItemStackTagsEqual(a, b);
+    }
+
+    /** Check the selected native output after AE encoding, preserving the distinction between items and fluids. */
+    public boolean isGoal(IAEStack<?> output) {
+        return output instanceof IAEItemStack item && same(item.getItemStack(), goal)
+            || output instanceof IAEFluidStack fluid && fluidGoal != null
+                && fluidGoal.isFluidEqual(fluid.getFluidStack());
     }
 
     public static final class Failure extends RuntimeException {

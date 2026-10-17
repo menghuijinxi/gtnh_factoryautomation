@@ -5,7 +5,15 @@
   let schemas = new Map(), genericView = "", selectedMachine = "", machineFilter = "all";
   const errors = {forbidden:"当前账号没有访问这个设备的权限。",web_busy:"服务器忙，请稍后重试。",device_unavailable:"设备暂时不可用。",plan_expired:"合成预览已失效，请重新计算。",cpu_unavailable:"CPU 不可用，请重新预览或选择其他 CPU。",calculation_failed:"AE 无法完成这次合成计算。",plan_not_ready:"请等待预览计算完成。",submit_failed:"AE 未接收任务，库存可能已变化。",slot_changed:"接口槽位内容已变化，请重新加载后再编码。",overwrite_required:"覆盖样板前需要确认，并重新加载槽位。",invalid_or_missing_pattern:"配方无效，或网络没有空白样板／供能不足。",invalid_pattern:"样板的数量或槽位超出原生终端限制。",interface_unavailable:"接口已断开或不再可用。",login_required:"登录已失效，请重新登录。",request_expired:"请求已过期，请重试。",item_not_found:"这件物品尚未被服务器索引。",order_log_unavailable:"订单记录服务不可用，未提交合成。",unsupported_fluid_pattern:"首版流体样板只读，请使用游戏内终端编辑。",unsupported_resource_pattern:"含其他资源的样板当前只读，请使用游戏内终端编辑。"};
   Object.assign(errors,{recipe_expired:"配方索引已更新，请刷新配方页面后重试。",unsupported_auto_recipe:"这类配方暂不能由原生装配设备自动执行。",no_matching_pattern_target:"未找到连接合适机器的接口或装配设备，未创建样板。请检查接口连接、机器配方类型、成型状态、电压、电路／模具配置；流体配方需要支持流体的接口。",pattern_interfaces_full:"匹配设备的样板槽位已满，无法继续安装样板容量卡（已达上限、升级槽已满或设备不支持），或奥术知识核心存在冲突配方。请增加合适的接口或清理槽位。",pattern_capacity_card_missing:"接口样板槽位已满，ME 网络中的样板容量卡不足或供能不足，未创建样板。请补充样板容量卡并检查网络供能后重试。",pattern_capacity_install_failed:"接口未能启用新增样板容量，未创建样板，已尝试退回空白样板和容量卡。请检查接口的升级槽。",recipe_output_changed:"选取的材料无法生成此配方产物，未创建样板。",random_recipe_output:"该产物为概率输出，不能作为自动合成的完成条件。",machine_scan_limit:"已加载机器或接口过多，请缩小网络后重试。",arcane_unavailable:"服务器未安装神秘能源的奥术装配功能。",arcane_research_required:"账号尚未完成这个奥术配方的研究，或材料不匹配。",arcane_core_missing:"请先在奥术装配室中安装知识核心。",interface_write_failed:"接口未接收样板，请检查机器连接和槽位。"});
-  const autoPatterns=new Map();
+  Object.assign(errors,{
+    invalid_pattern_multiplier:"请输入有效的正整数倍数。",
+    invalid_pattern_amount:"请输入有效的正整数产物数量。",
+    pattern_amount_processing_only:"只有有效的加工样板可以按比例调整数量。",
+    pattern_amount_fractional:"调整后原料或产物数量不是整数，请使用能保持整数比例的数量。",
+    pattern_amount_overflow:"调整后的数量超出样板支持的上限，未修改样板。"
+  });
+  let patternAmountBusy=false, patternAmountSelection={key:"",index:0};
+  const autoPatterns=new Map(), autoPatternMultipliers=new Map();
   names.transfers="网络诊断";
   errors.unsupported_transfer_resource="网络诊断目前支持物品和流体，请选择相应材料。";
   Object.assign(errors,{
@@ -21,7 +29,7 @@
     pattern_target_input_path:"接口无法把配方材料送入对应机器，请检查输入面和流体路径；含流体的配方需要支持流体的接口。",
     pattern_target_catalyst_missing:"接口对应的输入总线缺少配方要求的电路、模具等不消耗物品，或虚拟电路编号不符，请在该输入端配置后重试。",
     pattern_target_special_slot:"配方要求的特殊槽物品尚未正确配置，或当前多方块特殊槽规则暂不支持自动投放，请手动检查。",
-    pattern_target_ambiguous:"接口连接了多个不兼容接收端，或输入仓被多个控制器共用，无法确定材料去向，请调整接口连接。",
+    pattern_target_ambiguous:"接口连接了多个不兼容接收端，无法确定材料去向，请调整接口连接。",
     pattern_target_changed:"投放前机器或接口连接已变化，未写入样板，请刷新后重试。"
   });
   errors.task_changed="这项任务已结束或变化，请重新预览合成或刷新后重新选择。";
@@ -199,13 +207,22 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     } catch(error) {if(stamp===epoch && error.name!=="AbortError"){reportError(error);if(!$('content').textContent.trim()) replaceContent(`<div class="empty">${esc(error.message)}</div>`);}}
     finally {if(stamp===epoch){busy=false;$('content').setAttribute('aria-busy','false');if(renderNeeded && session?.authenticated){renderNeeded=false;queueMicrotask(render);}}}
   }
+  function patternAmountTools(draft,provider) {
+    const outputs=(draft.outputs||[]).map((item,index)=>({item,index})).filter(row=>row.item);
+    if(draft.invalid || draft.crafting || !outputs.length)return '';
+    const key=`${device}:${provider.id}:${inspectedPattern.slot}`;
+    const selected=outputs.find(row=>patternAmountSelection.key===key && row.index===patternAmountSelection.index)||outputs[0];
+    patternAmountSelection={key,index:selected.index};
+    const disabled=patternAmountBusy || !currentDevice()?.canEdit?'disabled':'';
+    return `<section class="pattern-amount-tools" data-interface="${esc(provider.id)}" data-slot="${inspectedPattern.slot}" data-expected-key="${esc(draft.expectedKey)}"><div class="pattern-scale-buttons"><button data-do="pattern-amount" data-operation="double" ${disabled}>×2</button><button data-do="pattern-amount" data-operation="halve" ${disabled}>÷2</button></div><label for="pattern-output">编辑产物数量</label><select id="pattern-output" ${disabled}>${outputs.map(({item,index})=>`<option value="${index}" data-count="${esc(item.count)}" ${index===selected.index?'selected':''}>${esc(item.name)}${item.fluid?'（mB）':''}</option>`).join('')}</select><div class="pattern-amount-input"><input id="pattern-output-count" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="19" value="${esc(selected.item.count)}" aria-label="目标产物数量" ${disabled}><button data-do="pattern-amount" data-operation="set" ${disabled}>应用</button></div><small class="muted">原料与所有产物同步按比例调整，直接保存到接口。</small></section>`;
+  }
   async function renderInterfaces(stamp) {
     const data=await view('interfaces',{q:search.interfaces,offset:offsets.interfaces,limit:20});if(stamp!==epoch)return;interfaces=data.interfaces;
     if(!inspectedPattern){const first=interfaces.find(i=>i.slots.some(s=>s.item));if(first)inspectedPattern={interface:first.id,slot:first.slots.find(s=>s.item).slot};}
     const provider=interfaces.find(i=>i.id===inspectedPattern?.interface),target=provider?.slots.find(s=>s.slot===inspectedPattern.slot);
     let draft=null;if(target?.item){draft=await view('pattern',inspectedPattern);if(stamp!==epoch)return;remember(draft.inputs);remember(draft.outputs);}
     const product=draft?.outputs?.find(Boolean),flow=(list)=>`<div class="pattern-material-list">${(list||[]).filter(Boolean).map(i=>`<button data-do="recipe" data-key="${esc(i.key)}">${icon(i)}<strong>${presentationName(i)}</strong><span>× ${number(i.count)}</span><b>›</b></button>`).join('')}</div>`;
-    const detail=draft?`<aside class="panel detail interface-detail"><div class="detail-heading"><h2>样板详情</h2><span class="badge ${draft.crafting?'':'blue'}">${draft.crafting?'工作台样板':'加工样板'}</span></div><div class="detail-item">${icon(product)}<div><strong>${presentationName(product,'未知产物')}</strong><p class="muted">× ${number(product?.count)}</p><small>来源：${esc(provider.name)}<br>槽位：${inspectedPattern.slot+1}</small></div></div><h3>原材料</h3>${flow(draft.inputs)}<div class="flow-down">↓</div><h3>产品</h3>${flow(draft.outputs)}<div class="notice">点击原材料可查询其配方。</div>${product?`<button class="primary" data-do="recipe" data-key="${esc(product.key)}">查看配方</button>`:''}<button class="secondary" data-do="load-pattern" data-interface="${esc(provider.id)}" data-slot="${inspectedPattern.slot}">在样板终端编辑</button></aside>`:`<aside class="panel detail interface-detail"><h2>样板详情</h2><div class="empty">点击接口中的样板，查看原材料和产品。</div></aside>`;
+    const detail=draft?`<aside class="panel detail interface-detail"><div class="detail-heading"><h2>样板详情</h2><span class="badge ${draft.crafting?'':'blue'}">${draft.crafting?'工作台样板':'加工样板'}</span></div><div class="detail-item">${icon(product)}<div><strong>${presentationName(product,'未知产物')}</strong><p class="muted">× ${number(product?.count)}</p><small>来源：${esc(provider.name)}<br>槽位：${inspectedPattern.slot+1}</small></div></div>${patternAmountTools(draft,provider)}<h3>原材料</h3>${flow(draft.inputs)}<div class="flow-down">↓</div><h3>产品</h3>${flow(draft.outputs)}<div class="notice">点击原材料可查询其配方。</div>${product?`<button class="primary" data-do="recipe" data-key="${esc(product.key)}">查看配方</button>`:''}<button class="secondary" data-do="load-pattern" data-interface="${esc(provider.id)}" data-slot="${inspectedPattern.slot}">在样板终端编辑</button></aside>`:`<aside class="panel detail interface-detail"><h2>样板详情</h2><div class="empty">点击接口中的样板，查看原材料和产品。</div></aside>`;
     const machine='<svg class="machine-icon" viewBox="0 0 56 64" aria-hidden="true"><path fill="#81969f" stroke="#425763" stroke-width="2" d="m28 2 25 13v32L28 62 3 47V15Z"/><path fill="#a6b7bd" stroke="#425763" stroke-width="2" d="m28 2 25 13-25 14L3 15Z"/><path fill="#506976" stroke="#425763" stroke-width="2" d="M28 29v33l25-15V15Z"/><path fill="#31454e" d="m10 25 11 6v19l-11-6Zm24 10 13-7v12l-13 7Z"/><path fill="#8bafa7" d="m13 33 5 3v7l-5-3Zm24 2 6-3v6l-6 3Z"/></svg>';
     replaceContent(heading('按机器查看网络中的样板。')+`<div class="layout interfaces-layout"><section><div class="toolbar interface-toolbar"><div class="search-field">${searchBox('interfaces','搜索机器、样板产物或拼音…')}</div><span class="muted">${number(data.total)} 个接口</span></div><div class="interface-list">${interfaces.map(p=>`<details class="panel interface-card" data-provider="${esc(p.id)}" ${collapsedInterfaces.has(p.id)?'':'open'}><summary class="interface-title"><span class="disclosure">›</span>${p.display?icon(p.display,'class="machine-icon"'):machine}<div><strong>${esc(p.name)}</strong><small>位置：${esc(p.location)} · 优先级 ${p.priority}</small></div><span>${p.slots.filter(s=>s.item).length} 张样板</span></summary><div class="slots" style="grid-template-columns:repeat(${Math.min(12,Math.max(1,p.rowSize))},minmax(0,1fr))">${p.slots.map(s=>{remember([s.item,...(s.outputs||[])]);return slot(s.outputs?.[0] || s.item,`data-do="inspect-pattern" data-interface="${esc(p.id)}" data-slot="${s.slot}" ${s.item?'':'disabled'}`,inspectedPattern?.interface===p.id&&inspectedPattern?.slot===s.slot);}).join('')}</div></details>`).join('') || '<div class="empty">暂无匹配的已加载接口</div>'}</div>${pagination(data.total,'interfaces',20)}</section>${detail}</div>`);
   }
@@ -315,7 +332,10 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     const fluids=list=>(list||[]).map(f=>`<button class="recipe-fluid" data-do="recipe" data-key="${esc(f.key)}" title="${esc(f.name)} · ${esc(window.webNumbers.full(f.amount))} mB${f.chance<10000?' · 概率 '+(f.chance/100).toFixed(1)+'%':''}"><div class="fluid-tank" style="--fluid-color:${f.color?'#'+Number(f.color).toString(16).padStart(6,'0').slice(-6):'#73a6b6'}"><b>${number(f.amount)}<small>mB</small></b></div><span>${presentationName(f)}</span></button>`).join('');
     const state=autoPatterns.get(device+':'+recipe.id), enabled=!!recipe.id && recipe.autoPattern!==false && currentDevice()?.type==='factoryautomation:ae' && currentDevice()?.canEdit;
     const reason=!recipe.id || recipe.autoPattern===false?'此配方类型暂不支持自动创建样板':currentDevice()?.type!=='factoryautomation:ae'?'先选择 ME 网络':!currentDevice()?.canEdit?'需要 AE 网络建造权限':'';
-    const autoButton=`<div class="recipe-auto-actions"><button class="primary" data-do="auto-pattern" data-recipe-id="${esc(recipe.id || '')}" ${!enabled || state?.pending?'disabled':''} title="${esc(reason)}">${state?.pending?'正在匹配机器…':'自动创建样板'}</button><p class="${state?.error?'recipe-auto-error':'muted'} small" role="status">${esc(state?.message || reason || (recipe.kind==='arcane'?'写入奥术装配室的知识核心':'消耗 1 个空白样板，自动放入合适接口；槽位满时按需从 ME 网络安装样板容量卡'))}</p></div>`;
+    const multiplier=autoPatternMultipliers.get(device+':'+recipe.id) ?? '1';
+    const multiplierEnabled=enabled && !state?.pending && recipe.kind==='machine';
+    const multiplierTitle=recipe.kind==='machine'?'原料与全部产物同步乘以此倍数':'原生工作台与奥术配方固定为 1 倍';
+    const autoButton=`<div class="recipe-auto-actions"><div class="recipe-auto-controls"><button class="primary" data-do="auto-pattern" data-recipe-id="${esc(recipe.id || '')}" ${!enabled || state?.pending?'disabled':''} title="${esc(reason)}">${state?.pending?'正在匹配机器…':'自动创建样板'}</button><label class="recipe-auto-amount" title="${esc(multiplierTitle)}"><span>倍数</span><input class="auto-pattern-multiplier" data-recipe-id="${esc(recipe.id || '')}" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="19" value="${esc(multiplier)}" aria-label="样板倍数" ${!multiplierEnabled?'disabled':''}></label></div><p class="${state?.error?'recipe-auto-error':'muted'} small" role="status">${esc(state?.message || reason || (recipe.kind==='arcane'?'写入奥术装配室的知识核心':'消耗 1 个空白样板，自动放入合适接口；槽位满时按需从 ME 网络安装样板容量卡'))}</p></div>`;
     return `<article class="recipe-card" ${recipe.id?`data-node-key="recipe:${esc(recipe.id)}"`:''}><h3 class="recipe-machine">${recipe.machineDisplay?icon(recipe.machineDisplay)+presentationName(recipe.machineDisplay):esc(recipe.machine)}</h3><div class="recipe-diagram"><div class="recipe-inputs">${input.length?`<div class="recipe-item-grid" style="--columns:${columns}">${input.map(recipeSlot).join('')}</div>`:''}${recipe.fluidInputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidInputs)}</div>`:''}</div><span class="recipe-arrow" aria-hidden="true">→</span><div class="recipe-products">${recipe.outputs.length?`<div class="recipe-item-grid" style="--columns:${Math.min(4,Math.max(1,recipe.outputs.length))}">${recipe.outputs.map(recipeSlot).join('')}</div>`:''}${recipe.fluidOutputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidOutputs)}</div>`:''}</div>${autoButton}</div><div class="recipe-metadata">${recipe.durationTicks?`<span>总耗电 <b>${number(BigInt(recipe.eut||0)*BigInt(recipe.durationTicks))} EU</b></span><span>使用 <b>${number(recipe.eut)} EU/t</b></span><span>时间 <b>${number(Number(recipe.durationTicks)/20)} 秒</b></span>`:`<span>${crafting?(recipe.kind==='arcane'?'奥术工作台':'工作台')+' · 将鼠标放到槽位上查看物品名称':'熔炉'}</span>`}${recipe.special?`<span>特殊参数 ${esc(recipe.special)}</span>`:''}</div>${recipe.inputs.some(i=>i.choices.length>1)?'<p class="muted small">矿辞槽位显示第一种候选；点击物品查看详细配方。</p>':''}</article>`;
   }
   async function renderRecipes(stamp) {
@@ -430,11 +450,16 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         case 'recipe':recipeItem=button.dataset.key;recipePage=0;recipeMode="recipes";search.recipes="";navigate('recipes');await render();return;
         case 'auto-pattern':{
           const recipe=button.dataset.recipeId, target=device, key=target+':'+recipe;
-          if(autoPatterns.get(key)?.pending)return;
+          if(autoPatterns.get(key)?.pending || !currentDevice()?.canEdit)return;
+          const control=button.closest('.recipe-auto-actions').querySelector('.auto-pattern-multiplier'),multiplier=control.value.trim();
+          if(!/^[1-9][0-9]{0,18}$/.test(multiplier)){toast(errors.invalid_pattern_multiplier);return;}
+          if(BigInt(multiplier)>9223372036854775807n){toast(errors.pattern_amount_overflow);return;}
+          const input={recipe,...(!control.disabled?{multiplier}:{})};
+          autoPatternMultipliers.set(key,multiplier);control.disabled=true;
           autoPatterns.set(key,{pending:true,message:'正在匹配机器与不消耗材料…'});button.disabled=true;
           button.textContent='正在匹配机器…';
           try{
-            const result=await api(`devices/${target}/actions/recipe-encode`,{recipe},true);
+            const result=await api(`devices/${target}/actions/recipe-encode`,input,true);
             const message=(result.existing?'已存在，未重复创建':result.arcane?'已写入知识核心':'已创建并放入接口')+(result.capacityCards?` · 自动安装 ${window.webNumbers.quantity(result.capacityCards)} 张样板容量卡`:'')+` · 维度 ${result.dimension} · ${result.location}`+(result.arcane?'':` · 槽位 ${result.slot+1}`);
             autoPatterns.set(key,{message});toast(message);
           }catch(error){autoPatterns.set(key,{error:true,message:error.message});reportError(error);}
@@ -463,6 +488,20 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         case 'locate-pattern':{const p=interfaces.find(p=>p.slots.some(s=>s.item?.key===button.dataset.pattern));if(p){inspectedPattern={interface:p.id,slot:p.slots.find(s=>s.item?.key===button.dataset.pattern).slot};navigate('interfaces');await render();}return;}
         case 'chain-mode':chain.mode=button.dataset.mode;await render();return;
         case 'back-tasks':navigate('crafting');await render();return;
+        case 'pattern-amount': {
+          if(patternAmountBusy || !currentDevice()?.canEdit)return;
+          const tools=button.closest('.pattern-amount-tools'),targetDevice=device;
+          const input={interface:tools.dataset.interface,slot:Number(tools.dataset.slot),expectedKey:tools.dataset.expectedKey,operation:button.dataset.operation};
+          if(input.operation==='set'){
+            input.output=Number($('pattern-output').value);input.count=$('pattern-output-count').value.trim();
+            if(!/^[1-9][0-9]{0,18}$/.test(input.count))throw new Error(errors.invalid_pattern_amount);
+          }
+          patternAmountBusy=true;tools.querySelectorAll('button,input,select').forEach(control=>control.disabled=true);
+          try{await api(`devices/${targetDevice}/actions/pattern-amount`,input,true);toast('样板原料与产物数量已按比例保存。');}
+          catch(error){reportError(error);if(error.status===409)responses.clear();}
+          finally{patternAmountBusy=false;if(page==='interfaces' && device===targetDevice)await render();}
+          return;
+        }
         case 'load-pattern': {
           const data=await view('pattern',{interface:button.dataset.interface,slot:button.dataset.slot});
           pendingPattern={interface:button.dataset.interface,slot:button.dataset.slot};navigate((data.inputs?.length || 0)>9 || (data.outputs?.length || 0)>3?'expanded':'patterns');await render();return;
@@ -495,6 +534,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   document.addEventListener('compositionend',event=>{if(event.target.id==='plan-search'){planQuery=event.target.value;schedulePlanSearch();}});
   document.addEventListener('input',event=>{
     if(event.target.id==='plan-search'){planQuery=event.target.value;if(event.isComposing){clearTimeout(planSearchTimer);planSearchEpoch++;}else schedulePlanSearch();return;}
+    if(event.target.matches('.auto-pattern-multiplier'))autoPatternMultipliers.set(device+':'+event.target.dataset.recipeId,event.target.value);
     if(event.target.id==='craft-amount')amounts.set(selectedItem,event.target.value);
     if(event.target.id==='slot-count' && editor?.[selection.side]?.[selection.index])editor[selection.side][selection.index].count=event.target.value;
     if(event.target.dataset.search){const key=event.target.dataset.search;search[key]=event.target.value;offsets[key]=0;if(key==='recipes')recipePage=0;clearTimeout(debounce);invalidateReads();debounce=setTimeout(()=>render(),280);}
@@ -507,6 +547,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         case 'sort':sort=event.target.value;offsets.inventory=0;await render();break;
         case 'write-interface':editor.interface=event.target.value;editor.slot=0;editor.expectedKey=interfaces.find(i=>i.id===editor.interface)?.slots[0]?.item?.key||"";await render();break;
         case 'write-slot':editor.slot=Number(event.target.value);editor.expectedKey=interfaces.find(i=>i.id===editor.interface)?.slots.find(s=>s.slot===editor.slot)?.item?.key||"";await render();break;
+        case 'pattern-output':patternAmountSelection.index=Number(event.target.value);$('pattern-output-count').value=event.target.selectedOptions[0].dataset.count;break;
         case 'substitute':editor.substitute=event.target.checked;break;
         case 'be-substitute':editor.beSubstitute=event.target.checked;break;
         case 'plan-cpu': {const merge=event.target.selectedOptions[0]?.dataset.merge==='true';$('modal-body').querySelector('[data-do="submit-plan"]').textContent=merge?'确认合并下单':'确认下单';$('plan-merge-status').textContent=merge?'本次数量将追加到所选 CPU 的同类订单；暂停和取消将作用于合并后的整个任务。':'提交时会再次检查库存、网络和权限。产物保留在 ME 网络。';break;}

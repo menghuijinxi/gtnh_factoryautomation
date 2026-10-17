@@ -83,7 +83,14 @@ public final class NativeSharedSolidifierProbe {
             });
             assertNotNull(provider.getPatterns().getStackInSlot(0));
             set(MTEMultiBlockBase.class, second, "machineMode", 1);
-            assertEquals("pattern_target_ambiguous", PatternTargets.search(recipe, Collections.singletonList(provider)).failureCode());
+            assertEquals(1, PatternTargets.find(recipe, Collections.singletonList(provider)).size());
+            target.validate();
+            set(MTEMultiBlockBase.class, first, "machineMode", 1);
+            assertTrue(PatternTargets.find(recipe, Collections.singletonList(provider)).isEmpty());
+            set(MTEMultiBlockBase.class, second, "machineMode", 0);
+            target.validate();
+            assertEquals(1, PatternTargets.find(recipe, Collections.singletonList(provider)).size());
+            set(MTEMultiBlockBase.class, first, "machineMode", 0);
             set(MTEMultiBlockBase.class, second, "machineMode", 0);
             hatch.mInventory[0] = null;
             assertEquals("pattern_target_catalyst_missing", PatternTargets.search(recipe, Collections.singletonList(provider)).failureCode());
@@ -97,7 +104,7 @@ public final class NativeSharedSolidifierProbe {
             report.add("PASS: two actual TST PhysicalFormSwitcher controllers in solidifier mode share one actual UHV solidifier hatch");
             report.add("PASS: ghost mold is read even though native shared items are empty and no fluid is preloaded");
             report.add("PASS: automatic service writes the pattern to the interface with compatible shared controllers");
-            report.add("PASS: incompatible owner mode and missing mold are rejected");
+            report.add("PASS: one incompatible owner is allowed; either capable owner may accept; no capable owner and missing mold are rejected");
             report.add("PASS: no machine processing, fluid transfer or mold mutation");
             report.add("LIMIT: actual pinned native classes in a simulated world, no full game crafting run");
             Files.createDirectories(Paths.get(System.getProperty("pattern.probe.output")).getParent());

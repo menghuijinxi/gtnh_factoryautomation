@@ -223,7 +223,9 @@ public final class WebRecipes {
             if (total++ >= page * 12 && rows.size() < 12) {
                 JsonObject row = entry.describe();
                 row.addProperty("id", recipeIds.get(entry));
-                row.addProperty("autoPattern", entry.nativeRecipe() != null && entry.output() != null);
+                row.addProperty(
+                    "autoPattern",
+                    entry.nativeRecipe() != null && (entry.output() != null || entry.fluidOutput() != null));
                 if (machine != null) {
                     row.add("machineDisplay", machine);
                     row.add("machine", machine.get("name"));

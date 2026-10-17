@@ -262,6 +262,62 @@ final class AeWebPatterns {
         return result;
     }
 
+    static JsonObject resize(WebUser user, TileWebInterface tile, JsonObject input) throws Exception {
+        if (!AeWebServer.allowed(tile, user, SecurityPermissions.INJECT)) throw new WebFailure(403, "forbidden");
+        IInterfaceViewable provider = provider(tile, input);
+        int slot = WebJson.integer(
+            input,
+            "slot",
+            -1,
+            0,
+            Math.min(
+                provider.numSlots(),
+                provider.getPatterns()
+                    .getSizeInventory())
+                - 1);
+        if (slot < 0) throw new WebFailure(400, "invalid_request");
+        ItemStack resized = resize(provider, slot, WebJson.text(input, "expectedKey", ""), input, tile.getWorldObj());
+        JsonObject result = new JsonObject();
+        result.addProperty("ok", true);
+        result.add("pattern", WebCatalog.describe(resized, 1));
+        return result;
+    }
+
+    static ItemStack resize(IInterfaceViewable provider, int slot, String expected, JsonObject input,
+        net.minecraft.world.World world) {
+        IInventory inventory = provider.getPatterns();
+        ItemStack old = inventory.getStackInSlot(slot);
+        if (old == null || !expected.equals(WebCatalog.key(old))) throw new WebFailure(409, "slot_changed");
+        if (old.stackSize != 1 || !IPatternTerminal.isEncodedPattern(old)) throw new WebFailure(400, "invalid_pattern");
+        // Some native decoders annotate invalid patterns; decode a copy so failed edits leave the slot intact.
+        ICraftingPatternDetails details = ((ICraftingPatternItem) old.getItem()).getPatternForItem(old.copy(), world);
+        ItemStack resized = AeWebPatternAmounts.resize(old, details, input);
+        if (!(resized.getItem() instanceof ICraftingPatternItem item) || item.getPatternForItem(resized, world) == null
+            || !inventory.isItemValidForSlot(slot, resized)) throw new WebFailure(409, "invalid_pattern");
+        if (!ItemStack.areItemStacksEqual(old, inventory.getStackInSlot(slot)))
+            throw new WebFailure(409, "slot_changed");
+        try {
+            inventory.setInventorySlotContents(slot, resized);
+            if (!ItemStack.areItemStacksEqual(resized, inventory.getStackInSlot(slot)))
+                throw new WebFailure(409, "interface_write_failed");
+            inventory.markDirty();
+            provider.getTileEntity()
+                .markDirty();
+        } catch (RuntimeException failure) {
+            try {
+                ItemStack current = inventory.getStackInSlot(slot);
+                if (current == null || ItemStack.areItemStacksEqual(resized, current)) {
+                    inventory.setInventorySlotContents(slot, old);
+                    inventory.markDirty();
+                }
+            } catch (RuntimeException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+            }
+            throw new WebFailure(409, "interface_write_failed");
+        }
+        return resized;
+    }
+
     static JsonObject preview(TileWebInterface tile, JsonObject input) {
         JsonArray values = input.getAsJsonArray("inputs");
         if (values == null || values.size() > 9) throw new WebFailure(400, "invalid_pattern");

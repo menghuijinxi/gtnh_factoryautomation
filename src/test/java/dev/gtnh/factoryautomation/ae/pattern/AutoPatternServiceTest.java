@@ -13,15 +13,21 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.ShapedRecipes;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 import appeng.api.config.SecurityPermissions;
+import appeng.api.implementations.ICraftingPatternItem;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.security.ISecurityGrid;
+import appeng.api.storage.data.IAEFluidStack;
+import appeng.api.storage.data.IAEStack;
 import appeng.api.util.IInterfaceViewable;
+import appeng.util.item.AEFluidStack;
 import appeng.util.item.AEItemStack;
 import dev.gtnh.factoryautomation.ae.web.AeWebPlanTest;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
@@ -123,16 +129,289 @@ public class AutoPatternServiceTest {
     }
 
     @Test
-    public void fluidOnlyGoalsAreRejectedBeforeMachineMatchingOrPayment() throws Exception {
+    public void requestsWithoutEitherOutputGoalAreRejectedBeforeMachineMatchingOrPayment() throws Exception {
         GTRecipe raw = nativeRecipe(new ItemStack[0], new ItemStack[0], new int[0]);
         raw.mFluidOutputs = new net.minecraftforge.fluids.FluidStack[] {
             new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.WATER, 144) };
         try {
             PatternRecipe.of(raw, "", null);
-            fail("Fluid recipe browsing must not allow an item-only auto-pattern request");
+            fail("A recipe request must identify an item or fluid goal");
         } catch (PatternRecipe.Failure failure) {
             assertEquals("unsupported_auto_recipe", failure.code);
         }
+    }
+
+    @Test
+    public void itemToFluidRecipeEncodesNativePatternAndInstallsItOnlyOnce() throws Exception {
+        ItemStack material = ToolBagTestItems.ordinary(1), mold = ToolBagTestItems.ordinary(0);
+        FluidStack output = new FluidStack(FluidRegistry.WATER, 144);
+        GTRecipe raw = nativeRecipe(new ItemStack[] { material, mold }, new ItemStack[0], new int[0]);
+        raw.mEnabled = true;
+        raw.mFluidOutputs = new FluidStack[] { output };
+        PatternRecipe recipe = registered(raw, null, output);
+        output.amount = 288;
+        assertEquals(144, recipe.fluidGoal.amount);
+        output.amount = 144;
+        recipe.prepare(Collections.emptyList());
+        assertNull(recipe.goal);
+        assertEquals(1, recipe.catalysts.size());
+        assertEquals(1, recipe.inputs.length);
+        assertEquals(1, recipe.outputs.length);
+        assertTrue(recipe.outputs[0] instanceof IAEFluidStack);
+        assertEquals(144, recipe.outputs[0].getStackSize());
+        ItemStack encoded = encodeNative(recipe);
+        InventoryBasic inventory = new InventoryBasic("fluid patterns", false, 1);
+        Payment payment = new Payment(2);
+        assertFalse(
+            AutoPatternService
+                .installPrepared(Collections.singletonList(target(inventory)), encoded, payment).existing);
+        assertTrue(
+            AutoPatternService
+                .installPrepared(Collections.singletonList(target(inventory)), encoded, payment).existing);
+        assertEquals(1, payment.blanks);
+        assertTrue(AutoPatternService.samePattern(encoded, inventory.getStackInSlot(0)));
+    }
+
+    @Test
+    public void fluidGoalIsFirstEvenWhenRecipeAlsoHasItemsAndOtherFluids() throws Exception {
+        ItemStack material = ToolBagTestItems.ordinary(2), byproduct = ToolBagTestItems.ordinary(3);
+        FluidStack first = new FluidStack(FluidRegistry.WATER, 500), goal = new FluidStack(FluidRegistry.LAVA, 144);
+        GTRecipe raw = nativeRecipe(new ItemStack[] { material }, new ItemStack[] { byproduct }, new int[] { 10000 });
+        raw.mEnabled = true;
+        raw.mFluidOutputs = new FluidStack[] { first, goal, new FluidStack(FluidRegistry.WATER, 24) };
+        raw.mFluidOutputChances = new int[] { 10000, 10000, 1000 };
+        PatternRecipe recipe = registered(raw, null, goal);
+        recipe.prepare(Collections.emptyList());
+        assertEquals(3, recipe.outputs.length);
+        assertTrue(recipe.isGoal(recipe.outputs[0]));
+        assertEquals(144, recipe.outputs[0].getStackSize());
+        assertFalse(recipe.isGoal(recipe.outputs[1]));
+        assertFalse(recipe.isGoal(AEFluidStack.create(first)));
+        assertFalse(recipe.isGoal(null));
+        encodeNative(recipe);
+    }
+
+    @Test
+    public void recipesWithOnlyFluidInputsAndOutputsUseNativeFluidStacks() throws Exception {
+        GTRecipe raw = nativeRecipe(new ItemStack[0], new ItemStack[0], new int[0]);
+        raw.mEnabled = true;
+        raw.mFluidInputs = new FluidStack[] { new FluidStack(FluidRegistry.WATER, 1000) };
+        raw.mFluidOutputs = new FluidStack[] { new FluidStack(FluidRegistry.LAVA, 250) };
+        PatternRecipe recipe = registered(raw, null, raw.mFluidOutputs[0]);
+        recipe.prepare(Collections.emptyList());
+        assertEquals(1, recipe.inputs.length);
+        assertTrue(recipe.inputs[0] instanceof IAEFluidStack);
+        assertEquals(1000, recipe.inputs[0].getStackSize());
+        assertEquals(250, recipe.outputs[0].getStackSize());
+        encodeNative(recipe);
+    }
+
+    @Test
+    public void randomMissingAndWrongNbtFluidGoalsCannotBecomeCompletionConditions() throws Exception {
+        ItemStack material = ToolBagTestItems.ordinary(1), itemGoal = ToolBagTestItems.ordinary(1);
+        GTRecipe raw = nativeRecipe(new ItemStack[] { material }, new ItemStack[] { itemGoal }, new int[] { 10000 });
+        raw.mEnabled = true;
+        FluidStack random = new FluidStack(FluidRegistry.LAVA, 144),
+            guaranteed = new FluidStack(FluidRegistry.WATER, 72);
+        raw.mFluidOutputs = new FluidStack[] { guaranteed, random };
+        raw.mFluidOutputChances = new int[] { 10000, 1000 };
+        PatternRecipe recipe = registered(raw, null, random);
+        failure("random_recipe_output", () -> recipe.prepare(Collections.emptyList()));
+        FluidStack differentTag = guaranteed.copy();
+        differentTag.tag = new NBTTagCompound();
+        differentTag.tag.setString("variant", "other");
+        PatternRecipe tagged = registered(raw, null, differentTag);
+        failure("random_recipe_output", () -> tagged.prepare(Collections.emptyList()));
+        assertFalse(tagged.isGoal(AEFluidStack.create(guaranteed)));
+        PatternRecipe items = registered(raw, itemGoal, null);
+        items.prepare(Collections.emptyList());
+        assertEquals(2, items.outputs.length);
+        assertTrue(items.isGoal(items.outputs[0]));
+        encodeNative(items);
+    }
+
+    @Test
+    public void fluidGoalRequiresOneValidGoalAndARegisteredEnabledMachineRecipe() throws Exception {
+        ItemStack input = ToolBagTestItems.ordinary(1), output = ToolBagTestItems.ordinary(1);
+        FluidStack fluid = new FluidStack(FluidRegistry.WATER, 144);
+        assertEquals(
+            "unsupported_auto_recipe",
+            assertThrows(
+                PatternRecipe.Failure.class,
+                () -> PatternRecipe
+                    .of(new ShapedRecipes(1, 1, new ItemStack[] { input }, output), "", null, fluid)).code);
+        assertEquals(
+            "unsupported_auto_recipe",
+            assertThrows(PatternRecipe.Failure.class, () -> PatternRecipe.of(null, "", output, fluid)).code);
+        assertEquals(
+            "unsupported_auto_recipe",
+            assertThrows(
+                PatternRecipe.Failure.class,
+                () -> PatternRecipe.of(null, "", null, new FluidStack(FluidRegistry.WATER, 0))).code);
+        GTRecipe raw = nativeRecipe(new ItemStack[] { input }, new ItemStack[0], new int[0]);
+        assertEquals(
+            "unsupported_auto_recipe",
+            assertThrows(PatternRecipe.Failure.class, () -> registered(raw, null, fluid)).code);
+        raw.mEnabled = true;
+        raw.mFakeRecipe = true;
+        assertEquals(
+            "unsupported_auto_recipe",
+            assertThrows(PatternRecipe.Failure.class, () -> registered(raw, null, fluid)).code);
+        raw.mFakeRecipe = false;
+        assertEquals(
+            "recipe_expired",
+            assertThrows(
+                PatternRecipe.Failure.class,
+                () -> PatternRecipe.of(raw, "missing_fluid_goal_map", null, fluid)).code);
+    }
+
+    @Test
+    public void multiplierScalesTheEncodedPatternAndKeepsCatalystsUnchanged() throws Exception {
+        ItemStack material = ToolBagTestItems.ordinary(2), mold = ToolBagTestItems.ordinary(0),
+            byproduct = ToolBagTestItems.ordinary(3);
+        GTRecipe raw = nativeRecipe(
+            new ItemStack[] { material, mold },
+            new ItemStack[] { byproduct },
+            new int[] { 10000 });
+        raw.mEnabled = true;
+        raw.mFluidInputs = new FluidStack[] { new FluidStack(FluidRegistry.WATER, 1000) };
+        FluidStack goal = new FluidStack(FluidRegistry.LAVA, 144);
+        raw.mFluidOutputs = new FluidStack[] { goal, new FluidStack(FluidRegistry.WATER, 500) };
+        PatternRecipe recipe = registered(raw, null, goal).withMultiplier(3);
+        recipe.prepare(Collections.emptyList());
+        assertEquals(6, recipe.inputs[0].getStackSize());
+        assertEquals(3000, recipe.inputs[1].getStackSize());
+        assertEquals(432, recipe.outputs[0].getStackSize());
+        assertEquals(9, recipe.outputs[1].getStackSize());
+        assertEquals(1500, recipe.outputs[2].getStackSize());
+        assertEquals(1, recipe.catalysts.size());
+        assertEquals(0, mold.stackSize);
+        assertEquals(2, material.stackSize);
+        assertEquals(144, goal.amount);
+        InventoryBasic inventory = new InventoryBasic("scaled patterns", false, 2);
+        Payment payment = new Payment(3);
+        ItemStack encoded = encodeNative(recipe);
+        assertFalse(
+            AutoPatternService
+                .installPrepared(Collections.singletonList(target(inventory)), encoded, payment).existing);
+        assertTrue(
+            AutoPatternService
+                .installPrepared(Collections.singletonList(target(inventory)), encoded, payment).existing);
+        recipe.withMultiplier(6)
+            .prepare(Collections.emptyList());
+        assertFalse(
+            AutoPatternService
+                .installPrepared(Collections.singletonList(target(inventory)), encodeNative(recipe), payment).existing);
+        assertEquals(1, payment.blanks);
+    }
+
+    @Test
+    public void multiplierScalesEveryGuaranteedOutputStack() throws Exception {
+        ItemStack material = ToolBagTestItems.ordinary(2), product = ToolBagTestItems.ordinary(2);
+        GTRecipe raw = nativeRecipe(
+            new ItemStack[] { material },
+            new ItemStack[] { product, product.copy() },
+            new int[] { 10000, 10000 });
+        raw.mEnabled = true;
+        PatternRecipe recipe = registered(raw, product, null).withMultiplier(2);
+        recipe.prepare(Collections.emptyList());
+        assertEquals(4, recipe.inputs[0].getStackSize());
+        assertEquals(
+            8,
+            java.util.Arrays.stream(recipe.outputs)
+                .filter(recipe::isGoal)
+                .mapToLong(IAEStack::getStackSize)
+                .sum());
+    }
+
+    @Test
+    public void invalidMultipliersAndOverflowFailBeforeEncoding() throws Exception {
+        ItemStack material = ToolBagTestItems.ordinary(3), product = ToolBagTestItems.ordinary(2);
+        GTRecipe raw = nativeRecipe(new ItemStack[] { material }, new ItemStack[] { product }, new int[] { 10000 });
+        raw.mEnabled = true;
+        PatternRecipe recipe = registered(raw, product, null).withMultiplier(1);
+        recipe.prepare(Collections.emptyList());
+        assertEquals(3, recipe.inputs[0].getStackSize());
+        assertEquals(2, recipe.outputs[0].getStackSize());
+        recipe.withMultiplier(Long.MAX_VALUE);
+        failure("pattern_amount_overflow", () -> recipe.prepare(Collections.emptyList()));
+        failure("invalid_pattern_multiplier", () -> recipe.withMultiplier(0));
+        failure("invalid_pattern_multiplier", () -> recipe.withMultiplier(-1));
+        PatternRecipe workbench = PatternRecipe
+            .of(new ShapedRecipes(1, 1, new ItemStack[] { material }, product), "", product);
+        workbench.withMultiplier(1);
+        failure("pattern_amount_processing_only", () -> workbench.withMultiplier(2));
+    }
+
+    @Test
+    public void multiplierPreservesLongPrecisionThroughNativeEncoding() throws Exception {
+        ItemStack material = ToolBagTestItems.ordinary(1), product = ToolBagTestItems.ordinary(1);
+        GTRecipe raw = nativeRecipe(new ItemStack[] { material }, new ItemStack[] { product }, new int[] { 10000 });
+        raw.mEnabled = true;
+        PatternRecipe recipe = registered(raw, product, null).withMultiplier(9007199254740993L);
+        recipe.prepare(Collections.emptyList());
+        assertEquals(9007199254740993L, recipe.inputs[0].getStackSize());
+        assertEquals(9007199254740993L, recipe.outputs[0].getStackSize());
+        encodeNative(recipe);
+    }
+
+    static ItemStack encodeNative(PatternRecipe recipe) throws Exception {
+        // Only bootstrap definitions; terminal encoding, NBT and pattern decoding are the pinned AE implementation.
+        java.util.Map<String, ItemStack> definitions = appeng.core.Api.ITEM_DEFINITIONS;
+        java.util.Map<String, ItemStack> previous = new java.util.HashMap<>(definitions);
+        try {
+            Item item = allocate(appeng.items.misc.ItemEncodedUltimatePattern.class);
+            java.lang.reflect.Field delegate = Item.class.getDeclaredField("delegate");
+            delegate.setAccessible(true);
+            delegate.set(item, new cpw.mods.fml.common.registry.RegistryDelegate.Delegate<Item>(item, Item.class));
+            ItemStack encoded = new ItemStack(ToolBagTestItems.register(item.setMaxStackSize(64)));
+            definitions.put("encodedPattern", encoded);
+            definitions.put("encodedUltimatePattern", encoded);
+            definitions.put("blankPattern", ToolBagTestItems.ordinary(1));
+            ItemStack result = AutoPatternService.encode(recipe, null, "fluid recipe test");
+            appeng.api.networking.crafting.ICraftingPatternDetails details = ((ICraftingPatternItem) result.getItem())
+                .getPatternForItem(result, null);
+            assertNotNull(details);
+            assertFalse(details.isCraftable());
+            assertEquals(recipe.inputs.length, details.getCondensedAEInputs().length);
+            assertEquals(recipe.outputs.length, details.getCondensedAEOutputs().length);
+            assertTrue(recipe.isGoal(details.getAEOutputs()[0]));
+            assertEquals(recipe.outputs[0].getStackSize(), details.getAEOutputs()[0].getStackSize());
+            return result;
+        } finally {
+            definitions.clear();
+            definitions.putAll(previous);
+        }
+    }
+
+    static PatternRecipe registered(GTRecipe raw, ItemStack goal, FluidStack fluidGoal) throws Exception {
+        gregtech.api.recipe.RecipeMap<?> map = allocate(gregtech.api.recipe.RecipeMap.class);
+        gregtech.api.recipe.RecipeMapBackend backend = allocate(gregtech.api.recipe.RecipeMapBackend.class);
+        java.lang.reflect.Field field = gregtech.api.recipe.RecipeMapBackend.class
+            .getDeclaredField("recipesByCategory");
+        field.setAccessible(true);
+        field.set(backend, Collections.singletonMap(null, Collections.singletonList(raw)));
+        field = gregtech.api.recipe.RecipeMap.class.getDeclaredField("backend");
+        field.setAccessible(true);
+        field.set(map, backend);
+        String id = "auto_pattern_fluid_test";
+        gregtech.api.recipe.RecipeMap<?> previous = gregtech.api.recipe.RecipeMap.ALL_RECIPE_MAPS.put(id, map);
+        try {
+            return PatternRecipe.of(raw, id, goal, fluidGoal);
+        } finally {
+            if (previous == null) gregtech.api.recipe.RecipeMap.ALL_RECIPE_MAPS.remove(id);
+            else gregtech.api.recipe.RecipeMap.ALL_RECIPE_MAPS.put(id, previous);
+        }
+    }
+
+    private static <T> T allocate(Class<T> type) throws Exception {
+        java.lang.reflect.Field field = Class.forName("sun.misc.Unsafe")
+            .getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        return type.cast(
+            field.getType()
+                .getMethod("allocateInstance", Class.class)
+                .invoke(field.get(null), type));
     }
 
     @Test

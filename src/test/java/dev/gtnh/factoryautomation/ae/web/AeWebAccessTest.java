@@ -269,6 +269,15 @@ public class AeWebAccessTest {
     }
 
     @Test
+    public void patternAmountEditsRequireBuildAndInjectBeforeAccessingAnyProvider() throws Exception {
+        secure();
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT, SecurityPermissions.CRAFT));
+        assertRejected(new JsonObject(), "pattern-amount", "forbidden");
+        permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT, SecurityPermissions.BUILD));
+        assertRejected(new JsonObject(), "pattern-amount", "forbidden");
+    }
+
+    @Test
     public void teamMembershipAndAeReadPermissionAreBothRequired() {
         tile.team = "world:team";
         WebPlatform.registerTeams(new WebPlatform.TeamProvider() {

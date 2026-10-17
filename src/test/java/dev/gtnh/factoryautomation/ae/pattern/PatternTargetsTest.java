@@ -126,6 +126,55 @@ public class PatternTargetsTest {
     }
 
     @Test
+    public void fluidExtractionGoalMatchesMachineAndInstallsANativeFluidPattern() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0), material = ToolBagTestItems.ordinary(1);
+        GTRecipe raw = (GTRecipe) recipe(allocate(RecipeMap.class), circuit).nativeRecipe;
+        raw.mInputs = new ItemStack[] { material, circuit };
+        raw.mInputChances = new int[] { 10000, 10000 };
+        raw.mEnabled = true;
+        raw.mFluidOutputs = new net.minecraftforge.fluids.FluidStack[] {
+            new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.WATER, 144) };
+        PatternRecipe recipe = AutoPatternServiceTest.registered(raw, null, raw.mFluidOutputs[0]);
+        recipe.prepare(Collections.emptyList());
+        IInterfaceViewable provider = machine(world, recipe.map, 2, circuit, 10, 0);
+        MTEBasicMachineWithRecipe machine = (MTEBasicMachineWithRecipe) ((BaseMetaTileEntity) world.tiles.get("11,0,0"))
+            .getMetaTileEntity();
+        set(MTEBasicMachineWithRecipe.class, machine, "mTankCapacity", 1000);
+        IInterfaceViewable wrongMap = machine(world, allocate(RecipeMap.class), 2, circuit, 20, 0);
+        PatternTargets.Search search = PatternTargets.search(recipe, Arrays.asList(wrongMap, provider));
+        List<PatternTargets.Target> targets = search.targets;
+        assertEquals(search.failureCode(), 1, targets.size());
+        assertSame(provider, targets.get(0).provider);
+        ItemStack encoded = AutoPatternServiceTest.encodeNative(recipe);
+        int[] blanks = { 1 };
+        AutoPatternService.Payment payment = new AutoPatternService.Payment() {
+
+            @Override
+            public boolean takeBlank() {
+                if (blanks[0] == 0) return false;
+                blanks[0]--;
+                return true;
+            }
+
+            @Override
+            public void returnBlank() {
+                blanks[0]++;
+            }
+        };
+        AutoPatternService.Result result = AutoPatternService.installPrepared(targets, encoded, payment);
+        assertFalse(result.existing);
+        assertEquals(0, blanks[0]);
+        assertTrue(
+            AutoPatternService.samePattern(
+                encoded,
+                provider.getPatterns()
+                    .getStackInSlot(result.slot)));
+        assertTrue(AutoPatternService.installPrepared(targets, encoded, payment).existing);
+        assertEquals(0, blanks[0]);
+    }
+
+    @Test
     public void fluidInterfaceFacingAnotherTankCannotSendIngredientsToTheWrongReceiver() throws Exception {
         TestWorld world = world();
         RecipeMap<?> map = allocate(RecipeMap.class);
@@ -291,22 +340,32 @@ public class PatternTargetsTest {
     }
 
     @Test
-    public void sharedInputBusCannotBeAssignedToTheOnlyControllerWhoseModeMatches() throws Exception {
+    public void sharedInputBusUsesAnyControllerWhoseModeMatches() throws Exception {
         TestWorld world = world();
         ItemStack circuit = ToolBagTestItems.ordinary(0);
-        ReadOnlyPreciseAssembler first = precise(1, 2, 2), second = precise(0, 2, 2);
+        ReadOnlyPreciseAssembler first = precise(0, 2, 2), second = precise(1, 2, 2);
         IInterfaceViewable provider = multiblock(world, first, circuit, 10);
         multiblock(world, second, circuit, 20);
         second.mInputBusses.clear();
         second.mInputBusses.add(first.mInputBusses.get(0));
+        List<PatternTargets.Target> targets = PatternTargets
+            .find(recipe(RecipeMaps.assemblerRecipes, circuit), Collections.singletonList(provider));
+        assertEquals(1, targets.size());
+        assertSame(second.getBaseMetaTileEntity(), targets.get(0).machine);
+        second.mMachine = false;
+        assertTrue(
+            PatternTargets.find(recipe(RecipeMaps.assemblerRecipes, circuit), Collections.singletonList(provider))
+                .isEmpty());
+        second.mMachine = true;
+        first.mInputBusses.get(0).mInventory[0] = null;
         assertEquals(
-            "pattern_target_ambiguous",
+            "pattern_target_catalyst_missing",
             PatternTargets.search(recipe(RecipeMaps.assemblerRecipes, circuit), Collections.singletonList(provider))
                 .failureCode());
     }
 
     @Test
-    public void sharedInputBusAcceptsCompatibleControllersAndRechecksEveryOwnerBeforePayment() throws Exception {
+    public void sharedInputBusCanChangeItsCapableOwnerBeforeAndDuringPayment() throws Exception {
         TestWorld world = world();
         ItemStack circuit = ToolBagTestItems.ordinary(0);
         ReadOnlyPreciseAssembler first = precise(1, 2, 2), second = precise(1, 2, 2);
@@ -316,36 +375,41 @@ public class PatternTargetsTest {
         second.mInputBusses.add(first.mInputBusses.get(0));
         PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
         List<PatternTargets.Target> targets = PatternTargets.find(recipe, Collections.singletonList(provider));
-        assertEquals(1, targets.size());
-        second.mMachine = false;
-        assertEquals(
-            "pattern_target_ambiguous",
-            PatternTargets.search(recipe, Collections.singletonList(provider))
-                .failureCode());
-        second.mMachine = true;
-        set(MTEMultiBlockBase.class, second, "machineMode", 0);
-        try {
-            AutoPatternService.installPrepared(targets, ToolBagTestItems.ordinary(1), new AutoPatternService.Payment() {
+        first.mMachine = false;
+        targets.get(0)
+            .validate();
+        int[] paid = { 0 };
+        ItemStack encoded = ToolBagTestItems.ordinary(1);
+        encoded.setTagCompound(new net.minecraft.nbt.NBTTagCompound());
+        AutoPatternService.installPrepared(targets, encoded, new AutoPatternService.Payment() {
 
-                public boolean takeBlank() {
-                    throw new AssertionError("Every shared controller must be rechecked before payment");
-                }
+            public boolean takeBlank() {
+                paid[0]++;
+                first.mMachine = true;
+                second.mMachine = false;
+                return true;
+            }
 
-                public void returnBlank() {
-                    throw new AssertionError("Nothing was paid");
-                }
-            });
-            fail("A second owner changed mode");
-        } catch (PatternRecipe.Failure failure) {
-            assertEquals("pattern_target_ambiguous", failure.code);
-        }
-        assertNull(
+            public void returnBlank() {
+                throw new AssertionError("Another owner still supports the recipe");
+            }
+        });
+        assertEquals(1, paid[0]);
+        assertNotNull(
             provider.getPatterns()
                 .getStackInSlot(0));
+        first.mMachine = false;
+        try {
+            targets.get(0)
+                .validate();
+            fail("No owner remains formed");
+        } catch (PatternRecipe.Failure failure) {
+            assertEquals("pattern_target_unformed", failure.code);
+        }
     }
 
     @Test
-    public void sharedInputBusRejectsDifferentMachineTypesEvenWhenBothAcceptTheRecipeMap() throws Exception {
+    public void sharedInputBusAcceptsDifferentMachineTypes() throws Exception {
         TestWorld world = world();
         ItemStack circuit = ToolBagTestItems.ordinary(0);
         ReadOnlyHipCompressor first = allocate(ReadOnlyHipCompressor.class);
@@ -355,34 +419,101 @@ public class PatternTargetsTest {
         second.mInputBusses.clear();
         second.mInputBusses.add(first.mInputBusses.get(0));
         assertEquals(
+            1,
+            PatternTargets.find(compressed(circuit, 0), Collections.singletonList(provider))
+                .size());
+        // A HIP-only recipe can still use the shared bus even though the ordinary compressor cannot run it.
+        assertEquals(
+            1,
+            PatternTargets.find(compressed(circuit, 1), Collections.singletonList(provider))
+                .size());
+    }
+
+    @Test
+    public void multipleInputFacesCanUseACommonCapableOwnerOfTheSharedBus() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler first = precise(1, 2, 2), second = precise(1, 2, 2);
+        IInterfaceViewable initial = multiblock(world, first, circuit, 10);
+        multiblock(world, second, circuit, 20);
+        second.mInputBusses.add(first.mInputBusses.get(0));
+        BaseMetaTileEntity south = (BaseMetaTileEntity) second.mInputBusses.get(0)
+            .getBaseMetaTileEntity();
+        south.xCoord = 10;
+        south.zCoord = 1;
+        set(BaseMetaTileEntity.class, south, "mFacing", ForgeDirection.NORTH);
+        world.tiles.put("10,0,1", south);
+        IInterfaceViewable provider = provider(
+            initial.getTileEntity(),
+            EnumSet.of(ForgeDirection.EAST, ForgeDirection.SOUTH),
+            0);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
+        List<PatternTargets.Target> targets = PatternTargets.find(recipe, Collections.singletonList(provider));
+        assertEquals(1, targets.size());
+        assertSame(second.getBaseMetaTileEntity(), targets.get(0).machine);
+        second.mInputBusses.remove(first.mInputBusses.get(0));
+        assertEquals(
             "pattern_target_ambiguous",
-            PatternTargets.search(compressed(circuit, 0), Collections.singletonList(provider))
+            PatternTargets.search(recipe, Collections.singletonList(provider))
                 .failureCode());
     }
 
     @Test
-    public void sharedInputBusRejectsAnOwnerWithInsufficientPowerOrCasing() throws Exception {
+    public void sharedInputBusRefundsIfEveryOwnerStopsSupportingTheRecipeDuringPayment() throws Exception {
         TestWorld world = world();
         ItemStack circuit = ToolBagTestItems.ordinary(0);
-        ReadOnlyPreciseAssembler first = precise(0, 2, 2), second = precise(0, 1, 2);
+        ReadOnlyPreciseAssembler first = precise(1, 2, 2), second = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, first, circuit, 10);
+        multiblock(world, second, circuit, 20);
+        second.mInputBusses.add(first.mInputBusses.get(0));
+        List<PatternTargets.Target> targets = PatternTargets
+            .find(recipe(RecipeMaps.assemblerRecipes, circuit), Collections.singletonList(provider));
+        int[] refunded = { 0 };
+        try {
+            AutoPatternService.installPrepared(targets, ToolBagTestItems.ordinary(1), new AutoPatternService.Payment() {
+
+                public boolean takeBlank() {
+                    first.mMachine = second.mMachine = false;
+                    return true;
+                }
+
+                public void returnBlank() {
+                    refunded[0]++;
+                }
+            });
+            fail("No shared owner remains capable");
+        } catch (PatternRecipe.Failure failure) {
+            assertEquals("pattern_target_unformed", failure.code);
+        }
+        assertEquals(1, refunded[0]);
+        assertNull(
+            provider.getPatterns()
+                .getStackInSlot(0));
+    }
+
+    @Test
+    public void sharedInputBusIgnoresOwnersWithInsufficientPowerOrCasing() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler first = precise(0, 1, 2), second = precise(0, 2, 2);
         IInterfaceViewable provider = multiblock(world, first, circuit, 10);
         multiblock(world, second, circuit, 20);
         second.mInputBusses.clear();
         second.mInputBusses.add(first.mInputBusses.get(0));
         PatternRecipe recipe = recipe(GoodGeneratorRecipeMaps.preciseAssemblerRecipes, circuit);
         ((GTRecipe) recipe.nativeRecipe).mSpecialValue = 3;
-        assertEquals(
-            "pattern_target_ambiguous",
-            PatternTargets.search(recipe, Collections.singletonList(provider))
-                .failureCode());
-        second.setCasingTier(2);
+        List<PatternTargets.Target> targets = PatternTargets.find(recipe, Collections.singletonList(provider));
+        assertEquals(1, targets.size());
+        assertSame(second.getBaseMetaTileEntity(), targets.get(0).machine);
+        first.setCasingTier(2);
+        first.setMachineTier(0);
         assertEquals(
             1,
             PatternTargets.find(recipe, Collections.singletonList(provider))
                 .size());
         second.setMachineTier(0);
         assertEquals(
-            "pattern_target_ambiguous",
+            "pattern_target_power_insufficient",
             PatternTargets.search(recipe, Collections.singletonList(provider))
                 .failureCode());
     }
@@ -405,15 +536,15 @@ public class PatternTargetsTest {
         own.setWorldObj(world);
         own.xCoord = 30;
         IInterfaceViewable unshared = provider(own, EnumSet.of(ForgeDirection.EAST), 0);
-        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
-        assertEquals(
-            "pattern_target_ambiguous",
-            PatternTargets.search(recipe, Collections.singletonList(provider))
-                .failureCode());
+        PatternRecipe recipe = recipe(GoodGeneratorRecipeMaps.preciseAssemblerRecipes, circuit);
         assertEquals(
             1,
-            PatternTargets.find(recipe, Collections.singletonList(unshared))
+            PatternTargets.find(recipe, Collections.singletonList(provider))
                 .size());
+        assertEquals(
+            "pattern_target_mode_mismatch",
+            PatternTargets.search(recipe, Collections.singletonList(unshared))
+                .failureCode());
     }
 
     @Test
@@ -726,7 +857,11 @@ public class PatternTargetsTest {
         machine.mInputBusses.add(bus);
         world.loadedTileEntityList.add(controller);
         world.tiles.put((x + 1) + ",0,0", input);
-        TileEntity own = new TileEntity();
+        TileEntity own = new TileEntity() {
+
+            @Override
+            public void markDirty() {}
+        };
         own.setWorldObj(world);
         own.xCoord = x;
         return provider(own, EnumSet.of(ForgeDirection.EAST), 0);
@@ -820,7 +955,11 @@ public class PatternTargetsTest {
         machine.mInventory[machine.getInputSlot()] = circuit;
         assertSame(machine, base.getMetaTileEntity());
         world.tiles.put((x + 1) + ",0,0", base);
-        TileEntity own = new TileEntity();
+        TileEntity own = new TileEntity() {
+
+            @Override
+            public void markDirty() {}
+        };
         own.setWorldObj(world);
         own.xCoord = x;
         return provider(own, EnumSet.of(ForgeDirection.EAST), patterns);

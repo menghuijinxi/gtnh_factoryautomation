@@ -21,7 +21,9 @@ final class AeWebAutoPattern {
     static JsonObject install(WebUser user, TileWebInterface tile, JsonObject input) throws Exception {
         WebRecipes.Entry entry = WebRecipes.require(WebJson.text(input, "recipe", ""));
         try {
-            PatternRecipe recipe = PatternRecipe.of(entry.nativeRecipe(), entry.recipeMap(), entry.output());
+            PatternRecipe recipe = PatternRecipe
+                .of(entry.nativeRecipe(), entry.recipeMap(), entry.output(), entry.fluidOutput());
+            if (input.has("multiplier")) recipe.withMultiplier(multiplier(WebJson.text(input, "multiplier", "")));
             AutoPatternService.Result installed = AutoPatternService.install(
                 tile.getProxy()
                     .getGrid(),
@@ -48,6 +50,23 @@ final class AeWebAutoPattern {
             return result;
         } catch (PatternRecipe.Failure failure) {
             throw new WebFailure(409, failure.code);
+        }
+    }
+
+    static long multiplier(String value) {
+        return positiveLong(value, "invalid_pattern_multiplier");
+    }
+
+    static long outputAmount(String amount) {
+        return positiveLong(amount, "invalid_pattern_amount");
+    }
+
+    private static long positiveLong(String amount, String invalid) {
+        if (!amount.matches("[1-9][0-9]{0,18}")) throw new WebFailure(400, invalid);
+        try {
+            return Long.parseLong(amount);
+        } catch (NumberFormatException failure) {
+            throw new WebFailure(400, "pattern_amount_overflow");
         }
     }
 }

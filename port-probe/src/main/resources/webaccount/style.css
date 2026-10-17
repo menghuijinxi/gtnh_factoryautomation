@@ -963,3 +963,19 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .recipe-auto-error{color:#bd3827}
 .recipe-products{flex-wrap:wrap}
 @media(max-width:600px){#content[data-page=recipes] .layout{grid-template-columns:minmax(0,1fr)}#content[data-page=recipes] .layout>section{min-width:0}.recipe-diagram{min-width:0;flex-wrap:wrap;align-items:center}.recipe-inputs{flex-wrap:wrap}.recipe-products{min-width:0}.recipe-auto-actions{width:100%;flex-basis:100%;max-width:100%;margin-top:0}.recipe-auto-actions button{width:100%}}
+
+.pattern-amount-tools{margin:12px 0;padding:12px 0;border-top:1px solid #e0e7ec;border-bottom:1px solid #e0e7ec;min-width:0}
+.pattern-scale-buttons{display:flex;gap:8px;margin-bottom:10px}
+.interface-detail .pattern-scale-buttons button{flex:1;width:auto;margin:0;padding:6px 12px;font-size:16px}
+.pattern-amount-tools label{display:block;font-size:14px;margin-bottom:6px}
+.pattern-amount-tools select{width:100%;min-width:0;margin-bottom:7px;padding:7px;font-size:14px}
+.pattern-amount-input{display:flex;gap:8px;margin-bottom:7px}
+.pattern-amount-input input{width:0;min-width:0;flex:1;padding:7px;font-size:14px}
+.interface-detail .pattern-amount-input button{width:auto;flex:0 0 auto;margin:0;padding:7px 14px;white-space:nowrap}
+.pattern-amount-tools small{display:block;font-size:12px;line-height:1.5}
+
+.recipe-auto-controls{display:flex;align-items:flex-end;gap:10px;max-width:100%}
+.recipe-auto-amount{display:flex;flex-direction:column;gap:3px;flex:0 1 115px;min-width:80px;margin:0;font-size:12px;color:var(--muted)}
+.recipe-auto-amount input{width:100%;min-width:0;padding:8px 9px;line-height:1.4;font-size:14px;color:var(--text)}
+.recipe-auto-controls>button{flex:none;white-space:nowrap}
+@media(max-width:600px){.recipe-auto-controls{width:100%}.recipe-auto-controls>button{width:auto;flex:1;min-width:0}.recipe-auto-amount{flex-basis:105px}}

@@ -136,6 +136,36 @@ public class GregTechRecipesTest {
     }
 
     @Test
+    public void fluidExtractorRecipeEnablesAutoPatternAndKeepsTheSelectedNativeFluidGoal() throws Exception {
+        ItemStack sand = item();
+        FluidStack glass = fluid("molten_glass", 144);
+        GTRecipe extractor = recipe(new ItemStack[0], new FluidStack[] { glass });
+        extractor.mInputs = new ItemStack[] { sand };
+        index(Collections.singletonList(extractor));
+        JsonObject row = query(WebCatalog.key(glass), "", 0).getAsJsonArray("recipes")
+            .get(0)
+            .getAsJsonObject();
+        assertTrue(
+            row.get("autoPattern")
+                .getAsBoolean());
+        WebRecipes.Entry entry = WebRecipes.require(
+            row.get("id")
+                .getAsString());
+        assertSame(extractor, entry.nativeRecipe());
+        assertNull(entry.output());
+        assertTrue(glass.isFluidEqual(entry.fluidOutput()));
+        assertEquals(144, entry.fluidOutput().amount);
+        assertEquals(
+            1,
+            row.getAsJsonArray("inputs")
+                .size());
+        assertEquals(
+            0,
+            row.getAsJsonArray("outputs")
+                .size());
+    }
+
+    @Test
     public void pureFluidFusionRecipeIsQueryableFromInventoryAndCatalogWithAllNativeIngredients() throws Exception {
         FluidStack bismuth = fluid("bismuth_plasma", 144), first = fluid("first_plasma", 72),
             second = fluid("second_plasma", 72);
@@ -178,7 +208,7 @@ public class GregTechRecipesTest {
                 16,
                 row.get("durationTicks")
                     .getAsInt());
-            assertFalse(
+            assertTrue(
                 row.get("autoPattern")
                     .getAsBoolean());
             assertSame(
@@ -246,8 +276,7 @@ public class GregTechRecipesTest {
                     .getAsJsonObject()
                     .get("chance")
                     .getAsInt());
-            assertEquals(
-                key.equals(WebCatalog.key(product)),
+            assertTrue(
                 row.get("autoPattern")
                     .getAsBoolean());
         }
