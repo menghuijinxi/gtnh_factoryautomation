@@ -186,8 +186,10 @@ final class AeWebInventory implements IMEMonitorHandlerReceiver {
         } catch (NumberFormatException invalid) {
             presentationSince = -1;
         }
+        long through = Math.max(since, Math.min(version, number(input, "through", version)));
+        long presentationThrough = number(input, "presentationThrough", WebPresentation.updates("", 0).version);
         WebPresentation.Updates updates = WebPresentation
-            .updates(WebJson.text(input, "presentationEpoch", ""), presentationSince);
+            .updates(WebJson.text(input, "presentationEpoch", ""), presentationSince, presentationThrough);
         boolean reset = updates.reset || !epoch.equals(requestedEpoch)
             || since < 0
             || since > version
@@ -197,9 +199,12 @@ final class AeWebInventory implements IMEMonitorHandlerReceiver {
         int until = reset ? slots.size() : WebJson.integer(input, "until", slots.size(), cursor, slots.size());
         JsonArray items = new JsonArray(), removed = new JsonArray();
         long nextVersion = reset ? version : since;
+        boolean batch = "1".equals(WebJson.text(input, "batch", ""));
         if (full) {
             int bytes = 0, inspected = 0;
-            while (cursor < until && items.size() < 256 && bytes < 262144 && inspected++ < 512) {
+            while (cursor < until && items.size() < (batch ? 1024 : 256)
+                && bytes < (batch ? 1048576 : 262144)
+                && inspected++ < (batch ? 2048 : 512)) {
                 String key = slots.get(cursor++);
                 Entry entry = rows.get(key);
                 if (entry == null) continue;
@@ -213,9 +218,10 @@ final class AeWebInventory implements IMEMonitorHandlerReceiver {
             int inspected = 0;
             if (since < version) for (Change change : history) {
                 if (change.version <= since) continue;
+                if (change.version > through) break;
                 latest.put(change.key, change);
                 nextVersion = change.version;
-                if (++inspected >= 128) break;
+                if (++inspected >= (batch ? 512 : 128)) break;
             }
             for (Change change : latest.values()) {
                 if (change.entry == null) removed.add(new com.google.gson.JsonPrimitive(change.key));
@@ -242,10 +248,13 @@ final class AeWebInventory implements IMEMonitorHandlerReceiver {
             Long.toString(full && !reset && input.has("presentationVersion") ? presentationSince : updates.version));
         result.addProperty("epoch", epoch);
         result.addProperty("version", Long.toString(nextVersion));
+        // Freeze a round's target. Changes arriving between pages belong to the next refresh.
+        result.addProperty("through", Long.toString(through));
+        result.addProperty("presentationThrough", Long.toString(presentationThrough));
         result.addProperty("reset", reset);
         result.addProperty("full", full);
         result.addProperty("until", until);
-        result.addProperty("more", full ? cursor < until : nextVersion < version || updates.more);
+        result.addProperty("more", full ? cursor < until : nextVersion < through || updates.more);
         if (full && cursor < until) result.addProperty("cursor", cursor);
         result.addProperty("types", rows.size());
         result.add("items", items);
@@ -253,6 +262,14 @@ final class AeWebInventory implements IMEMonitorHandlerReceiver {
         result.add("presentations", visible);
         WebPerformance.add("inventory.rowsSent", items.size());
         return result;
+    }
+
+    private static long number(JsonObject input, String key, long fallback) {
+        try {
+            return Long.parseLong(WebJson.text(input, key, Long.toString(fallback)));
+        } catch (NumberFormatException invalid) {
+            return fallback;
+        }
     }
 
     @Override

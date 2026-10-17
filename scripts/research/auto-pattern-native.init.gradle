@@ -32,5 +32,12 @@ allprojects {
             javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
             systemProperty('pattern.probe.output', file('build/verification/auto-pattern-catalysts/native-programming-hatch.txt').absolutePath)
         }
+        tasks.register('probeNativeSharedSolidifier', JavaExec) {
+            dependsOn(tasks.named(probe.classesTaskName))
+            classpath = probe.runtimeClasspath + files('build/reference/tst-0.8.0-RC1.4/TwistSpaceTechnology-0.8.0-RC1.4-dev.jar')
+            mainClass.set('dev.gtnh.factoryautomation.ae.pattern.NativeSharedSolidifierProbe')
+            javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+            systemProperty('pattern.probe.output', file('build/verification/auto-pattern-solidifier/native-shared-solidifier.txt').absolutePath)
+        }
     }
 }

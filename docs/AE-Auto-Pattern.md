@@ -1,6 +1,6 @@
 # 配方自动创建与投放样板
 
-实现日期：2026-10-15；修复更新：2026-10-17。当前 Factory Automation `0.9.42-auto-pattern.2`，更新服务 `singleport-http-probe-0.7.27.jar`。目标基线保持 GTNH `2.9.0-RC-1`、GregTech `5.09.54.183`、AE2 `rv3-beta-1073-GTNH`、神秘能源 `1.7.60-GTNH`。
+实现日期：2026-10-15；修复更新：2026-10-17。当前 Factory Automation `0.9.44-auto-pattern.1`，更新服务 `singleport-http-probe-0.7.28.jar`。目标基线保持 GTNH `2.9.0-RC-1`、GregTech `5.09.54.183`、AE2 `rv3-beta-1073-GTNH`、神秘能源 `1.7.60-GTNH`。
 
 ## 网页使用
 
@@ -16,7 +16,7 @@
 | 神秘时代有序／无序奥术工作台配方 | 使用神秘能源原生奥术配方，写入网络中奥术装配室的知识核心。先检查账号的研究条件，装配室内须已有知识核心。该原生流程不消耗普通空白样板。 |
 | GT 机器配方 | 按原生 RecipeMap、电压、物品槽位／流体容量和接口输出方向匹配。多方块按控制器实际登记的输入总线、流体输入仓及双重输入仓关联，不按名称或 metadata 猜测机器。 |
 
-GT 配方中数量为零的电路、模具等不消耗物品只用于匹配配置，不写为样板耗材。普通输入总线检查本地槽位，支持虚拟电路的普通设备通过原生 `IConfigurationCircuitSupport` 检查配置槽；双输入仓沿用原生共享物品约定，编程仓额外使用只读可选适配，读取本地槽位和多电路配置。GT 固化仓读取原生 `getNonConsumableItems()`。目标输入处缺少或配置不同则不投放，不自动更换电路或模具。
+GT 配方中数量为零的电路、模具等不消耗物品只用于匹配配置，不写为样板耗材。普通输入总线检查本地槽位，支持虚拟电路的普通设备通过原生 `IConfigurationCircuitSupport` 检查配置槽；双输入仓沿用原生共享物品约定，编程仓额外使用只读可选适配，读取本地槽位和多电路配置。GT 固化仓读取原生 `getNonConsumableItems()`，TST 固化仓按可选类型读取本地模具和电路槽。目标输入处缺少或配置不同则不投放，不自动更换电路或模具。
 
 ### 机器专用检查（0.9.32）
 
@@ -31,6 +31,8 @@ GT 配方中数量为零的电路、模具等不消耗物品只用于匹配配�
 | 稳定黑洞压缩配方 | `COMPRESSION_TIER` 为 2，首版拒绝自动投放并提示手动配置；尚未实现其独立的电路选择及催化物规则。未知压缩等级同样拒绝。 |
 
 模式不符、结构未成型、电压／外壳不足、设备过热、电路／模具缺失、特殊槽未配置、输入路径不通和控制器归属不明均返回具体中文原因。不会自动切换机器模式。输入仓即使被其他模式的控制器共用，也按歧义拒绝，避免只看到当前配方表匹配的一个控制器就误判归属。
+
+从 `0.9.42-auto-pattern.3` 起，同一输入仓被多个控制器登记时保留全部归属。只有控制器的实际机器类型相同、全部成型、当前配方表一致，且每台均通过现有电压、外壳等配方条件检查时允许共享投放；按其中最低可用电压排序。模式不同、条件不足或不同类型混用时继续拒绝。接口同时朝向其他接收端的误投检查保留。
 
 在扣取空白样板前、安装容量卡后写入样板前，重新核对当前机器、模式与输入路径。变化时中止写入，扣料后的失败由现有事务退回空白样板及本次新增的容量卡。
 
@@ -85,3 +87,23 @@ GT 配方中数量为零的电路、模具等不消耗物品只用于匹配配�
 制品 1,229,254 B，SHA-256 为 `8a2192869d85458d413f21be9d50a60fa11441661f49cd49e91bc8dc507c6152`；388 个 class 均为 Java 8 字节码（major 52），`mcmod.info` 与 `Tags` 版本一致。逐类检查常量池，没有编程仓或 TST 的硬类型引用，独立研究探针未打入发行包。汇总见 `build/verification/auto-pattern-catalysts/final-verification.json`，复核脚本为同目录 `verify-artifact.py`。
 
 服务端与客户端更新为 `build/libs/factoryautomation-0.9.42-auto-pattern.2.jar`，HTTP 服务继续使用 `0.7.27`。尚未执行完整 GTNH 游戏投放与加工验收，没有替换日常实例或生产服务器的文件。
+
+## 2026-10-17：兼容同类控制器共享固化仓（0.9.42-auto-pattern.3）
+
+用户提供的设备是 TST 的物质形态转换器与 UHV 固化仓，并确认固化仓由多台同类机器共享。旧实现第二次登记同一输入仓时直接丢弃控制器归属，所有共享情况均报“接口连接了多个不兼容接收端，或输入仓被多个控制器共用”。现保存每个输入仓的完整控制器列表，逐台检查兼容性；共享仓符合上文条件即可放置样板。扣料前、写入前沿用同一检查，因此其他共享控制器中途切换模式也会中止或退款。
+
+另核对 TST `0.8.0-RC1.4` 的[固化仓实现](https://github.com/Nxer/Twist-Space-Technology-Mod/blob/0.8.0-RC1.4/src/main/java/com/Nxer/TwistSpaceTechnology/common/machine/singleBlock/hatch/GT_MetaTileEntity_Hatch_Solidify.java)：它属于 `MTEHatchInputBus` 和 `IDualInputHatch`，原生共享列表为空，而模具和电路在本地槽位。固化仓无流体时，原生配方库存也会隐藏这些物品。现在仅针对该固化仓继承体系补读本地配置，按现有实例类名识别，不直接链接 TST 类型，不改变 TST 普通双输入仓的读取规则。
+
+原生验证使用该精确版本的开发 JAR，在模拟世界中加载两个真实 `GT_TileEntity_PhysicalFormSwitcher` 与真实 UHV `GT_MetaTileEntity_Hatch_Solidify`，验证共享、空流体仓的虚拟模具、自动安装样板、错误模式和缺少模具拒绝；不调用机器加工或填充流体。命令为 `./scripts/build.ps1 -ModVersion '0.9.42-auto-pattern.3' -Tasks @('probeNativeSharedSolidifier','-I','scripts/research/auto-pattern-native.init.gradle','--offline')`，报告位于 `build/verification/auto-pattern-solidifier/native-shared-solidifier.txt`。正常发行构建不加载 TST 开发 JAR。
+
+新增回归覆盖共享控制器的模式变化、成型状态、供电与外壳条件、不同机器类型，以及共享仓归属不会污染同一控制器的其他独立输入仓。验证汇总在 `build/verification/auto-pattern-solidifier/final-verification.json`。此版在独立工作区基于已提交的 `f79d3c5` 构建，不包含其他任务的未提交网页性能修改；尚未执行完整游戏内加工验收。
+
+完整构建、Spotless、Checkstyle、两种原生探针通过。主 mod 817 项测试（1 项跳过），网页服务 104 项测试（5 项因独立工作区缺少原生更新器制品而跳过），均无失败。发行 JAR 为 `factoryautomation-0.9.42-auto-pattern.3.jar`，1,230,606 B，SHA-256 `a3e2f0c7135d453c88eb3155c88e79ee3463808a1a613e75dc7bbd76d6911681`；388 个 class 均为 Java 8 字节码，未发现 TST 或编程仓硬类型引用，普通测试类路径不含这两个可选模组。
+
+## 2026-10-17：统一发行版本（0.9.44-auto-pattern.1）
+
+此前的 `0.9.42-auto-pattern.3` 基于旧提交独立构建，版本落后于已交付的 `0.9.43-web-inventory.1`，也未包含该版库存加载修复。本轮从主工作目录统一构建 `0.9.44-auto-pattern.1`，同时包含库存加载修复、共享输入仓和 TST 固化仓修复。默认构建版本与安装说明一并更新；使用本版取代前述独立构建，服务端配套 HTTP `0.7.28`。
+
+制品与验证记录见 `build/verification/auto-pattern-0.9.44/final-verification.json`。本次没有替换日常实例或生产服务器的文件，完整游戏加工验收仍待进行。
+
+统一构建的 Spotless、Checkstyle、发行构建及两种原生探针通过。主 mod 818 项测试（1 项跳过），网页服务 105 项测试（5 项原生更新器夹具跳过），均无失败；库存恢复与一万行本地查询 Node 回归通过。发行包 `build/libs/factoryautomation-0.9.44-auto-pattern.1.jar` 为 1,231,046 B，SHA-256 `1fd363a4a0a8ac4066134b54d41ddbaf9d27bfc9502eba5088afc1079caa6f65`；包内版本、库存增量边界及共享仓修复已核对，388 个 class 均为 major 52，无 TST／编程仓硬类型引用。HTTP `0.7.28` 重建后与已交付制品哈希一致，已安装该版本的服务器无需再次替换 HTTP JAR。

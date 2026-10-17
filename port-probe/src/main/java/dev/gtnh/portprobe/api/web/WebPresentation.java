@@ -76,6 +76,10 @@ public final class WebPresentation implements AutoCloseable {
 
     /** Internal notification cursor only. Callers still authorize the network and decorate each returned row. */
     public static Updates updates(String epoch, long since) {
+        return updates(epoch, since, Long.MAX_VALUE);
+    }
+
+    public static Updates updates(String epoch, long since, long through) {
         WebPresentation service = active;
         if (service == null) return new Updates("", 0, !epoch.isEmpty(), false, java.util.Collections.emptyList());
         synchronized (service) {
@@ -88,13 +92,15 @@ public final class WebPresentation implements AutoCloseable {
                 reset,
                 false,
                 java.util.Collections.emptyList());
-            if (since == service.presentationVersion)
+            long target = Math.max(since, Math.min(through, service.presentationVersion));
+            if (since == target)
                 return new Updates(service.changeEpoch, since, false, false, java.util.Collections.emptyList());
             java.util.Set<String> keys = new java.util.LinkedHashSet<>();
             long next = since;
             int count = 0;
             for (PresentationChange change : service.presentationChanges) {
                 if (change.version <= since) continue;
+                if (change.version > target) break;
                 if (change.key == null) return new Updates(
                     service.changeEpoch,
                     service.presentationVersion,
@@ -105,12 +111,7 @@ public final class WebPresentation implements AutoCloseable {
                 next = change.version;
                 if (++count >= 128) break;
             }
-            return new Updates(
-                service.changeEpoch,
-                next,
-                false,
-                next < service.presentationVersion,
-                new java.util.ArrayList<>(keys));
+            return new Updates(service.changeEpoch, next, false, next < target, new java.util.ArrayList<>(keys));
         }
     }
 

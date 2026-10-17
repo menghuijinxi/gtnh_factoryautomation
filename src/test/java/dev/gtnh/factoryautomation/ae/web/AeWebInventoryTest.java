@@ -182,6 +182,60 @@ public class AeWebInventoryTest {
     }
 
     @Test
+    public void deltaRoundStopsAtItsCapturedTargetWhileNewChangesKeepArriving() throws Exception {
+        Fixture fixture = new Fixture();
+        for (int n = 0; n < 600; n++) fixture.list.add(fixture.stack(1, n));
+        JsonObject batch = new JsonObject();
+        batch.addProperty("batch", "1");
+        JsonObject snapshot = fixture.read(batch);
+        assertEquals(
+            600,
+            snapshot.getAsJsonArray("items")
+                .size());
+        assertFalse(snapshot.has("cursor"));
+        for (int n = 0; n < 600; n++) {
+            IAEFluidStack stack = (IAEFluidStack) fixture.list.findPrecise(fixture.stack(1, n));
+            stack.setStackSize(2);
+            fixture.state.postChange(null, Collections.singletonList(stack), null);
+        }
+        JsonObject page = fixture.read(cursor(snapshot));
+        String target = page.get("through")
+            .getAsString();
+        long next = Long.parseLong(target);
+        int requests = 1;
+        while (page.get("more")
+            .getAsBoolean()) {
+            IAEFluidStack stack = (IAEFluidStack) fixture.list.findPrecise(fixture.stack(1, 0));
+            stack.setStackSize(++next);
+            fixture.state.postChange(null, Collections.singletonList(stack), null);
+            JsonObject input = cursor(page);
+            input.add("through", page.get("through"));
+            input.add("presentationThrough", page.get("presentationThrough"));
+            page = fixture.read(input);
+            assertEquals(
+                target,
+                page.get("through")
+                    .getAsString());
+            assertTrue("A busy network must not extend a round forever", ++requests <= 5);
+        }
+        assertEquals(
+            target,
+            page.get("version")
+                .getAsString());
+        JsonObject later = fixture.read(cursor(page));
+        assertFalse(
+            later.getAsJsonArray("items")
+                .size() == 0);
+        assertEquals(
+            Long.toString(next),
+            later.getAsJsonArray("items")
+                .get(0)
+                .getAsJsonObject()
+                .get("count")
+                .getAsString());
+    }
+
+    @Test
     public void expiredHistoryResetsWithoutChangingTheLiveEpochOrRescanningIdleStorage() throws Exception {
         Fixture fixture = new Fixture();
         IAEFluidStack stack = fixture.stack(1, 0);

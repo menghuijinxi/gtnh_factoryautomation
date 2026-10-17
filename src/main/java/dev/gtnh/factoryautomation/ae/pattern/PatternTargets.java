@@ -99,14 +99,30 @@ public final class PatternTargets {
 
         final TileEntity controller;
         final IMetaTileEntity meta;
+        final List<IMetaTileEntity> owners;
 
         Machine(IMetaTileEntity meta, TileEntity controller) {
+            this(meta, controller, Collections.singletonList(meta));
+        }
+
+        Machine(IMetaTileEntity meta, TileEntity controller, List<IMetaTileEntity> owners) {
             this.meta = meta;
             this.controller = controller;
+            this.owners = owners;
+        }
+
+        Machine sharingWith(Machine other) {
+            List<IMetaTileEntity> combined = new ArrayList<>(owners);
+            for (IMetaTileEntity owner : other.owners) if (combined.stream()
+                .noneMatch(existing -> existing == owner)) combined.add(owner);
+            return new Machine(meta, controller, combined);
         }
 
         long voltage() {
-            return meta == null ? 0 : MachineRecipeChecks.voltage(meta);
+            return owners.stream()
+                .mapToLong(MachineRecipeChecks::voltage)
+                .min()
+                .orElse(0);
         }
     }
 
@@ -135,7 +151,7 @@ public final class PatternTargets {
                 for (Object raw : world.loadedTileEntityList) if (raw instanceof TileEntity tile && !tile.isInvalid()
                     && tile instanceof IGregTechTileEntity base
                     && base.getMetaTileEntity() instanceof MTEMultiBlockBase multi) {
-                        // Include other modes and other controllers so a shared hatch is never assigned arbitrarily.
+                        // Keep every owner so a shared hatch can be checked against all controllers and modes.
                         Machine machine = new Machine(multi, tile);
                         for (MTEHatchInputBus bus : multi.mInputBusses) addHatch(inputs, bus, machine);
                         for (MTEHatch hatch : multi.mInputHatches) addHatch(inputs, hatch, machine);
@@ -284,8 +300,8 @@ public final class PatternTargets {
     }
 
     private static void addInput(Map<TileEntity, Machine> inputs, TileEntity tile, Machine machine) {
-        Machine old = inputs.put(tile, machine);
-        if (old != null && old.controller != machine.controller) inputs.put(tile, new Machine(null, tile));
+        Machine old = inputs.get(tile);
+        inputs.put(tile, old == null ? machine : old.sharingWith(machine));
     }
 
     private static Machine machine(TileEntity tile, Map<TileEntity, Machine> inputs) {
@@ -308,10 +324,12 @@ public final class PatternTargets {
     }
 
     private static boolean matches(TileEntity target, Machine machine, PatternRecipe recipe, Search search) {
-        if (machine.meta == null) {
-            search.reject(PatternTargetFailure.AMBIGUOUS);
-            return false;
-        }
+        if (machine.owners.size() > 1) for (IMetaTileEntity owner : machine.owners)
+            if (owner.getClass() != machine.meta.getClass() || !MachineRecipeChecks.supports(owner, recipe.map)
+                || MachineRecipeChecks.check(owner, recipe) != null) {
+                    search.reject(PatternTargetFailure.AMBIGUOUS);
+                    return false;
+                }
         if (!MachineRecipeChecks.supports(machine.meta, recipe.map)) return false;
         PatternTargetFailure reason = MachineRecipeChecks.check(machine.meta, recipe);
         if (reason != null) {
@@ -336,6 +354,14 @@ public final class PatternTargets {
             if (!recipe.catalysts.isEmpty() && !ProgrammingHatchConfiguration.append(meta, configured)) {
                 search.reject(PatternTargetFailure.UNSUPPORTED);
                 return false;
+            }
+            if (isTstSolidifier(meta)) {
+                // TST's mold/circuit slots remain available when empty of fluid; inventories() hides them then.
+                // Match the optional type by name so TST is not required to load this service.
+                for (int i = 0; i < meta.getSizeInventory(); i++) {
+                    ItemStack item = meta.getStackInSlot(i);
+                    if (item != null) configured.add(item);
+                }
             }
         } else if (meta instanceof MTEHatchInputBus bus) {
             for (int i = 0; i < bus.getSizeInventory(); i++) {
@@ -370,6 +396,13 @@ public final class PatternTargets {
             return valid;
         }
         return true;
+    }
+
+    private static boolean isTstSolidifier(IMetaTileEntity meta) {
+        for (Class<?> type = meta.getClass(); type != null; type = type.getSuperclass())
+            if ("com.Nxer.TwistSpaceTechnology.common.machine.singleBlock.hatch.GT_MetaTileEntity_Hatch_Solidify"
+                .equals(type.getName())) return true;
+        return false;
     }
 
     static boolean catalystsMatch(GTRecipe recipe, List<ItemStack> configured) {

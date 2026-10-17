@@ -306,6 +306,117 @@ public class PatternTargetsTest {
     }
 
     @Test
+    public void sharedInputBusAcceptsCompatibleControllersAndRechecksEveryOwnerBeforePayment() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler first = precise(1, 2, 2), second = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, first, circuit, 10);
+        multiblock(world, second, circuit, 20);
+        second.mInputBusses.clear();
+        second.mInputBusses.add(first.mInputBusses.get(0));
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
+        List<PatternTargets.Target> targets = PatternTargets.find(recipe, Collections.singletonList(provider));
+        assertEquals(1, targets.size());
+        second.mMachine = false;
+        assertEquals(
+            "pattern_target_ambiguous",
+            PatternTargets.search(recipe, Collections.singletonList(provider))
+                .failureCode());
+        second.mMachine = true;
+        set(MTEMultiBlockBase.class, second, "machineMode", 0);
+        try {
+            AutoPatternService.installPrepared(targets, ToolBagTestItems.ordinary(1), new AutoPatternService.Payment() {
+
+                public boolean takeBlank() {
+                    throw new AssertionError("Every shared controller must be rechecked before payment");
+                }
+
+                public void returnBlank() {
+                    throw new AssertionError("Nothing was paid");
+                }
+            });
+            fail("A second owner changed mode");
+        } catch (PatternRecipe.Failure failure) {
+            assertEquals("pattern_target_ambiguous", failure.code);
+        }
+        assertNull(
+            provider.getPatterns()
+                .getStackInSlot(0));
+    }
+
+    @Test
+    public void sharedInputBusRejectsDifferentMachineTypesEvenWhenBothAcceptTheRecipeMap() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyHipCompressor first = allocate(ReadOnlyHipCompressor.class);
+        ReadOnlyIndustrialCompressor second = allocate(ReadOnlyIndustrialCompressor.class);
+        IInterfaceViewable provider = multiblock(world, first, circuit, 10);
+        multiblock(world, second, circuit, 20);
+        second.mInputBusses.clear();
+        second.mInputBusses.add(first.mInputBusses.get(0));
+        assertEquals(
+            "pattern_target_ambiguous",
+            PatternTargets.search(compressed(circuit, 0), Collections.singletonList(provider))
+                .failureCode());
+    }
+
+    @Test
+    public void sharedInputBusRejectsAnOwnerWithInsufficientPowerOrCasing() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler first = precise(0, 2, 2), second = precise(0, 1, 2);
+        IInterfaceViewable provider = multiblock(world, first, circuit, 10);
+        multiblock(world, second, circuit, 20);
+        second.mInputBusses.clear();
+        second.mInputBusses.add(first.mInputBusses.get(0));
+        PatternRecipe recipe = recipe(GoodGeneratorRecipeMaps.preciseAssemblerRecipes, circuit);
+        ((GTRecipe) recipe.nativeRecipe).mSpecialValue = 3;
+        assertEquals(
+            "pattern_target_ambiguous",
+            PatternTargets.search(recipe, Collections.singletonList(provider))
+                .failureCode());
+        second.setCasingTier(2);
+        assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(provider))
+                .size());
+        second.setMachineTier(0);
+        assertEquals(
+            "pattern_target_ambiguous",
+            PatternTargets.search(recipe, Collections.singletonList(provider))
+                .failureCode());
+    }
+
+    @Test
+    public void sharingOneBusDoesNotAssignTheControllersOtherBussesToTheSharedGroup() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler first = precise(1, 2, 2), second = precise(0, 2, 2);
+        IInterfaceViewable provider = multiblock(world, first, circuit, 10);
+        multiblock(world, second, circuit, 20);
+        second.mInputBusses.add(first.mInputBusses.get(0));
+        MTEHatchInputBus ownBus = allocate(MTEHatchInputBus.class);
+        set(CommonMetaTileEntity.class, ownBus, "mInventory", new ItemStack[] { circuit });
+        first.mInputBusses.add(ownBus);
+        BaseMetaTileEntity input = base(world, ownBus, 31);
+        set(BaseMetaTileEntity.class, input, "mFacing", ForgeDirection.WEST);
+        world.tiles.put("31,0,0", input);
+        TileEntity own = new TileEntity();
+        own.setWorldObj(world);
+        own.xCoord = 30;
+        IInterfaceViewable unshared = provider(own, EnumSet.of(ForgeDirection.EAST), 0);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
+        assertEquals(
+            "pattern_target_ambiguous",
+            PatternTargets.search(recipe, Collections.singletonList(provider))
+                .failureCode());
+        assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(unshared))
+                .size());
+    }
+
+    @Test
     public void reportsTheConfiguredBusFailureAndRechecksModeBeforePatternPayment() throws Exception {
         TestWorld world = world();
         ItemStack circuit = ToolBagTestItems.ordinary(0);
@@ -513,7 +624,7 @@ public class PatternTargetsTest {
         recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { appeng.util.item.AEFluidStack.create(water) };
     }
 
-    private static void initializeSolidifierMolds() throws Exception {
+    private static void initializeSolidifierMolds(String... additionalTypes) throws Exception {
         List<Object[]> saved = new ArrayList<>();
         try {
             for (Class<?> type : new Class<?>[] { gregtech.api.enums.ItemList.class, ggfab.GGItemList.class }) {
@@ -529,6 +640,7 @@ public class PatternTargetsTest {
                 }
             }
             Class.forName(MTEHatchSolidifier.class.getName());
+            for (String type : additionalTypes) Class.forName(type);
         } finally {
             for (Object[] value : saved) {
                 ((Field) value[1]).set(value[0], value[2]);

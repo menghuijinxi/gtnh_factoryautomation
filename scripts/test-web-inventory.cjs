@@ -1,21 +1,23 @@
 "use strict";
 // Run the shipped cache against a versioned fixture; no game server or player account is contacted.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{performance}=require('node:perf_hooks');
-const window={webPresentations:{apply(row){if(row.presentationKey==='p0'){row.name='电路装配线';row.description=['高级机器'];row.presentationRevision='new';}}}};
-const context=vm.createContext({window,Map,Set,DOMException,document:{},fetch:async()=>({ok:true,text:async()=>fs.readFileSync('port-probe/src/main/resources/webaccount/pinyin.tsv','utf8')})});
+const window={dispatchEvent(){},webPresentations:{apply(row){if(row.presentationKey==='p0'){row.name='电路装配线';row.description=['高级机器'];row.presentationRevision='new';}}}};
+const context=vm.createContext({window,Map,Set,DOMException,AbortController,CustomEvent:class{},document:{},fetch:async()=>({ok:true,text:async()=>fs.readFileSync('port-probe/src/main/resources/webaccount/pinyin.tsv','utf8')})});
 vm.runInContext(fs.readFileSync('port-probe/src/main/resources/webaccount/inventory.js','utf8'),context);
 const cache=window.webInventory,source=Array.from({length:10000},(_,n)=>({key:'k'+n,presentationKey:'p'+n,name:'测试物品 '+n,registry:'fixture:item'+n,count:String(BigInt(Number.MAX_SAFE_INTEGER)+BigInt(n)),craftable:n%2===0,description:[]}));
 source[0].count='9223372036854775807';source[1].count='9223372036854775806';
 let requests=0,revision='1',full=0;
 async function server(params){
  requests++;
- if(!params.epoch){full++;return {inventorySync:1,epoch:'network-1',version:revision,reset:true,full:true,until:source.length,cursor:256,more:true,items:source.slice(0,256),removed:[]};}
- if(params.cursor!==undefined){const end=Math.min(source.length,params.cursor+256);return{inventorySync:1,epoch:'network-1',version:revision,full:true,until:source.length,...(end<source.length?{cursor:end}:{}),more:end<source.length,items:source.slice(params.cursor,end),removed:[]};}
+ const batch=params.batch==='1'?1024:256;
+ if(!params.epoch){full++;return {inventorySync:1,epoch:'network-1',version:revision,reset:true,full:true,until:source.length,cursor:batch,more:true,items:source.slice(0,batch),removed:[]};}
+ if(params.cursor!==undefined){const end=Math.min(source.length,params.cursor+batch);return{inventorySync:1,epoch:'network-1',version:revision,full:true,until:source.length,...(end<source.length?{cursor:end}:{}),more:end<source.length,items:source.slice(params.cursor,end),removed:[]};}
  return{inventorySync:1,epoch:'network-1',version:revision,full:false,more:false,items:revision==='2'?[{...source[2],count:'9223372036854775807'}]:[],removed:revision==='2'?['k0']:[],presentations:revision==='3'?[{...source[8000],name:'超导电路装配线',description:['后台补齐中文']}]:[]};
 }
 (async()=>{
  cache.reset({authenticated:true,uuid:'account-1'});
- const begin=performance.now(),first=await cache.view('network', {sort:'count',limit:60},server);
+ const begin=performance.now();await cache.view('network', {sort:'count',limit:60},server);await cache.refresh('network',server);
+ const first=await cache.view('network', {sort:'count',limit:60},server);
  assert.equal(first.total,10000);assert.equal(first.items[0].key,'k0');assert.equal(first.items[1].key,'k1');assert.equal(full,1);
  const fetched=requests;
  for(let n=0;n<10;n++){const page=await cache.view('network',{sort:'count',offset:n*60,limit:60},server);assert.equal(page.items.length,60);}

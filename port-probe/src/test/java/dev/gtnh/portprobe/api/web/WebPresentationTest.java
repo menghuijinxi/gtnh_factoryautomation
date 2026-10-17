@@ -59,6 +59,30 @@ public class WebPresentationTest {
     public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test
+    public void presentationCursorStopsAtTheTargetEvenWhenMoreTextsArrive() throws Exception {
+        start(UUID.randomUUID(), new Object());
+        WebPresentation.Updates initial = WebPresentation.updates("", 0);
+        java.lang.reflect.Field active = WebPresentation.class.getDeclaredField("active");
+        active.setAccessible(true);
+        Object service = active.get(null);
+        java.lang.reflect.Method changed = WebPresentation.class.getDeclaredMethod("changed", String.class);
+        changed.setAccessible(true);
+        for (int n = 0; n < 300; n++) changed.invoke(service, "key" + n);
+        long target = WebPresentation.updates("", 0).version;
+        WebPresentation.Updates page = WebPresentation.updates(initial.epoch, initial.version, target);
+        assertEquals(128, page.keys.size());
+        for (int n = 300; n < 400; n++) changed.invoke(service, "key" + n);
+        int count = page.keys.size();
+        while (page.more) {
+            page = WebPresentation.updates(page.epoch, page.version, target);
+            count += page.keys.size();
+        }
+        assertEquals(300, count);
+        assertEquals(target, page.version);
+        assertEquals(100, WebPresentation.updates(page.epoch, page.version).keys.size());
+    }
+
+    @Test
     public void nativeResourceUploadsKeepIdentityAndCachedImagesAcrossReconnects() throws Exception {
         UUID player = UUID.randomUUID();
         Object connection = new Object();
