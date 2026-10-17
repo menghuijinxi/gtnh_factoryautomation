@@ -1,6 +1,6 @@
 # 配方自动创建与投放样板
 
-实现日期：2026-10-15。当前 Factory Automation `0.9.32-dev`，更新服务 `singleport-http-probe-0.7.17.jar`。目标基线保持 GTNH `2.9.0-RC-1`、GregTech `5.09.54.183`、AE2 `rv3-beta-1073-GTNH`、神秘能源 `1.7.60-GTNH`。
+实现日期：2026-10-15；修复更新：2026-10-17。当前 Factory Automation `0.9.42-auto-pattern.2`，更新服务 `singleport-http-probe-0.7.27.jar`。目标基线保持 GTNH `2.9.0-RC-1`、GregTech `5.09.54.183`、AE2 `rv3-beta-1073-GTNH`、神秘能源 `1.7.60-GTNH`。
 
 ## 网页使用
 
@@ -16,7 +16,7 @@
 | 神秘时代有序／无序奥术工作台配方 | 使用神秘能源原生奥术配方，写入网络中奥术装配室的知识核心。先检查账号的研究条件，装配室内须已有知识核心。该原生流程不消耗普通空白样板。 |
 | GT 机器配方 | 按原生 RecipeMap、电压、物品槽位／流体容量和接口输出方向匹配。多方块按控制器实际登记的输入总线、流体输入仓及双重输入仓关联，不按名称或 metadata 猜测机器。 |
 
-GT 配方中数量为零的电路、模具等不消耗物品只用于匹配配置，不写为样板耗材。普通输入总线检查实际槽位，支持虚拟电路的单方块检查电路槽，ME 双重输入仓读取原生共享物品。目标输入处缺少或配置不同则不投放，不自动更换电路或模具。
+GT 配方中数量为零的电路、模具等不消耗物品只用于匹配配置，不写为样板耗材。普通输入总线检查本地槽位，支持虚拟电路的普通设备通过原生 `IConfigurationCircuitSupport` 检查配置槽；双输入仓沿用原生共享物品约定，编程仓额外使用只读可选适配，读取本地槽位和多电路配置。GT 固化仓读取原生 `getNonConsumableItems()`。目标输入处缺少或配置不同则不投放，不自动更换电路或模具。
 
 ### 机器专用检查（0.9.32）
 
@@ -65,3 +65,23 @@ GT 配方中数量为零的电路、模具等不消耗物品只用于匹配配�
 0.9.30 发行验证：在 `5879c5a` 的独立检出上仅叠加本次容量卡与提示改动，主模组 686 项测试（1 项跳过）、更新服务 73 项测试无失败；样式／编译检查、两种发行 JAR 构建通过。自动样板浏览器回归覆盖缺卡、扩容上限、扩容失败、未找到接口、成功卡数提示、重复操作、知识核心及桌面／4K／手机布局。新增回归还验证部分取卡、写入异常、退款、拒绝回滚时避免复制物品以及并发写入相同样板的保护。核对发行 JAR 中容量服务和当前网页资源，新增类保持 Java 8 字节码，主 mod 未打包更新服务的类；本次发行未包含其他线程尚在编辑的装配调度代码。
 
 0.9.32 验证：主模组 727 项测试（1 项跳过）、更新服务 80 项测试无失败，完整构建、Checkstyle、Spotless 和网页 JavaScript 语法检查通过。新增 8 项原生机器回归覆盖模式、等级、电压、压缩要求、过热、总线歧义、未成型结构及扣料前后复核退款；查询不执行机器加工函数。已核对发行 JAR 包含专用检查和中文错误提示，新增类为 Java 8 字节码；完整游戏环境的实际投放与加工尚待验收。
+
+## 2026-10-17：编程仓虚拟电路与 GT 固化仓模具修复（0.9.42-auto-pattern.2）
+
+用户确认实际使用 ProgrammableHatches `0.2.0p25` 的缓冲二合一输入仓。上一版将问题归到 TST 双输入仓的判断缺少实际设备依据；本版撤销所有双输入仓通用合并本地槽位的修改，TST 双输入仓恢复原有匹配逻辑。TST 搅拌机已由用户确认选择工业搅拌机分类即可识别。
+
+核对本地目标版本源码和原生类，确认：
+
+- 普通 GT 输入总线的虚拟电路在 `getSizeInventory()` 范围内，原逻辑已能读取；保留仅有虚拟电路、没有真实电路物品的回归，并显式核对原生配置槽。
+- 编程仓的 `BufferedDualInputHatch` 继承 `DualInputHatch`，其 `getSharedItems()` 返回空数组，主虚拟电路位于本地库存，多电路配置位于 `shared.circuitInv`。现在只对该编程仓继承体系补读这两种来源；安装升级后 `allowSelectCircuit()` 隐藏选择器，也不遗漏原生仍会使用的主电路。
+- 可选适配按已有实例的类名检查继承关系，再反射读取公开字段；不引用编程仓或 TST 类型，不增加生产编译或运行依赖。识别到编程仓但配置结构不兼容时拒绝该候选，不把未知配置当作匹配成功。
+- 不调用编程仓的 `getItems()`、`inventories()`、`program()` 或机器加工函数，避免进入 ME 缓存、缓冲区分类和消耗编程物品的路径。ME 库存标记不等于已配置的电路／模具，不能用于匹配。
+- GT 的 `MTEHatchSolidifier` 位于目标版本 GregTech JAR 的 `gtPlusPlus` 包中，不属于 TST。现读取原生模具／电路列表，只有流体耗材和不消耗模具的配方可匹配正确配置的固化仓；含物品耗材仍要求物品输入路径。普通流体输入仓不能借用未连接总线上的模具。
+
+原生编程仓验证命令：`./scripts/build.ps1 -Tasks @('probeNativeProgrammingHatch','-I','scripts/research/auto-pattern-native.init.gradle','--offline')`。该独立研究任务使用已缓存的精确版本开发 JAR，正常构建不加载它；在模拟世界中实例化真实 `BufferedDualInputHatch`，覆盖主虚拟电路、错误编号、缺失配置、多电路升级、隐藏选择器、模具及 ME 标记误匹配防护。结果保存在 `build/verification/auto-pattern-catalysts/native-programming-hatch.txt`；运行环境不含 TST。
+
+完整验证执行 `./scripts/build.ps1 -Tasks @('spotlessCheck','test','testPortProbe','build','probeNativeProgrammingHatch','-I','scripts/research/auto-pattern-native.init.gradle','--offline')`：主 mod 813 项测试（1 项跳过）、网页服务 104 项测试均无失败，原生编程仓验证、Spotless、Checkstyle 与发行构建通过。通过 `recordPatternTestClasspath` 记录普通测试的实际类路径，确认其中不含编程仓或 TST。GT 固化仓、普通总线与其他双输入仓的测试继续使用固定版本 GT 原生类。
+
+制品 1,229,254 B，SHA-256 为 `8a2192869d85458d413f21be9d50a60fa11441661f49cd49e91bc8dc507c6152`；388 个 class 均为 Java 8 字节码（major 52），`mcmod.info` 与 `Tags` 版本一致。逐类检查常量池，没有编程仓或 TST 的硬类型引用，独立研究探针未打入发行包。汇总见 `build/verification/auto-pattern-catalysts/final-verification.json`，复核脚本为同目录 `verify-artifact.py`。
+
+服务端与客户端更新为 `build/libs/factoryautomation-0.9.42-auto-pattern.2.jar`，HTTP 服务继续使用 `0.7.27`。尚未执行完整 GTNH 游戏投放与加工验收，没有替换日常实例或生产服务器的文件。

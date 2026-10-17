@@ -46,8 +46,11 @@ import gregtech.api.metatileentity.implementations.MTETieredMachineBlock;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.RecipeMaps;
 import gregtech.api.util.GTRecipe;
+import gregtech.common.tileentities.machines.IDualInputHatch;
+import gregtech.common.tileentities.machines.IDualInputInventory;
 import gregtech.common.tileentities.machines.multi.compressor.MTEHIPCompressor;
 import gregtech.common.tileentities.machines.multi.compressor.MTEIndustrialCompressor;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSolidifier;
 
 /** Native GT basic and specialized multiblock machines, a loaded world and AE interface faces; no GL/game bootstrap. */
 public class PatternTargetsTest {
@@ -65,6 +68,7 @@ public class PatternTargetsTest {
         previousCasing = gregtech.api.GregTechAPI.sBlockCasings10;
         if (previousCasing == null)
             gregtech.api.GregTechAPI.sBlockCasings10 = allocate(gregtech.common.blocks.BlockCasings10.class);
+        initializeSolidifierMolds();
     }
 
     @AfterClass
@@ -392,6 +396,194 @@ public class PatternTargetsTest {
         assertFalse(precise.mMachine);
     }
 
+    @Test
+    public void ordinaryInputBusReadsTheGhostCircuitWithEmptyMaterialSlots() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, machine, null, 10);
+        MTEHatchInputBus bus = machine.mInputBusses.get(0);
+        set(CommonMetaTileEntity.class, bus, "mInventory", new ItemStack[bus.getCircuitSlot() + 1]);
+        bus.mInventory[bus.getCircuitSlot()] = circuit;
+        assertEquals(
+            1,
+            PatternTargets.find(recipe(RecipeMaps.assemblerRecipes, circuit), Collections.singletonList(provider))
+                .size());
+        assertSame(circuit, bus.getStackInSlot(bus.getCircuitSlot()));
+        assertEquals(0, circuit.stackSize);
+    }
+
+    @Test
+    public void unrelatedDualInputBusKeepsItsNativeSharedConfigurationContract() throws Exception {
+        TestWorld world = world();
+        ItemStack mold = ToolBagTestItems.ordinary(0), circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, machine, null, 10);
+        LocalDualInputBus bus = localDualBus(world, machine, mold, circuit, 11);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, mold);
+        ((GTRecipe) recipe.nativeRecipe).mInputs = new ItemStack[] { mold, circuit };
+        ((GTRecipe) recipe.nativeRecipe).mInputChances = new int[] { 10000, 10000 };
+        recipe.catalysts.add(circuit);
+        assertEquals(
+            "pattern_target_catalyst_missing",
+            PatternTargets.search(recipe, Collections.singletonList(provider))
+                .failureCode());
+        assertSame(mold, bus.mInventory[0]);
+        assertSame(circuit, bus.mInventory[1]);
+        assertEquals(0, mold.stackSize);
+        assertEquals(0, circuit.stackSize);
+        assertEquals(0, machine.mMaxProgresstime);
+        bus.sharedItems = new ItemStack[] { mold, circuit };
+        assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(provider))
+                .size());
+    }
+
+    @Test
+    public void solidifierHatchChecksItsGhostMoldAndCircuitWithoutRequiringAnItemInputBus() throws Exception {
+        TestWorld world = world();
+        ItemStack mold = ToolBagTestItems.ordinary(0), circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, machine, null, 10);
+        MTEHatchSolidifier hatch = allocate(MTEHatchSolidifier.class);
+        set(CommonMetaTileEntity.class, hatch, "mInventory", new ItemStack[4]);
+        hatch.mInventory[MTEHatchSolidifier.moldSlot] = mold;
+        hatch.mInventory[hatch.getCircuitSlot()] = circuit;
+        machine.mInputBusses.clear();
+        machine.mInputHatches.add(hatch);
+        BaseMetaTileEntity input = base(world, hatch, 11);
+        set(BaseMetaTileEntity.class, input, "mFacing", ForgeDirection.WEST);
+        world.tiles.put("11,0,0", input);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, mold);
+        ((GTRecipe) recipe.nativeRecipe).mInputs = new ItemStack[] { mold, circuit };
+        ((GTRecipe) recipe.nativeRecipe).mInputChances = new int[] { 10000, 10000 };
+        recipe.catalysts.add(circuit);
+        fluidOnly(recipe);
+        assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(provider))
+                .size());
+        hatch.mInventory[MTEHatchSolidifier.moldSlot] = ToolBagTestItems.ordinary(0);
+        assertEquals(
+            "pattern_target_catalyst_missing",
+            PatternTargets.search(recipe, Collections.singletonList(provider))
+                .failureCode());
+        hatch.mInventory[MTEHatchSolidifier.moldSlot] = mold;
+        hatch.mInventory[hatch.getCircuitSlot()] = null;
+        assertEquals(
+            "pattern_target_catalyst_missing",
+            PatternTargets.search(recipe, Collections.singletonList(provider))
+                .failureCode());
+        assertSame(mold, hatch.mInventory[MTEHatchSolidifier.moldSlot]);
+        hatch.mInventory[hatch.getCircuitSlot()] = circuit;
+        recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { recipe.inputs[0],
+            AEItemStack.create(ToolBagTestItems.ordinary(1)) };
+        assertTrue(
+            "A solidifier hatch cannot receive consumed item ingredients",
+            PatternTargets.find(recipe, Collections.singletonList(provider))
+                .isEmpty());
+    }
+
+    @Test
+    public void fluidHatchCannotSupplyCatalystsFromAnUnconnectedBus() throws Exception {
+        TestWorld world = world();
+        ItemStack mold = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        IInterfaceViewable provider = multiblock(world, machine, mold, 10);
+        gregtech.api.metatileentity.implementations.MTEHatchInput hatch = allocate(
+            gregtech.api.metatileentity.implementations.MTEHatchInput.class);
+        set(CommonMetaTileEntity.class, hatch, "mInventory", new ItemStack[0]);
+        machine.mInputHatches.add(hatch);
+        BaseMetaTileEntity input = base(world, hatch, 11);
+        set(BaseMetaTileEntity.class, input, "mFacing", ForgeDirection.WEST);
+        world.tiles.put("11,0,0", input);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, mold);
+        fluidOnly(recipe);
+        assertTrue(
+            PatternTargets.find(recipe, Collections.singletonList(provider))
+                .isEmpty());
+    }
+
+    private static void fluidOnly(PatternRecipe recipe) {
+        net.minecraftforge.fluids.FluidStack water = new net.minecraftforge.fluids.FluidStack(
+            net.minecraftforge.fluids.FluidRegistry.WATER,
+            144);
+        ((GTRecipe) recipe.nativeRecipe).mFluidInputs = new net.minecraftforge.fluids.FluidStack[] { water };
+        recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { appeng.util.item.AEFluidStack.create(water) };
+    }
+
+    private static void initializeSolidifierMolds() throws Exception {
+        List<Object[]> saved = new ArrayList<>();
+        try {
+            for (Class<?> type : new Class<?>[] { gregtech.api.enums.ItemList.class, ggfab.GGItemList.class }) {
+                Field stack = type.getDeclaredField("mStack"), unset = type.getDeclaredField("mHasNotBeenSet");
+                stack.setAccessible(true);
+                unset.setAccessible(true);
+                for (Object value : type.getEnumConstants()) {
+                    String name = ((Enum<?>) value).name();
+                    if (!name.startsWith("Shape_Mold_") && !name.endsWith("Mold")) continue;
+                    saved.add(new Object[] { value, stack, stack.get(value), unset, unset.get(value) });
+                    stack.set(value, ToolBagTestItems.ordinary(1));
+                    unset.set(value, false);
+                }
+            }
+            Class.forName(MTEHatchSolidifier.class.getName());
+        } finally {
+            for (Object[] value : saved) {
+                ((Field) value[1]).set(value[0], value[2]);
+                ((Field) value[3]).set(value[0], value[4]);
+            }
+        }
+    }
+
+    private static LocalDualInputBus localDualBus(TestWorld world, MTEMultiBlockBase machine, ItemStack mold,
+        ItemStack circuit, int x) throws Exception {
+        LocalDualInputBus bus = allocate(LocalDualInputBus.class);
+        set(CommonMetaTileEntity.class, bus, "mInventory", new ItemStack[] { mold, circuit });
+        BaseMetaTileEntity input = base(world, bus, x);
+        set(BaseMetaTileEntity.class, input, "mFacing", ForgeDirection.WEST);
+        machine.mInputBusses.clear();
+        machine.mDualInputHatches.add(bus);
+        world.tiles.put(x + ",0,0", input);
+        return bus;
+    }
+
+    /** An unrelated dual hatch must continue to supply configuration through its declared shared items. */
+    private static final class LocalDualInputBus extends MTEHatchInputBus implements IDualInputHatch {
+
+        ItemStack[] sharedItems;
+
+        private LocalDualInputBus() {
+            super("unused", 0, null, null);
+        }
+
+        @Override
+        public ItemStack[] getSharedItems() {
+            return sharedItems == null ? new ItemStack[0] : sharedItems;
+        }
+
+        @Override
+        public int getCircuitSlot() {
+            return 1;
+        }
+
+        @Override
+        public boolean supportsFluids() {
+            return true;
+        }
+
+        @Override
+        public java.util.Iterator<? extends IDualInputInventory> inventories() {
+            throw new AssertionError("Must not inspect transient recipe buffers");
+        }
+
+        @Override
+        public java.util.Optional<IDualInputInventory> getFirstNonEmptyInventory() {
+            throw new AssertionError("Must not inspect transient recipe buffers");
+        }
+    }
+
     private static PatternRecipe compressed(ItemStack circuit, int tier) throws Exception {
         PatternRecipe recipe = recipe(RecipeMaps.compressorRecipes, circuit);
         ((GTRecipe) recipe.nativeRecipe).getMetadataStorage()
@@ -432,7 +624,9 @@ public class PatternTargetsTest {
         BaseMetaTileEntity base = allocate(BaseMetaTileEntity.class);
         base.setWorldObj(world);
         base.xCoord = x;
-        set(gregtech.api.metatileentity.CoverableTileEntity.class, base, "covers", new gregtech.common.covers.Cover[6]);
+        gregtech.common.covers.Cover[] covers = new gregtech.common.covers.Cover[6];
+        Arrays.fill(covers, allocate(gregtech.common.covers.CoverNone.class));
+        set(gregtech.api.metatileentity.CoverableTileEntity.class, base, "covers", covers);
         set(BaseMetaTileEntity.class, base, "mMetaTileEntity", machine);
         set(gregtech.api.metatileentity.CommonBaseMetaTileEntity.class, base, "mMetaTileEntityValid", true);
         set(MetaTileEntity.class, machine, "mBaseMetaTileEntity", base);

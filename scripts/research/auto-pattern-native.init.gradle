@@ -1,0 +1,36 @@
+allprojects {
+    afterEvaluate { p ->
+        def probe = sourceSets.create('patternNative') {
+            java.srcDir('scripts/research/auto-pattern-native')
+            compileClasspath += sourceSets.main.output + sourceSets.test.output + sourceSets.test.compileClasspath
+            runtimeClasspath += sourceSets.main.output + sourceSets.test.output + sourceSets.test.runtimeClasspath
+        }
+        def nativeJar = file('build/diagnostics/aal-energy-cluster/programmablehatches-0.2.0p25-dev.jar')
+        if (!nativeJar.isFile()) throw new GradleException('The pinned ProgrammableHatches 0.2.0p25 development JAR is required for this probe')
+        // Native addon dependencies are used only by this isolated probe; neither optional mod enters the product.
+        def instanceMods = file('D:/Game/PrismLauncher/instances/GT_New_Horizons_2.9.0-RC-1_Java_17-26/.minecraft/mods')
+        probe.runtimeClasspath += files(nativeJar)
+        probe.runtimeClasspath += fileTree(instanceMods) { include('OpenComputers-1.12.62-GTNH.jar') }
+        def regularTestClasspath = tasks.named('test', Test).get().classpath
+        def classpathReport = file('build/verification/auto-pattern-catalysts/normal-test-classpath.txt')
+        tasks.register('recordPatternTestClasspath') {
+            doLast {
+                classpathReport.parentFile.mkdirs()
+                classpathReport.text = regularTestClasspath.files.collect { it.absolutePath }.join('\n') + '\n'
+            }
+        }
+        tasks.named(probe.compileJavaTaskName, JavaCompile) {
+            dependsOn(tasks.named('testClasses'))
+            javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of(17)) })
+            options.release.set(8)
+            options.encoding = 'UTF-8'
+        }
+        tasks.register('probeNativeProgrammingHatch', JavaExec) {
+            dependsOn(tasks.named(probe.classesTaskName))
+            classpath = probe.runtimeClasspath
+            mainClass.set('dev.gtnh.factoryautomation.ae.pattern.NativeProgrammingHatchProbe')
+            javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+            systemProperty('pattern.probe.output', file('build/verification/auto-pattern-catalysts/native-programming-hatch.txt').absolutePath)
+        }
+    }
+}

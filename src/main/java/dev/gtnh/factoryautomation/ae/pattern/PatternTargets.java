@@ -22,6 +22,7 @@ import appeng.api.util.IInterfaceViewable;
 import appeng.helpers.IInterfaceHost;
 import appeng.tile.crafting.TileMolecularAssembler;
 import appeng.util.InventoryAdaptor;
+import gregtech.api.interfaces.IConfigurationCircuitSupport;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEBasicMachine;
@@ -32,6 +33,7 @@ import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.util.GTRecipe;
 import gregtech.api.util.GTUtility;
 import gregtech.common.tileentities.machines.IDualInputHatch;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSolidifier;
 
 /** Finds loaded, active native pattern providers and their actual output faces; never searches unloaded chunks. */
 public final class PatternTargets {
@@ -166,7 +168,7 @@ public final class PatternTargets {
             boolean supported = supports(provider, recipe);
             TileEntity matched = null;
             long voltage = 0;
-            boolean ambiguous = false, itemInput = false, fluidInput = false;
+            boolean ambiguous = false, itemInput = false, fluidInput = false, configuredInput = false;
             for (ForgeDirection direction : host.getTargets()) {
                 if (direction == ForgeDirection.UNKNOWN) continue;
                 int x = own.xCoord + direction.offsetX, y = own.yCoord + direction.offsetY,
@@ -211,6 +213,8 @@ public final class PatternTargets {
                             || base.getMetaTileEntity() instanceof MTEHatchInputBus
                             || base.getMetaTileEntity() instanceof IDualInputHatch))
                         itemInput = true;
+                    if (adjacent instanceof IGregTechTileEntity base && hasItemConfiguration(base.getMetaTileEntity()))
+                        configuredInput = true;
                     if (adjacent instanceof IGregTechTileEntity base
                         && ((base.getMetaTileEntity() instanceof MTEBasicMachine
                             || base.getMetaTileEntity() instanceof MTEHatchInput) && base.getMetaTileEntity()
@@ -228,9 +232,10 @@ public final class PatternTargets {
             }
             if (matched != null && !ambiguous
                 && (recipe.kind != PatternRecipe.Kind.MACHINE || itemInput
-                    || recipe.catalysts.isEmpty() && ((GTRecipe) recipe.nativeRecipe).mSpecialItems == null
-                        && java.util.Arrays.stream(recipe.inputs)
-                            .noneMatch(s -> s instanceof appeng.api.storage.data.IAEItemStack))
+                    || java.util.Arrays.stream(recipe.inputs)
+                        .noneMatch(s -> s instanceof appeng.api.storage.data.IAEItemStack))
+                && (recipe.kind != PatternRecipe.Kind.MACHINE || configuredInput
+                    || recipe.catalysts.isEmpty() && ((GTRecipe) recipe.nativeRecipe).mSpecialItems == null)
                 && (recipe.kind != PatternRecipe.Kind.MACHINE || fluidInput
                     || java.util.Arrays.stream(recipe.inputs)
                         .noneMatch(s -> s instanceof appeng.api.storage.data.IAEFluidStack)))
@@ -296,6 +301,12 @@ public final class PatternTargets {
         return true;
     }
 
+    private static boolean hasItemConfiguration(IMetaTileEntity meta) {
+        return meta instanceof MTEBasicMachine || meta instanceof MTEHatchInputBus
+            || meta instanceof IDualInputHatch
+            || meta instanceof MTEHatchSolidifier;
+    }
+
     private static boolean matches(TileEntity target, Machine machine, PatternRecipe recipe, Search search) {
         if (machine.meta == null) {
             search.reject(PatternTargetFailure.AMBIGUOUS);
@@ -309,8 +320,7 @@ public final class PatternTargets {
         }
         if (!(target instanceof IGregTechTileEntity base)) return recipe.catalysts.isEmpty();
         IMetaTileEntity meta = base.getMetaTileEntity();
-        if (!(meta instanceof MTEBasicMachine) && !(meta instanceof MTEHatchInputBus)
-            && !(meta instanceof IDualInputHatch)) return true; // fluid hatch
+        if (!hasItemConfiguration(meta)) return true; // ordinary fluid hatch; cannot provide catalysts
         List<ItemStack> configured = new ArrayList<>();
         if (meta instanceof MTEBasicMachine basic) {
             if (!basicCanRun(basic, (GTRecipe) recipe.nativeRecipe)) {
@@ -321,15 +331,24 @@ public final class PatternTargets {
                 ItemStack item = basic.getStackInSlot(i);
                 if (item != null) configured.add(item);
             }
-            if (basic.allowSelectCircuit() && basic.getStackInSlot(basic.getCircuitSlot()) != null)
-                configured.add(basic.getStackInSlot(basic.getCircuitSlot()));
         } else if (meta instanceof IDualInputHatch dual) {
             for (ItemStack item : dual.getSharedItems()) if (item != null) configured.add(item);
+            if (!recipe.catalysts.isEmpty() && !ProgrammingHatchConfiguration.append(meta, configured)) {
+                search.reject(PatternTargetFailure.UNSUPPORTED);
+                return false;
+            }
         } else if (meta instanceof MTEHatchInputBus bus) {
             for (int i = 0; i < bus.getSizeInventory(); i++) {
                 ItemStack item = bus.getStackInSlot(i);
                 if (item != null) configured.add(item);
             }
+        } else if (meta instanceof MTEHatchSolidifier solidifier) {
+            configured.addAll(solidifier.getNonConsumableItems());
+        }
+        if (!(meta instanceof IDualInputHatch) && meta instanceof IConfigurationCircuitSupport circuit
+            && circuit.allowSelectCircuit()) {
+            ItemStack item = meta.getStackInSlot(circuit.getCircuitSlot());
+            if (item != null) configured.add(item);
         }
         GTRecipe nativeRecipe = (GTRecipe) recipe.nativeRecipe;
         if (!catalystsMatch(nativeRecipe, configured)) {
