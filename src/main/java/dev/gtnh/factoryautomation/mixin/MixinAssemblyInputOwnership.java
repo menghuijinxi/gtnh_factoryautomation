@@ -1,5 +1,7 @@
 package dev.gtnh.factoryautomation.mixin;
 
+import net.minecraft.nbt.NBTTagCompound;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,7 +16,9 @@ import dev.gtnh.factoryautomation.assembly.AssemblyPatternInput;
 import ggfab.mte.MTEAdvAssLine;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
+import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.api.util.shutdown.ShutDownReasonRegistry;
+import gregtech.common.tileentities.machines.multi.MTEAssemblyLine;
 
 @Mixin(value = MTEMultiBlockBase.class, remap = false)
 public abstract class MixinAssemblyInputOwnership {
@@ -26,7 +30,7 @@ public abstract class MixinAssemblyInputOwnership {
         Object part = base.getMetaTileEntity(), self = this;
         if (part instanceof AssemblyPatternInput || part instanceof AssemblyDispatchPort
             || (part instanceof AssemblyInputBus || part instanceof AssemblyInputHatch)
-                && !(self instanceof MTEAdvAssLine))
+                && !(self instanceof MTEAdvAssLine || self instanceof MTEAssemblyLine))
             callback.setReturnValue(false);
     }
 
@@ -36,7 +40,7 @@ public abstract class MixinAssemblyInputOwnership {
         Object self = this;
         if (base != null && base.isServerSide()
             && !callback.getReturnValue()
-            && self instanceof MTEAdvAssLine line
+            && self instanceof MTEMultiBlockBase line
             && self instanceof AssemblyLineAccess access
             && access.factoryautomation$assemblyState()
                 .managed(line))
@@ -46,7 +50,7 @@ public abstract class MixinAssemblyInputOwnership {
     @Inject(method = "onRemoval", at = @At("HEAD"))
     private void factoryautomation$removed(CallbackInfo callback) {
         Object self = this;
-        if (self instanceof MTEAdvAssLine line && self instanceof AssemblyLineAccess access
+        if (self instanceof MTEMultiBlockBase line && self instanceof AssemblyLineAccess access
             && line.getBaseMetaTileEntity() != null
             && line.getBaseMetaTileEntity()
                 .isServerSide()
@@ -56,9 +60,42 @@ public abstract class MixinAssemblyInputOwnership {
                 .abort(line);
     }
 
+    @Inject(method = "stopMachine(Lgregtech/api/util/shutdown/ShutDownReason;)V", at = @At("HEAD"))
+    private void factoryautomation$stopStandard(ShutDownReason reason, CallbackInfo callback) {
+        Object self = this;
+        if (self instanceof MTEAssemblyLine line && self instanceof AssemblyLineAccess access
+            && access.factoryautomation$assemblyState()
+                .managed(line)) {
+            if ("factoryautomation_assembly_disconnected".equals(reason.getKey()))
+                access.factoryautomation$assemblyState()
+                    .interrupt(line);
+            else access.factoryautomation$assemblyState()
+                .abort(line);
+        }
+    }
+
+    @Inject(method = "saveNBTData", at = @At("TAIL"))
+    private void factoryautomation$saveStandard(NBTTagCompound tag, CallbackInfo callback) {
+        Object self = this;
+        if (self instanceof MTEAssemblyLine && self instanceof AssemblyLineAccess access)
+            access.factoryautomation$assemblyState()
+                .save(tag);
+    }
+
+    @Inject(method = "loadNBTData", at = @At("TAIL"))
+    private void factoryautomation$loadStandard(NBTTagCompound tag, CallbackInfo callback) {
+        Object self = this;
+        if (self instanceof MTEAssemblyLine && self instanceof AssemblyLineAccess access)
+            access.factoryautomation$assemblyState()
+                .load(tag);
+    }
+
     @Inject(method = "outputAfterRecipe", at = @At("HEAD"))
     private void factoryautomation$finalOutput(CallbackInfo callback) {
         Object self = this;
+        if (self instanceof MTEAssemblyLine line && self instanceof AssemblyLineAccess access)
+            access.factoryautomation$assemblyState()
+                .completeBatch(line);
         if (self instanceof MTEAdvAssLine line && self instanceof AssemblyLineAccess access
             && access.factoryautomation$assemblyState()
                 .managed(line)) {

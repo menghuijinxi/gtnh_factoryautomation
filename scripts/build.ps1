@@ -1,7 +1,7 @@
 param(
     [string]$JavaDirectory = 'D:/Game/PrismLauncher/java/java-runtime-epsilon',
     [string[]]$Tasks = @('test', 'build'),
-    [string]$ModVersion = '0.9.40-web-performance.1'
+    [string]$ModVersion = '0.9.41-assembly.1'
 )
 
 $ErrorActionPreference = 'Stop'

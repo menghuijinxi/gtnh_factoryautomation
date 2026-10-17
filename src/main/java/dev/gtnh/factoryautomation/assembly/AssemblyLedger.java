@@ -234,6 +234,16 @@ public final class AssemblyLedger {
         tickets.remove(id);
     }
 
+    /** Ordinary assembly lines debit every item and fluid together, after all native launch checks. */
+    public boolean consumeBatch(UUID id, int parallel) {
+        Ticket ticket = tickets.get(id);
+        if (ticket == null || ticket.started() || parallel <= 0 || parallel > ticket.parallel) return false;
+        if (parallel < ticket.parallel) add(ticket.split(parallel));
+        for (int stage = 0; stage < ticket.length(); stage++) ticket.consume(stage);
+        complete(id);
+        return true;
+    }
+
     public NBTTagCompound save() {
         NBTTagCompound tag = new NBTTagCompound();
         NBTTagList list = new NBTTagList();

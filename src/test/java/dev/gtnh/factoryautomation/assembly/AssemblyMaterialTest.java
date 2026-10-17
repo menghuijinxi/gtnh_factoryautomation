@@ -484,6 +484,94 @@ public class AssemblyMaterialTest {
                 .isEmpty());
     }
 
+    @Test
+    public void ordinaryLineConsumesEveryIngredientAndFluidAtLaunchOnlyOnce() {
+        AssemblyLedger ledger = new AssemblyLedger();
+        AssemblyLedger.Ticket ticket = ticket(8);
+        ledger.add(ticket);
+        assertTrue(ledger.consumeBatch(ticket.id, 8));
+        assertTrue(
+            ticket.remainder()
+                .empty());
+        assertNull(ledger.get(ticket.id));
+        assertFalse(ledger.consumeBatch(ticket.id, 8));
+        ledger.abortLine(line);
+        assertTrue(
+            ledger.refunds()
+                .isEmpty());
+    }
+
+    @Test
+    public void ordinaryLineKeepsUnusedBatchCapacityUnstartedAcrossSaveAndStop() {
+        AssemblyLedger ledger = new AssemblyLedger();
+        AssemblyLedger.Ticket ticket = ticket(8);
+        ledger.add(ticket);
+        assertTrue(ledger.consumeBatch(ticket.id, 3));
+        ledger = AssemblyLedger.load(ledger.save());
+        assertEquals(
+            1,
+            ledger.tickets()
+                .size());
+        assertEquals(
+            5,
+            ledger.tickets()
+                .get(0).parallel);
+        assertFalse(
+            ledger.tickets()
+                .get(0)
+                .started());
+        ledger.interruptLine(line);
+        assertEquals(
+            1,
+            ledger.tickets()
+                .size());
+        ledger.abortLine(line);
+        assertEquals(
+            160,
+            amount(
+                ledger.refunds()
+                    .get(network),
+                part));
+        assertEquals(
+            20,
+            amount(
+                ledger.refunds()
+                    .get(network),
+                circuit));
+        assertEquals(
+            640,
+            amount(
+                ledger.refunds()
+                    .get(network),
+                wafer));
+        assertEquals(
+            500,
+            ledger.refunds()
+                .get(network).fluids.get(0).amount);
+        ledger.abortLine(line);
+        assertEquals(
+            160,
+            amount(
+                ledger.refunds()
+                    .get(network),
+                part));
+    }
+
+    @Test
+    public void ordinaryLineRejectsInvalidParallelAndStartedPipelineTicketsWithoutConsumption() {
+        AssemblyLedger ledger = new AssemblyLedger();
+        AssemblyLedger.Ticket ticket = ticket(8);
+        ledger.add(ticket);
+        assertFalse(ledger.consumeBatch(ticket.id, 0));
+        assertFalse(ledger.consumeBatch(ticket.id, 9));
+        assertEquals(256, amount(ticket.remainder(), part));
+        assertEquals(800, ticket.remainder().fluids.get(0).amount);
+        assertTrue(ticket.consume(0));
+        assertFalse(ledger.consumeBatch(ticket.id, 8));
+        assertEquals(1, ticket.nextStage());
+        assertEquals(32, amount(ticket.remainder(), circuit));
+    }
+
     private static int amount(AssemblyStacks stacks, Item item) {
         return stacks.items.stream()
             .filter(stack -> stack.getItem() == item)

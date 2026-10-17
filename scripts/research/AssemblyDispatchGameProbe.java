@@ -78,6 +78,14 @@ public final class AssemblyDispatchGameProbe {
             Method start = slice.getClass().getDeclaredMethod("start"); start.setAccessible(true);
             require(!(Boolean) start.invoke(slice), "Disconnected slice must not consume");
             report.add("PASS: native checkProcessing and inner Slice.start apply dispatch guards");
+            Class<?> standardType = Class.forName("gregtech.common.tileentities.machines.multi.MTEAssemblyLine");
+            require(access.isAssignableFrom(standardType), "Ordinary assembly line dispatch Mixin applied");
+            Object standard = standardType.getConstructor(String.class).newInstance("ordinary_assembly_probe");
+            @SuppressWarnings("unchecked") List<Object> standardBuses = (List<Object>) standardType.getField("mInputBusses").get(standard);
+            standardBuses.add(parts.get("AssemblyInputBus"));
+            Object standardFailed = standardType.getMethod("checkProcessing").invoke(standard);
+            require(!(Boolean) standardFailed.getClass().getMethod("wasSuccessful").invoke(standardFailed), "Disconnected ordinary line cannot start");
+            report.add("PASS: ordinary AL implements dispatch access and rejects disconnected endpoints");
             verifyAbortEntries(lineType, access, report);
             require(Class.forName("gregtech.common.tileentities.machines.MTEHatchInputBusME").getSuperclass() != null, "Native ME class still loads");
             report.add("LIMIT: smoke test uses in-memory custody data and disconnected endpoints; no saved world, AE crafting CPU or 32-line game production run");
@@ -197,7 +205,7 @@ public final class AssemblyDispatchGameProbe {
                     require(ledger.getClass().getMethod("get", UUID.class).invoke(ledger, waitingId) == waiting, "Repeated interruption retains waiting reservation");
                 } else {
                     require(ledger.getClass().getMethod("get", UUID.class).invoke(ledger, waitingId) == null, "Terminal stop releases waiting reservation");
-                    state.getClass().getMethod("abort", lineType).invoke(state, line);
+                    state.getClass().getMethod("abort", multi).invoke(state, line);
                 }
                 require(field(stackType, "stackSize", "field_77994_a").getInt(returnedItems.get(0)) == expectedItems, "Duplicate stop cannot refund twice");
                 report.add("PASS: native " + entry + " clears interrupted progress; " + (disconnected ? "waiting custody and retry policy retained" : "all line remainders returned") + "; no duplicate refund");

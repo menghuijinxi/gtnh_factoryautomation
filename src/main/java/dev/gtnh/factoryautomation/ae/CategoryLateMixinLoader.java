@@ -32,6 +32,7 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
             mixins.add("MixinAssemblyInputOwnership");
             mixins.add("AccessorAssemblyLine");
             mixins.add("MixinAssemblyLineDispatch");
+            mixins.add("MixinStandardAssemblyLineDispatch");
             mixins.add("MixinAssemblyLineSlice");
         }
         if (loadedMods.contains("appliedenergistics2")) {

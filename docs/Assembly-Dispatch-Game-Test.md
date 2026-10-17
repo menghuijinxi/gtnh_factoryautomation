@@ -1,5 +1,39 @@
 # 无线装配调度游戏测试
 
+## 普通装配线兼容验收（2026-10-17）
+
+产品：`factoryautomation-0.9.41-assembly.1.jar`，目标基线仍为 GTNH 2.9.0-RC-1 / GT 5.09.54.183，Java 25。
+完整构建、Spotless、Checkstyle 与项目测试通过：809 项中 808 项通过、1 项跳过、0 项失败；装配线 25 项全部通过。
+
+实际启动探针：`build/verification/assembly-dispatch-20261017-132745/complete.txt`。
+普通和进阶装配线的晚期 Mixin 均成功加载，普通装配线专用输入断网时禁止开工；
+进阶装配线既有断电、断网、手动禁用与结构失效清理入口继续通过。
+
+普通装配线生产：`build/verification/assembly-dispatch-20261017-133423/complete.txt`。
+使用独立 `modTest` 副本和新建测试世界，放置 2 台真实普通装配线，共用原有无线总控、样板总成和发料口；
+每条 16 个专用输入总线、2 个专用流体仓及原生 2A UXV 能源仓，启用原生批处理。
+通过真实 AE CPU 下单 16 份 `Energy_Cluster`，513 tick 完成，两台各产出 8 个；实际观察到每批 2 份。
+成品全部进入真实 AE 存储，CPU 空闲、使用存储和剩余工作为零；样板物品/流体缓存、托管及待退记录全空。
+
+生产前调用真实原生 `checkProcessing`，分别核对空缓存、缺研究数据棒、功率不足及输出总线填满时无法开工。
+失败探测后无孤立托管、材料仍构成一份完整真实配方，不进入 AE 待退队列。普通装配线 NBT 保存包含调度身份，
+其调度状态可读回；这不等同于整个游戏退出重进。
+
+重跑：
+
+```powershell
+./scripts/build.ps1
+./scripts/build.ps1 -Tasks @('-I', 'scripts/research/assembly-production.init.gradle', 'assemblyProductionJar', '--no-configuration-cache')
+./scripts/research/RunAssemblyDispatchProbe.ps1 -Production -StandardLine -Cpu -Batch -Lines 2 -Crafts 8
+```
+
+测试供电与维护由探针每 tick 补充，输出总线成品由探针交回 AE，使用真实配方与原生运行代码。
+加工中断网/掉电/拆除、完整存档退出重进、普通与进阶装配线同时混合生产尚未进行游戏验收。
+此前一轮 UMV 供电完成相同 16 份订单且 CPU 空闲，但未触发每批多份，故未通过新增批处理覆盖断言；
+后续改用 UXV 补验，未改变发行实现以强制并行。
+
+## 进阶装配线既有验收
+
 测试日期：2026-10-15，GTNH 2.9.0-RC-1、GT 5.09.54.183、AE2 rv3-beta-1073-GTNH，Java 25。
 正常生产测试产品：`factoryautomation-0.9.30-assembly.4.jar`（第一轮实际生产使用 `.3`）。
 信息框与拆除退料测试产品：`factoryautomation-0.9.30-assembly.5.jar`。

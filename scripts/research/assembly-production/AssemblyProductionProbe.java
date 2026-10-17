@@ -69,16 +69,21 @@ import gregtech.api.enums.ItemList;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatchOutputBus;
+import gregtech.api.metatileentity.implementations.MTEExtendedPowerMultiBlockBase;
+import gregtech.common.tileentities.machines.multi.MTEAssemblyLine;
+import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import gregtech.api.util.AssemblyLineUtils;
 import gregtech.api.util.GTRecipe.RecipeAssemblyLine;
 import gregtech.api.util.GTUtility;
+import gregtech.api.enums.VoidingMode;
+import gregtech.api.recipe.check.CheckRecipeResult;
 
 /** Temporary mod for a fresh, disposable test world. Never included in the release artifact. */
 @Mod(modid = "assemblydispatchprobe", version = "production-test", dependencies = "required-after:factoryautomation")
 public final class AssemblyProductionProbe {
     private final Path output = Paths.get(System.getProperty("assembly.probe.output"));
     private final List<String> report = new ArrayList<>();
-    private final List<MTEAdvAssLine> lines = new ArrayList<>();
+    private final List<MTEExtendedPowerMultiBlockBase<?>> lines = new ArrayList<>();
     private final List<BaseMetaTileEntity> energy = new ArrayList<>();
     private final List<MTEHatchOutputBus> outputs = new ArrayList<>();
     private final List<WirelessHatch> endpoints = new ArrayList<>();
@@ -91,11 +96,14 @@ public final class AssemblyProductionProbe {
     private RecipeAssemblyLine recipe;
     private boolean ready, launched, built, supplied, finished;
     private int ticks, startTick, lastOutputTick, generated;
+    private int maximumNativeBatch;
     private int[] outputByLine;
     private boolean patternInstalled;
+    private boolean standardGuardsVerified;
     private java.util.concurrent.Future<ICraftingJob> job;
     private ICraftingLink link;
     private final boolean cpu = Boolean.getBoolean("assembly.probe.cpu");
+    private final boolean standardLine = Boolean.getBoolean("assembly.probe.standardLine");
     private final boolean removalAudit = Boolean.getBoolean("assembly.probe.removalAudit");
     private final boolean allRemovalAudit = Boolean.getBoolean("assembly.probe.allRemovalAudit");
     private int auditPhase, auditTick;
@@ -177,7 +185,7 @@ public final class AssemblyProductionProbe {
             if (allRemovalAudit && supplied && auditPhase > 0) { auditAllRemoved(); return; }
             for (BaseMetaTileEntity hatch : energy) hatch.setStoredEU(1000000000000L);
             // A creative maintenance fixture isolates material dispatch from random maintenance failures.
-            for (MTEAdvAssLine line : lines) {
+            for (MTEExtendedPowerMultiBlockBase<?> line : lines) {
                 line.mWrench = line.mScrewdriver = line.mSoftMallet = line.mHardHammer = line.mSolderingTool = line.mCrowbar = true;
             }
             if (!supplied) {
@@ -189,7 +197,7 @@ public final class AssemblyProductionProbe {
                     if (ticks > 4000) throw new AssertionError("Fixture did not become ready");
                     return;
                 }
-                for (MTEAdvAssLine line : lines) require(line.checkStructure(true, line.getBaseMetaTileEntity()), "Native AAL structure valid");
+                for (MTEExtendedPowerMultiBlockBase<?> line : lines) require(line.checkStructure(true, line.getBaseMetaTileEntity()), "Native assembly line structure valid");
                 if (!patternInstalled) {
                     source.setInventorySlotContents(0, pattern(recipe));
                     patternInstalled = true;
@@ -209,6 +217,10 @@ public final class AssemblyProductionProbe {
                 }
                 ICraftingPatternDetails details = source.dispatchSlots()[0].getPatternDetails();
                 require(details != null && AssemblyPlan.matches(recipe, details), "Actual recipe matches encoded pattern");
+                if (standardLine && !standardGuardsVerified) {
+                    verifyStandardGuards(details);
+                    standardGuardsVerified = true;
+                }
                 if (cpu) {
                     ICraftingGrid grid = source.getProxy().getCrafting();
                     if (job == null) {
@@ -238,12 +250,17 @@ public final class AssemblyProductionProbe {
                     for (FluidStack fluid : recipe.mFluidInputs) table.setInventorySlotContents(slot++, AEFluidStack.create(fluid));
                     require(source.pushPattern(details, table), "Native pattern push accepts complete material set");
                 }
-                for (MTEAdvAssLine line : lines) line.getBaseMetaTileEntity().enableWorking();
+                for (MTEExtendedPowerMultiBlockBase<?> line : lines) line.getBaseMetaTileEntity().enableWorking();
                 supplied = true; startTick = lastOutputTick = ticks;
-                log("SUPPLIED: " + (lineCount * craftsPerLine) + " complete actual recipes via " + (cpu ? "actual AE crafting CPU job" : "native pushPattern") + "; " + lineCount + " AAL, shared source, 64A UHV.");
+                log("SUPPLIED: " + (lineCount * craftsPerLine) + " complete actual recipes via " + (cpu ? "actual AE crafting CPU job" : "native pushPattern") + "; " + lineCount + (standardLine ? " ordinary AL, shared source, 2A UXV." : " AAL, shared source, 64A UHV."));
             }
             if (allRemovalAudit) { auditAllRemoved(); return; }
             if (removalAudit) { auditRemoval(); return; }
+            if (standardLine) for (MTEExtendedPowerMultiBlockBase<?> line : lines) {
+                int planned = 0;
+                if (line.mOutputItems != null) for (ItemStack item : line.mOutputItems) if (item != null) planned += item.stackSize;
+                maximumNativeBatch = Math.max(maximumNativeBatch, planned / recipe.mOutput.stackSize);
+            }
             for (int b = 0; b < outputs.size(); b++) for (int i = 0; i < outputs.get(b).mInventory.length; i++) {
                 MTEHatchOutputBus bus = outputs.get(b);
                 ItemStack item = bus.mInventory[i];
@@ -268,6 +285,10 @@ public final class AssemblyProductionProbe {
                 for (FluidStack fluid : source.dispatchSlots()[0].getFluidInputs()) require(fluid.amount == 0, "No stranded cached fluids");
                 log("PASS: native world production completed " + generated + " outputs in " + (ticks - startTick) + " ticks, zero stranded tickets/material.");
                 log("Output per line: " + Arrays.toString(outputByLine));
+                if (standardLine && Boolean.getBoolean("assembly.probe.batch") && craftsPerLine >= 2) {
+                    require(maximumNativeBatch > 1, "Ordinary line actually ran multiple recipes per native batch");
+                    log("PASS: ordinary native batch parallel observed=" + maximumNativeBatch);
+                }
                 if (cpu) {
                     appeng.api.storage.data.IAEItemStack stored = source.getProxy().getStorage().getItemInventory().getStorageList().findPrecise(AEItemStack.create(recipe.mOutput));
                     require(stored != null && stored.getStackSize() == generated, "All requested outputs remain in actual AE storage");
@@ -322,15 +343,15 @@ public final class AssemblyProductionProbe {
         AssemblyDispatchPort port = (AssemblyDispatchPort) gt(1, 90, 8, 31922, ForgeDirection.NORTH).getMetaTileEntity();
         endpoints.add(source); endpoints.add(port);
         // Wireless bindings need an established numbered grid, so these are set after its normal boot.
-        int lineId = metaId(MTEAdvAssLine.class);
-        int powerId = energyId();
+        int lineId = metaId(standardLine ? MTEAssemblyLine.class : MTEAdvAssLine.class);
+        int powerId = standardLine ? ItemList.Hatch_Energy_UXV.get(1).getItemDamage() : energyId();
         int outputId = ItemList.Hatch_Output_Bus_IV.get(1).getItemDamage();
         int maintenanceId = ItemList.Hatch_Maintenance.get(1).getItemDamage();
         for (int i = 0; i < lineCount; i++) {
             int x = 16 + (i % 4) * 24, z = 16 + (i / 4) * 8, y = 90;
-            MTEAdvAssLine line = (MTEAdvAssLine) gt(x, y, z, lineId, ForgeDirection.NORTH).getMetaTileEntity();
+            MTEExtendedPowerMultiBlockBase<?> line = (MTEExtendedPowerMultiBlockBase<?>) gt(x, y, z, lineId, ForgeDirection.NORTH).getMetaTileEntity();
             ItemStack trigger = new ItemStack(net.minecraft.init.Items.stick, 16);
-            line.construct(trigger, false);
+            ((IConstructable) line).construct(trigger, false);
             require(world.getBlock(x, y, z + 1) == GregTechAPI.sBlockCasings2 && world.getBlockMetadata(x, y, z + 1) == 9, "Native constructed first-slice coordinates match fixture");
             require(world.getBlock(x - 15, y, z + 1) == GregTechAPI.sBlockCasings2, "Native construct created all 16 slices");
             // StructureLib's local A axis points west for a north-facing controller.
@@ -345,7 +366,49 @@ public final class AssemblyProductionProbe {
             lines.add(line); outputs.add(out);
             line.setBatchMode(Boolean.getBoolean("assembly.probe.batch"));
         }
-        log("BUILT: " + lineCount + " real AAL structures, master and numbered AE network; wireless endpoints=" + endpoints.size());
+        log("BUILT: " + lineCount + (standardLine ? " real ordinary AL structures" : " real AAL structures") + ", master and numbered AE network; wireless endpoints=" + endpoints.size());
+    }
+
+    private void verifyStandardGuards(ICraftingPatternDetails details) throws Exception {
+        MTEAssemblyLine line = (MTEAssemblyLine) lines.get(0);
+        require(!line.checkProcessing().wasSuccessful(), "Empty cache cannot start ordinary line");
+        MEInventoryCrafting table = new MEInventoryCrafting(new Container() {
+            @Override public boolean canInteractWith(EntityPlayer player) { return false; }
+        }, 6, 6);
+        int index = 0;
+        for (ItemStack item : recipe.mInputs) table.setInventorySlotContents(index++, AEItemStack.create(item));
+        for (FluidStack fluid : recipe.mFluidInputs) table.setInventorySlotContents(index++, AEFluidStack.create(fluid));
+        require(source.pushPattern(details, table), "Guard fixture injects one complete actual recipe");
+        ItemStack stick = line.mInventory[1];
+        line.mInventory[1] = null;
+        require(!line.checkProcessing().wasSuccessful(), "Ordinary line still requires research data");
+        line.mInventory[1] = stick;
+        java.util.ArrayList<gregtech.api.metatileentity.implementations.MTEHatchEnergy> hatches = new java.util.ArrayList<>(line.mEnergyHatches);
+        line.mEnergyHatches.clear();
+        CheckRecipeResult noPower = line.checkProcessing();
+        require(!noPower.wasSuccessful(), "Ordinary line rejects insufficient native power");
+        line.mEnergyHatches.addAll(hatches);
+        require(AssemblyDispatchData.get().ledger.tickets().isEmpty(), "Failed power check restores all reserved material");
+        MTEHatchOutputBus outputBus = outputs.get(0);
+        for (int i = 0; i < outputBus.mInventory.length; i++) outputBus.mInventory[i] = new ItemStack(net.minecraft.init.Blocks.stone, 64);
+        line.setVoidingMode(VoidingMode.VOID_NONE);
+        require(!line.checkProcessing().wasSuccessful(), "Ordinary line retains output protection");
+        Arrays.fill(outputBus.mInventory, null);
+        require(AssemblyDispatchData.get().ledger.tickets().isEmpty(), "Full output does not strand a reservation");
+        NBTTagCompound tag = new NBTTagCompound();
+        line.saveNBTData(tag);
+        require(tag.hasKey("factoryAssembly"), "Ordinary dispatch identity saved with native progress");
+        MTEAssemblyLine restored = new MTEAssemblyLine("ordinary_reload_guard");
+        // The dispatch loader shares the native base NBT path; check its state using the saved identity.
+        ((dev.gtnh.factoryautomation.assembly.AssemblyLineAccess) restored).factoryautomation$assemblyState().load(tag);
+        NBTTagCompound after = new NBTTagCompound();
+        ((dev.gtnh.factoryautomation.assembly.AssemblyLineAccess) restored).factoryautomation$assemblyState().save(after);
+        require(tag.getCompoundTag("factoryAssembly").equals(after.getCompoundTag("factoryAssembly")), "Ordinary line identity round-trips");
+        AssemblyPlan remaining = AssemblyPlan.create(recipe, source.dispatchSlots()[0].getItemInputs(), source.dispatchSlots()[0].getFluidInputs(), 1);
+        require(remaining != null, "All failed probes preserve the complete concrete recipe");
+        remaining.withdraw(source.dispatchSlots()[0].getItemInputs(), source.dispatchSlots()[0].getFluidInputs());
+        require(AssemblyDispatchData.get().ledger.refunds().isEmpty(), "Failed probes return to original pattern rather than AE refunds");
+        log("PASS: ordinary native checks reject empty cache, missing research, insufficient power and full output; all test material restored exactly; dispatch identity saved.");
     }
 
     private void auditAllRemoved() throws Exception {
@@ -490,7 +553,7 @@ public final class AssemblyProductionProbe {
                 for (FluidStack fluid : recipe.mFluidInputs) table.setInventorySlotContents(slot++, AEFluidStack.create(fluid));
                 require(source.pushPattern(details, table), "New master receives next removal audit's complete recipe materials");
             }
-            for (MTEAdvAssLine line : lines) line.getBaseMetaTileEntity().enableWorking();
+            for (MTEExtendedPowerMultiBlockBase<?> line : lines) line.getBaseMetaTileEntity().enableWorking();
             auditPhase = 2;
             return;
         }
@@ -553,7 +616,7 @@ public final class AssemblyProductionProbe {
         for (appeng.api.storage.data.IAEItemStack item : source.getProxy().getStorage().getItemInventory().getStorageList()) if (item.getStackSize() > 0) actual.add(item.getItemStack());
         for (appeng.api.storage.data.IAEFluidStack fluid : source.getProxy().getStorage().getFluidInventory().getStorageList()) if (fluid.getStackSize() > 0) actual.add(fluid.getFluidStack());
         require(counts(actual).equals(counts(expectedReturns)), "Real AE storage equals every unconsumed cached/reserved material, without consumed stages or duplicate refunds");
-        for (MTEAdvAssLine line : lines) require(line.mMaxProgresstime == 0, "Interrupted native line progress cleared");
+        for (MTEExtendedPowerMultiBlockBase<?> line : lines) require(line.mMaxProgresstime == 0, "Interrupted native line progress cleared");
         for (MTEHatchOutputBus output : outputs) for (ItemStack item : output.mInventory) require(item == null, "Stopped batch cannot emit output after refund");
         if (auditPhase == 3) {
             log("PASS: offline pattern-input destruction survives saved ledger round-trip and returns exact materials through replacement source; no duplicate refund or ghost output.");
@@ -632,7 +695,7 @@ public final class AssemblyProductionProbe {
         int online = 0; for (WirelessHatch endpoint : endpoints) if (AssemblyRuntime.online(endpoint)) online++;
         StringBuilder lineInfo = new StringBuilder();
         for (int i = 0; i < Math.min(2, lines.size()); i++) {
-            MTEAdvAssLine line = lines.get(i);
+            MTEExtendedPowerMultiBlockBase<?> line = lines.get(i);
             NBTTagCompound tag = new NBTTagCompound(); line.saveNBTData(tag);
             lineInfo.append(" line").append(i).append("={valid:").append(line.checkStructure(false, line.getBaseMetaTileEntity())).append(", enabled:").append(line.getBaseMetaTileEntity().isAllowedToWork()).append(", buses:").append(line.mInputBusses.size()).append(", hatch:").append(line.mInputHatches.size()).append(", progress:").append(line.mProgresstime).append('/').append(line.mMaxProgresstime).append(", slices:").append(Arrays.toString(tag.getIntArray(MTEAdvAssLine.TAG_KEY_PROGRESS_TIMES))).append('}');
         }

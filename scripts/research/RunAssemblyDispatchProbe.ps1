@@ -1,4 +1,4 @@
-param([string]$ModVersion = '0.9.30-assembly.5', [switch]$Early, [switch]$PreferCanonicalMclib,
+param([string]$ModVersion = '0.9.41-assembly.1', [switch]$Early, [switch]$PreferCanonicalMclib, [switch]$StandardLine,
     [switch]$Production, [int]$Lines = 32, [int]$Crafts = 16, [string]$Recipe = 'Energy_Cluster', [switch]$Cpu, [switch]$Batch, [switch]$RemovalAudit, [switch]$AllRemovalAudit, [switch]$QuantumBlueprintAudit, [switch]$WirelessMultiWorldAudit, [switch]$WirelessConservationAudit, [switch]$WirelessBlueprintAudit)
 $ErrorActionPreference = 'Stop'
 $probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -42,6 +42,11 @@ if ($PreferCanonicalMclib) { $probeArguments = @('-Dassembly.probe.preferCanonic
 if ($Production) { $probeArguments = @("-Dassembly.probe.lines=$Lines", "-Dassembly.probe.crafts=$Crafts", "-Dassembly.probe.recipe=$Recipe") + $probeArguments }
 if ($Cpu) { $probeArguments = @('-Dassembly.probe.cpu=true') + $probeArguments }
 if ($Batch) { $probeArguments = @('-Dassembly.probe.batch=true') + $probeArguments }
+if ($StandardLine) {
+    if (-not $Production) { throw 'Ordinary assembly line production requires the production probe' }
+    if ($RemovalAudit -or $AllRemovalAudit) { throw 'Pipeline stage removal audits require an advanced assembly line' }
+    $probeArguments = @('-Dassembly.probe.standardLine=true') + $probeArguments
+}
 if ($RemovalAudit) { $probeArguments = @('-Dassembly.probe.removalAudit=true') + $probeArguments }
 if ($AllRemovalAudit) { $probeArguments = @('-Dassembly.probe.allRemovalAudit=true') + $probeArguments }
 if ($QuantumBlueprintAudit) {
@@ -93,6 +98,7 @@ try {
     Get-Content -LiteralPath (Join-Path $probeOutput 'complete.txt')
 } finally {
     if ($null -ne $probeProcess -and -not $probeProcess.HasExited) { Stop-Process -Id $probeProcess.Id }
+    if ($null -ne $probeProcess) { $probeProcess.WaitForExit(30000) | Out-Null }
     $probeRetired = Join-Path $probeOutput 'retired-runtime'
     New-Item -ItemType Directory -Path $probeRetired -Force | Out-Null
     if (Test-Path -LiteralPath $probeTemporary) { Move-Item -LiteralPath $probeTemporary -Destination $probeRetired }
