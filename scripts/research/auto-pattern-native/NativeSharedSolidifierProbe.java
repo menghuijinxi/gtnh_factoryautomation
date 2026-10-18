@@ -74,6 +74,17 @@ public final class NativeSharedSolidifierProbe {
             fixture("fluidOnly", recipe);
             assertEquals(0, ((IDualInputHatch) hatch).getSharedItems().length);
             assertEquals(1, PatternTargets.find(recipe, Collections.singletonList(provider)).size());
+            PatternRecipe mixed = (PatternRecipe) fixture("recipe", RecipeMaps.fluidSolidifierRecipes, mold);
+            fixture("fluidOnly", mixed);
+            mixed.inputs = new appeng.api.storage.data.IAEStack<?>[] { mixed.inputs[0], appeng.util.item.AEItemStack.create(ToolBagTestItems.ordinary(1)) };
+            IInterfaceViewable embedded = (IInterfaceViewable) fixture("embeddedProvider", input);
+            assertEquals(1, PatternTargets.find(recipe, Collections.singletonList(embedded)).size());
+            for (IInterfaceViewable candidate : new IInterfaceViewable[] { provider, embedded }) {
+                PatternTargets.Search rejected = PatternTargets.search(mixed, Collections.singletonList(candidate));
+                assertTrue("Actual TST solidifier must reject consumed item ingredients", rejected.targets.isEmpty());
+                assertEquals(PatternTargetFailure.PATH.code, rejected.failureCode());
+                assertNull(candidate.getPatterns().getStackInSlot(0));
+            }
             PatternTargets.Target target = PatternTargets.find(recipe, Collections.singletonList(provider)).get(0);
             ItemStack encoded = ToolBagTestItems.ordinary(1);
             encoded.setTagCompound(new NBTTagCompound());
@@ -104,6 +115,7 @@ public final class NativeSharedSolidifierProbe {
             report.add("PASS: two actual TST PhysicalFormSwitcher controllers in solidifier mode share one actual UHV solidifier hatch");
             report.add("PASS: ghost mold is read even though native shared items are empty and no fluid is preloaded");
             report.add("PASS: automatic service writes the pattern to the interface with compatible shared controllers");
+            report.add("PASS: actual TST solidifier accepts fluid-only inputs and ghost molds; consumed item inputs rejected for external and embedded providers");
             report.add("PASS: one incompatible owner is allowed; either capable owner may accept; no capable owner and missing mold are rejected");
             report.add("PASS: no machine processing, fluid transfer or mold mutation");
             report.add("LIMIT: actual pinned native classes in a simulated world, no full game crafting run");

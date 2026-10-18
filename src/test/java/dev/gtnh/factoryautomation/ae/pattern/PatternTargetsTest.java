@@ -755,6 +755,171 @@ public class PatternTargetsTest {
         recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { appeng.util.item.AEFluidStack.create(water) };
     }
 
+    @Test
+    public void ordinaryInputBusRejectsFluidIngredientsForExternalAndEmbeddedProviders() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        IInterfaceViewable external = multiblock(world, machine, circuit, 10);
+        IInterfaceViewable embedded = embeddedProvider(
+            (TileEntity) machine.mInputBusses.get(0)
+                .getBaseMetaTileEntity());
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
+        // A fluid output does not need a fluid INPUT path.
+        ((GTRecipe) recipe.nativeRecipe).mFluidOutputs = new net.minecraftforge.fluids.FluidStack[] {
+            new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.WATER, 144) };
+        assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(embedded))
+                .size());
+        appeng.api.storage.data.IAEStack<?> item = recipe.inputs[0];
+        fluidOnly(recipe);
+        for (boolean mixed : new boolean[] { false, true }) {
+            if (mixed) recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { item, recipe.inputs[0] };
+            for (IInterfaceViewable provider : Arrays.asList(external, embedded)) {
+                PatternTargets.Search search = PatternTargets.search(recipe, Collections.singletonList(provider));
+                assertTrue("An item-only input bus must reject fluid ingredients", search.targets.isEmpty());
+                assertEquals(PatternTargetFailure.PATH.code, search.failureCode());
+                assertNull(
+                    provider.getPatterns()
+                        .getStackInSlot(0));
+            }
+        }
+    }
+
+    @Test
+    public void fluidHatchRejectsConsumedItemsEvenWithAnUnconnectedItemBusOnItsController() throws Exception {
+        TestWorld world = world();
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        IInterfaceViewable external = multiblock(world, machine, null, 10);
+        gregtech.api.metatileentity.implementations.MTEHatchInput hatch = allocate(
+            gregtech.api.metatileentity.implementations.MTEHatchInput.class);
+        set(CommonMetaTileEntity.class, hatch, "mInventory", new ItemStack[0]);
+        machine.mInputHatches.add(hatch);
+        BaseMetaTileEntity input = base(world, hatch, 11);
+        set(BaseMetaTileEntity.class, input, "mFacing", ForgeDirection.WEST);
+        world.tiles.put("11,0,0", input);
+        IInterfaceViewable embedded = embeddedProvider(input);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, ToolBagTestItems.ordinary(0));
+        recipe.catalysts.clear();
+        fluidOnly(recipe);
+        for (IInterfaceViewable provider : Arrays.asList(external, embedded)) assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(provider))
+                .size());
+        recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { recipe.inputs[0],
+            AEItemStack.create(ToolBagTestItems.ordinary(1)) };
+        for (IInterfaceViewable provider : Arrays.asList(external, embedded)) {
+            PatternTargets.Search search = PatternTargets.search(recipe, Collections.singletonList(provider));
+            assertTrue("A fluid hatch cannot borrow an unconnected bus's material path", search.targets.isEmpty());
+            assertEquals(PatternTargetFailure.PATH.code, search.failureCode());
+        }
+    }
+
+    @Test
+    public void embeddedSolidifierKeepsGhostMoldsButRejectsConsumedItemIngredients() throws Exception {
+        TestWorld world = world();
+        ItemStack mold = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        multiblock(world, machine, null, 10);
+        MTEHatchSolidifier hatch = allocate(MTEHatchSolidifier.class);
+        set(CommonMetaTileEntity.class, hatch, "mInventory", new ItemStack[4]);
+        hatch.mInventory[MTEHatchSolidifier.moldSlot] = mold;
+        machine.mInputBusses.clear();
+        machine.mInputHatches.add(hatch);
+        BaseMetaTileEntity input = base(world, hatch, 11);
+        IInterfaceViewable embedded = embeddedProvider(input);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, mold);
+        fluidOnly(recipe);
+        assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(embedded))
+                .size());
+        recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { recipe.inputs[0],
+            AEItemStack.create(ToolBagTestItems.ordinary(1)) };
+        PatternTargets.Search search = PatternTargets.search(recipe, Collections.singletonList(embedded));
+        assertTrue("Mold configuration is not an item ingredient input", search.targets.isEmpty());
+        assertEquals(PatternTargetFailure.PATH.code, search.failureCode());
+        assertSame(mold, hatch.mInventory[MTEHatchSolidifier.moldSlot]);
+        assertEquals(0, mold.stackSize);
+    }
+
+    @Test
+    public void mixedIngredientsCanUseBothActualInputFacesOfTheSameController() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        IInterfaceViewable external = multiblock(world, machine, circuit, 10);
+        gregtech.api.metatileentity.implementations.MTEHatchInput hatch = allocate(
+            gregtech.api.metatileentity.implementations.MTEHatchInput.class);
+        set(CommonMetaTileEntity.class, hatch, "mInventory", new ItemStack[0]);
+        machine.mInputHatches.add(hatch);
+        BaseMetaTileEntity input = base(world, hatch, 9);
+        set(BaseMetaTileEntity.class, input, "mFacing", ForgeDirection.EAST);
+        world.tiles.put("9,0,0", input);
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
+        appeng.api.storage.data.IAEStack<?> item = recipe.inputs[0];
+        fluidOnly(recipe);
+        recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { item, recipe.inputs[0] };
+        assertTrue(
+            PatternTargets.find(recipe, Collections.singletonList(external))
+                .isEmpty());
+        IInterfaceViewable both = provider(
+            external.getTileEntity(),
+            EnumSet.of(ForgeDirection.EAST, ForgeDirection.WEST),
+            0);
+        assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(both))
+                .size());
+    }
+
+    @Test
+    public void embeddedDualInputRechecksFluidCapabilityBeforeWritingAndRefundsTheBlank() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyPreciseAssembler machine = precise(1, 2, 2);
+        IInterfaceViewable external = multiblock(world, machine, null, 10);
+        LocalDualInputBus bus = localDualBus(world, machine, circuit, null, 11);
+        bus.sharedItems = new ItemStack[] { circuit };
+        IInterfaceViewable embedded = embeddedProvider((TileEntity) bus.getBaseMetaTileEntity());
+        PatternRecipe recipe = recipe(RecipeMaps.assemblerRecipes, circuit);
+        appeng.api.storage.data.IAEStack<?> item = recipe.inputs[0];
+        fluidOnly(recipe);
+        recipe.inputs = new appeng.api.storage.data.IAEStack<?>[] { item, recipe.inputs[0] };
+        assertEquals(
+            1,
+            PatternTargets.find(recipe, Collections.singletonList(external))
+                .size());
+        List<PatternTargets.Target> targets = PatternTargets.find(recipe, Collections.singletonList(embedded));
+        assertEquals(1, targets.size());
+        ItemStack encoded = ToolBagTestItems.ordinary(1);
+        encoded.setTagCompound(new net.minecraft.nbt.NBTTagCompound());
+        int[] blanks = { 1 };
+        PatternRecipe.Failure failure = assertThrows(
+            PatternRecipe.Failure.class,
+            () -> AutoPatternService.installPrepared(targets, encoded, new AutoPatternService.Payment() {
+
+                @Override
+                public boolean takeBlank() {
+                    blanks[0]--;
+                    bus.itemOnly = true;
+                    return true;
+                }
+
+                @Override
+                public void returnBlank() {
+                    blanks[0]++;
+                }
+            }));
+        assertEquals(PatternTargetFailure.PATH.code, failure.code);
+        assertEquals(1, blanks[0]);
+        assertNull(
+            embedded.getPatterns()
+                .getStackInSlot(0));
+        assertEquals(0, machine.mMaxProgresstime);
+    }
+
     private static void initializeSolidifierMolds(String... additionalTypes) throws Exception {
         List<Object[]> saved = new ArrayList<>();
         try {
@@ -796,6 +961,7 @@ public class PatternTargetsTest {
     private static final class LocalDualInputBus extends MTEHatchInputBus implements IDualInputHatch {
 
         ItemStack[] sharedItems;
+        boolean itemOnly;
 
         private LocalDualInputBus() {
             super("unused", 0, null, null);
@@ -813,7 +979,7 @@ public class PatternTargetsTest {
 
         @Override
         public boolean supportsFluids() {
-            return true;
+            return !itemOnly;
         }
 
         @Override
@@ -981,6 +1147,14 @@ public class PatternTargetsTest {
             case "getLocation" -> new DimensionalCoord(tile);
             default -> throw new AssertionError(method.getName());
             });
+    }
+
+    private static IInterfaceViewable embeddedProvider(TileEntity tile) {
+        IInterfaceViewable delegate = provider(tile, EnumSet.noneOf(ForgeDirection.class), 0);
+        return (IInterfaceViewable) Proxy.newProxyInstance(
+            IInterfaceViewable.class.getClassLoader(),
+            new Class<?>[] { IInterfaceViewable.class },
+            (proxy, method, args) -> method.invoke(delegate, args));
     }
 
     private static PatternRecipe recipe(RecipeMap<?> map, ItemStack catalyst) throws Exception {

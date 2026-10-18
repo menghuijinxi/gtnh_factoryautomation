@@ -169,6 +169,12 @@ public final class PatternTargets {
 
     static Search search(PatternRecipe recipe, List<IInterfaceViewable> providers) {
         Search search = new Search();
+        boolean requiresItems = java.util.Arrays.stream(recipe.inputs)
+            .anyMatch(stack -> stack instanceof appeng.api.storage.data.IAEItemStack);
+        boolean requiresFluids = java.util.Arrays.stream(recipe.inputs)
+            .anyMatch(stack -> stack instanceof appeng.api.storage.data.IAEFluidStack);
+        boolean requiresConfiguration = recipe.kind == PatternRecipe.Kind.MACHINE
+            && (!recipe.catalysts.isEmpty() || ((GTRecipe) recipe.nativeRecipe).mSpecialItems != null);
         Map<TileEntity, Machine> inputs = new IdentityHashMap<>();
         if (recipe.kind == PatternRecipe.Kind.MACHINE) {
             Set<World> worlds = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -203,13 +209,20 @@ public final class PatternTargets {
             if (recipe.kind == PatternRecipe.Kind.MACHINE && !(provider instanceof IInterfaceHost)) {
                 Machine machine = matching(own, inputs.get(own), recipe, search);
                 if (machine != null) {
-                    if (supports(provider, recipe)) found.add(
-                        new Target(
-                            provider,
-                            machine.controller,
-                            machine.voltage(),
-                            recipe,
-                            Collections.singletonList(own)));
+                    IMetaTileEntity receiver = own instanceof IGregTechTileEntity base ? base.getMetaTileEntity()
+                        : null;
+                    // Native pattern providers feed their own hatch; supported AE stack types alone do not prove
+                    // that this hatch accepts those ingredients (or supplies the required ghost configuration).
+                    if (supports(provider, recipe) && (!requiresItems || acceptsItems(receiver))
+                        && (!requiresFluids || acceptsFluids(receiver, ForgeDirection.UNKNOWN))
+                        && (!requiresConfiguration || hasItemConfiguration(receiver)))
+                        found.add(
+                            new Target(
+                                provider,
+                                machine.controller,
+                                machine.voltage(),
+                                recipe,
+                                Collections.singletonList(own)));
                     else search.reject(PatternTargetFailure.PATH);
                 }
                 continue;
@@ -268,19 +281,12 @@ public final class PatternTargets {
                     matched = machine.controller;
                     receivers.add(adjacent);
                     voltage = machine.voltage();
-                    if (adjacent instanceof IGregTechTileEntity base
-                        && (base.getMetaTileEntity() instanceof MTEBasicMachine
-                            || base.getMetaTileEntity() instanceof MTEHatchInputBus
-                            || base.getMetaTileEntity() instanceof IDualInputHatch))
+                    if (adjacent instanceof IGregTechTileEntity base && acceptsItems(base.getMetaTileEntity()))
                         itemInput = true;
                     if (adjacent instanceof IGregTechTileEntity base && hasItemConfiguration(base.getMetaTileEntity()))
                         configuredInput = true;
                     if (adjacent instanceof IGregTechTileEntity base
-                        && ((base.getMetaTileEntity() instanceof MTEBasicMachine
-                            || base.getMetaTileEntity() instanceof MTEHatchInput) && base.getMetaTileEntity()
-                                .isLiquidInput(direction.getOpposite())
-                            || base.getMetaTileEntity() instanceof IDualInputHatch dual && dual.supportsFluids()))
-                        fluidInput = true;
+                        && acceptsFluids(base.getMetaTileEntity(), direction.getOpposite())) fluidInput = true;
                     continue;
                 }
                 // Native interfaces may send to ANY accepting output face. Reject a second, incompatible receiver.
@@ -291,14 +297,9 @@ public final class PatternTargets {
                             && fluidHandler.canFill(direction.getOpposite(), fluid.getFluid())) ambiguous = true;
             }
             if (matched != null && !ambiguous
-                && (recipe.kind != PatternRecipe.Kind.MACHINE || itemInput
-                    || java.util.Arrays.stream(recipe.inputs)
-                        .noneMatch(s -> s instanceof appeng.api.storage.data.IAEItemStack))
-                && (recipe.kind != PatternRecipe.Kind.MACHINE || configuredInput
-                    || recipe.catalysts.isEmpty() && ((GTRecipe) recipe.nativeRecipe).mSpecialItems == null)
-                && (recipe.kind != PatternRecipe.Kind.MACHINE || fluidInput
-                    || java.util.Arrays.stream(recipe.inputs)
-                        .noneMatch(s -> s instanceof appeng.api.storage.data.IAEFluidStack)))
+                && (recipe.kind != PatternRecipe.Kind.MACHINE || !requiresItems || itemInput)
+                && (!requiresConfiguration || configuredInput)
+                && (recipe.kind != PatternRecipe.Kind.MACHINE || !requiresFluids || fluidInput))
                 found.add(new Target(provider, matched, voltage, recipe, receivers));
             else if (matched != null)
                 search.reject(ambiguous ? PatternTargetFailure.AMBIGUOUS : PatternTargetFailure.PATH);
@@ -365,6 +366,18 @@ public final class PatternTargets {
         return meta instanceof MTEBasicMachine || meta instanceof MTEHatchInputBus
             || meta instanceof IDualInputHatch
             || meta instanceof MTEHatchSolidifier;
+    }
+
+    private static boolean acceptsItems(IMetaTileEntity meta) {
+        // TST's solidifier inherits the item bus and dual-input contracts, but its item slots are molds/circuits.
+        return meta instanceof MTEBasicMachine
+            || (meta instanceof MTEHatchInputBus || meta instanceof IDualInputHatch) && !isTstSolidifier(meta);
+    }
+
+    private static boolean acceptsFluids(IMetaTileEntity meta, ForgeDirection side) {
+        if (meta instanceof IDualInputHatch dual) return dual.supportsFluids();
+        return (meta instanceof MTEBasicMachine || meta instanceof MTEHatchInput)
+            && (side == ForgeDirection.UNKNOWN || meta.isLiquidInput(side));
     }
 
     private static Machine matching(TileEntity target, Machine machine, PatternRecipe recipe, Search search) {
