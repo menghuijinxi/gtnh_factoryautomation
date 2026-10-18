@@ -6,10 +6,16 @@
 
 | 文件 | 服务器 | 客户端 |
 | --- | --- | --- |
-| `build/libs/singleport-http-probe-0.7.32.jar` | 必须安装 | 不安装 |
+| `build/libs/singleport-http-probe-0.7.33.jar` | 必须安装 | 不安装 |
 | `build/libs/factoryautomation-0.9.48-wireless-gui.1.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
 
 停止游戏后替换同 mod 的旧 JAR，保留账号、TLS 配置和存档；直接上传文件，无需压缩包。不要安装 Probe 的 `-dev.jar` 或 Factory Automation 的 `-dev-dev.jar` 开发制品。现有账号继续使用，不增加客户端 URL 配置。
+
+2026-10-18 分页与配方搜索版：HTTP `0.7.33` 将库存、合成任务、接口、机器、样板材料选择、增广样板槽位、配方目录／详情、网络诊断及目录组内分页统一为首尾循环，可显示“第 X / Y 页”，输入页码后按 Enter 或“跳转”直接换页。多页时首页的上一页到末页、末页的下一页到首页；零结果／单页时禁用换页。页码超出范围时限制到有效页，结果减少后自动退回有效页。配方目录和详情顶部、底部都有分页栏，换页回到列表顶部。
+
+配方详情保留“机器”搜索，增加“产物”“原材料”两个输入框；多个非空条件同时满足，空框不限制。产物匹配该配方的任一物品／流体产物（包括副产物），原材料匹配任一输入物品／流体和矿辞候选，支持中文、拼音、注册名及已有描述资料。在“产出配方”和“材料用途”两种方向均可使用，查询范围仍为当前选中物品／流体的配方；修改搜索条件回到第一页，切换方向保留筛选。中文名称与描述沿用当前账号可用的客户端资料。
+
+此次更新只需替换服务器 Probe JAR，重启后重新加载网页；已安装 Factory Automation 的客户端无需为此次补丁更新。保留账号、TLS 与资料缓存。验证与制品记录见本文件末尾“2026-10-18 分页与配方搜索验证”。
 
 2026-10-17 机器详情修复版：HTTP `0.7.32` 修复独立服务端读取机器信息和停机原因时，调用 Minecraft 仅客户端方法而抛出 `EnumChatFormatting.func_110646_a` / `NoSuchMethodError` 的问题。此次补丁只需服务端替换旧 Probe JAR 并重启，然后重新加载网页；已安装 Factory Automation 的客户端无需为此补丁更新。原因、回归和制品记录见 [机器信息面板](Web-Machine-Panel.md)。
 
@@ -331,3 +337,25 @@ GT 导线按目标版本 `MetaPipeEntity.renderInInventory` 的边界生成：�
 ## 0.7.11 / 0.9.28-dev 机器信息面板
 
 新增独立“机器信息”入口及 GT 网页信息覆盖板；通过机器原生接口读取运行状态、进度、能量和原生信息，支持搜索、筛选与自动更新。机器页面不要求 AE 网络。覆盖板的配方、访问规则、模块边界及验证说明见 [机器信息面板与覆盖板](Web-Machine-Panel.md)。本构建同时包含已合入的工具包界面同步和公共中文数字显示修复。
+
+## 2026-10-18 分页与配方搜索验证
+
+HTTP `0.7.33` 的首尾循环、页码显示和指定页跳转使用同一分页组件。库存仍在浏览器已同步的数据内换页，不增加库存请求；其他列表沿用各自接口。配方在服务端先按选中物品／流体、查询方向、机器、产物、原材料组合筛选，再计算总数和分页，避免只搜索当前页。新的 `pagination.js` 已加入正式 HTTP 静态资源白名单，并通过实际 HTTP 路由测试。
+
+Java 25 执行并通过：
+
+```powershell
+./scripts/build.ps1 -Tasks @('spotlessApply','testPortProbe','build','portProbeJar','--offline')
+```
+
+- 主 mod 841 项测试（1 项可选 NECH 集成跳过）、网页服务 110 项测试（5 项外部 C++ 更新器夹具跳过），所有执行项无失败／错误；Spotless、Checkstyle 和发行构建通过。
+- 新增原生 GT 配方回归覆盖机器／产物／原材料同时筛选、副产物、物品和流体、中文／拼音／注册名、矿辞非首个候选、材料用途方向及筛选后总数与分页。
+- `node scripts/test-web-pagination-search.cjs` 验证库存、任务、接口、机器、材料选择、增广样板槽位、配方目录／详情、组内列表和网络诊断的首尾循环与跳转；覆盖 Enter、无效输入、空结果／单页、结果减少、重复会话通知、组合搜索、焦点保持及 1920／1440／390 像素布局。库存翻页未发出额外库存请求。
+- 既有浏览器回归 `test-web-inventory-browser.cjs`、`test-web-layout.cjs`、`test-web-machines.cjs`、`test-web-fluid-recipes.cjs`、`test-web-recipe-categories.cjs`、`test-web-catalog-groups.cjs` 均通过。
+- 发行包 91 个 class 均为 Java 8 字节码（major 52），27 个网页文件与源码逐字节一致，包内版本正确。详细记录、实际请求及页面截图位于 `build/verification/web-pagination-search/`。
+
+| 制品 | 安装位置 | 大小 | SHA-256 |
+| --- | --- | ---: | --- |
+| `build/libs/singleport-http-probe-0.7.33.jar` | 仅服务端 | 963,812 B | `e228dcf2599ef7eeef168e24a57543f8674bd675cef23c03f8b49e662a15cb4c` |
+
+服务器停止后替换旧 Probe JAR，重启并重新加载网页即可。浏览器回归使用独立 API 夹具，实际配方筛选和静态 HTTP 路由另外由 Java 测试验证；本轮未部署线上或运行完整 GTNH 游戏，真实服效果待安装后验收。

@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/v1/catalog/recipes':
             return self.send(dict(recipes=[dict(kind='crafting',width=3,machine='工作台 · 示例配方',inputs=[dict(choices=[dict(i,count='1')]) for i in ITEMS[:9]],outputs=[dict(ITEMS[4],count='1')]),dict(kind='machine',machine='电路组装机 · 示例配方',inputs=[dict(choices=[dict(i,count='2')]) for i in ITEMS[:9]],outputs=[dict(ITEMS[4],count='1')],eut='120',durationTicks=200,fluidInputs=[dict(name='焊锡',amount='144')],fluidOutputs=[])],total=1,indexing=False))
         name='index.html' if path == '/' else path.removeprefix('/webaccount/')
-        if name not in {'index.html','style.css','app.js','login.js','crypto-worker.js','sjcl.js','login-network.png','morphdom.js','d3.js','dagre.js','numbers.js','chain-graph.js','presentations.js','transfers.js','transfers.css','catalog-groups.js','catalog-groups.css','inventory.js','pinyin.tsv'}:
+        if name not in {'index.html','style.css','app.js','login.js','crypto-worker.js','sjcl.js','login-network.png','morphdom.js','d3.js','dagre.js','numbers.js','chain-graph.js','presentations.js','transfers.js','transfers.css','catalog-groups.js','catalog-groups.css','inventory.js','pagination.js','pinyin.tsv'}:
             self.send_error(404);return
         self.send((ASSETS/name).read_bytes(), mimetypes.guess_type(name)[0] or 'application/octet-stream')
     def do_POST(self):

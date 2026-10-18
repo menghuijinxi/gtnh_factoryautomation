@@ -10,7 +10,7 @@
 .catalog-group-title small{font-size:11px;color:var(--muted)}
 .catalog-group-members{padding:8px 0 0 12px;border-left:2px solid var(--line)}
 .catalog-group-pagination{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:8px 0;font-size:11px;color:var(--muted)}
-.catalog-group .catalog-group-pagination button{display:flex;align-items:center;justify-content:center;width:30px;height:30px;min-height:30px;padding:6px;background:#fff;border:1px solid var(--line)}
+.catalog-group .catalog-group-pagination button{display:inline-block;width:auto;min-height:28px;padding:4px 7px;background:#fff;border:1px solid var(--line)}
 .catalog-group-pagination svg{width:16px;height:16px}
 .catalog-group-error{padding:8px;font-size:12px;color:#b84848}
 .transfer-materials .catalog-group-heading{min-height:62px;height:auto;padding:9px 5px;gap:5px}

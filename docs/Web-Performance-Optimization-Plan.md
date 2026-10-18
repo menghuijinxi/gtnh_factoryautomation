@@ -183,3 +183,14 @@ node scripts/test-web-inventory-browser.cjs
 - [x] 发行 `build/libs/singleport-http-probe-0.7.32.jar`，960,721 B，SHA-256 `ff40ff573fc8517980adcf702989fdae1dc6ef1e968375d4825b8eee6b45a1c4`；包内版本、资源、Java 8 字节码与客户端方法引用检查通过。记录在 `build/verification/web-machines-server-0.7.32/final-verification.json`。
 
 此次只需更新服务端 Probe 后重启并刷新网页。未部署线上、运行完整游戏或修改日常实例／存档；实际线上效果仍待部署后验收。详细原因和安装说明见 [机器信息面板](Web-Machine-Panel.md)。
+
+## 2026-10-18 统一分页与配方组合搜索
+
+- [x] 将库存、任务、接口、机器、样板材料选择、增广样板槽位、配方目录／详情、目录组内列表及网络诊断统一接入共用分页组件；支持首尾循环、“第 X / Y 页”、指定页跳转和 Enter，处理空结果／单页及结果减少后的页码回退。配方顶部／底部均提供分页，换页回到列表顶部。
+- [x] 配方详情新增产物和原材料输入框，与机器条件同时筛选；覆盖副产物、物品／流体及矿辞候选，复用已有中文／拼音／注册名和账号资料。服务端在计数与分页前筛选，修改条件回到第一页。
+- [x] 保留会话内库存同步与本地查询机制，浏览器回归确认库存翻页增加的库存请求为 0；重复会话通知不会清除有效分页回调。静态资源白名单与预览夹具均加入新组件。
+- [x] Java 25 完成 Spotless、Checkstyle、测试及发行构建；主 mod 841 项（1 跳过）、网页服务 110 项（5 项外部夹具跳过），所有执行项无失败／错误。新增原生 GT 测试覆盖组合筛选、候选、副产物、流体与筛选后分页。
+- [x] 新增 `test-web-pagination-search.cjs`，并通过库存浏览器、布局、机器、流体配方、配方类别和目录分组回归；桌面与手机分页栏无横向溢出。浏览器使用独立 API 夹具，实际配方和静态资源路由另有 Java 验证。
+- [x] 发行 `build/libs/singleport-http-probe-0.7.33.jar`，963,812 B，SHA-256 `e228dcf2599ef7eeef168e24a57543f8674bd675cef23c03f8b49e662a15cb4c`；91 个 class 为 major 52，27 个网页文件与源码一致。核对记录：`build/verification/web-pagination-search/final-verification.json`。
+
+此次只需服务器替换 Probe 并重启、重新加载网页。完整安装和验证见 [AE-Web-First-Version.md](AE-Web-First-Version.md)。本轮未部署线上、运行完整 GTNH 游戏或修改日常实例／存档。

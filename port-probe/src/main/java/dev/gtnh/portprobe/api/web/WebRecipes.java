@@ -198,7 +198,12 @@ public final class WebRecipes {
         String key = WebJson.text(parameters, "item", "");
         FluidStack selectedFluid = WebCatalog.fluid(key);
         ItemStack selected = selectedFluid == null ? WebCatalog.recipeStack(key) : null;
-        String query = WebJson.text(parameters, "q", "");
+        String query = WebJson.text(parameters, "q", "")
+            .trim();
+        String outputQuery = WebJson.text(parameters, "output", "")
+            .trim();
+        String inputQuery = WebJson.text(parameters, "input", "")
+            .trim();
         boolean uses = "uses".equals(WebJson.text(parameters, "mode", "recipes"));
         int page = WebJson.integer(parameters, "page", 0, 0, 100000), total = 0;
         JsonArray rows = new JsonArray();
@@ -220,8 +225,16 @@ public final class WebRecipes {
             JsonObject machine = entry.machinePresentation();
             if (!query.isEmpty() && !WebSearch.matches(entry.machine(), query)
                 && (machine == null || !WebCatalog.matches(machine, query))) continue;
+            JsonObject description = null;
+            if (!outputQuery.isEmpty() || !inputQuery.isEmpty()) {
+                description = entry.describe();
+                if (!outputQuery.isEmpty() && !matchesResources(description.getAsJsonArray("outputs"), outputQuery)
+                    && !matchesResources(description.getAsJsonArray("fluidOutputs"), outputQuery)) continue;
+                if (!inputQuery.isEmpty() && !matchesResources(description.getAsJsonArray("inputs"), inputQuery)
+                    && !matchesResources(description.getAsJsonArray("fluidInputs"), inputQuery)) continue;
+            }
             if (total++ >= page * 12 && rows.size() < 12) {
-                JsonObject row = entry.describe();
+                JsonObject row = description == null ? entry.describe() : description;
                 row.addProperty("id", recipeIds.get(entry));
                 row.addProperty(
                     "autoPattern",
@@ -239,6 +252,18 @@ public final class WebRecipes {
         result.addProperty("indexing", building);
         result.addProperty("indexed", count);
         return result;
+    }
+
+    private static boolean matchesResources(JsonArray rows, String query) {
+        if (rows == null) return false;
+        for (com.google.gson.JsonElement value : rows) {
+            if (!value.isJsonObject()) continue;
+            JsonObject row = value.getAsJsonObject();
+            if (row.has("choices")) {
+                if (matchesResources(row.getAsJsonArray("choices"), query)) return true;
+            } else if (WebCatalog.matches(row, query)) return true;
+        }
+        return false;
     }
 
     private static boolean uses(Entry entry, ItemStack item, FluidStack fluid) {

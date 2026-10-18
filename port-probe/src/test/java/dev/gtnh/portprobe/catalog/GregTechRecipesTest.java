@@ -337,6 +337,125 @@ public class GregTechRecipesTest {
     }
 
     @Test
+    public void recipeFiltersCombineMachineProductsAndIngredientsBeforePagination() throws Exception {
+        ItemStack product = item().setStackDisplayName("铜板"), byproduct = item().setStackDisplayName("铁粉");
+        ItemStack copper = item().setStackDisplayName("铜锭"), tin = item().setStackDisplayName("锡锭");
+        FluidStack gas = fluid("filter_hydrogen", 1000), liquid = fluid("filter_water", 144);
+        List<GTRecipe> recipes = new ArrayList<>();
+        for (int i = 0; i < 15; i++) {
+            GTRecipe recipe = recipe(new ItemStack[] { product, byproduct }, new FluidStack[] { liquid });
+            recipe.mInputs = new ItemStack[] { i < 14 ? copper : tin };
+            recipe.mFluidInputs = new FluidStack[] { gas };
+            recipes.add(recipe);
+        }
+        index(recipes);
+        JsonObject params = new JsonObject();
+        params.addProperty("item", WebCatalog.key(product));
+        params.addProperty("q", "web_fluid_fixture");
+        params.addProperty("output", "tiefen");
+        params.addProperty("input", "tongding");
+        params.addProperty("page", 1);
+        JsonObject result = WebRecipes.query(params);
+        assertEquals(
+            14,
+            result.get("total")
+                .getAsInt());
+        assertEquals(
+            2,
+            result.getAsJsonArray("recipes")
+                .size());
+        params.addProperty("page", 0);
+        params.addProperty("output", "filter_water");
+        params.addProperty("input", "filter_hydrogen");
+        assertEquals(
+            15,
+            WebRecipes.query(params)
+                .get("total")
+                .getAsInt());
+        params.addProperty("output", "不存在的产物");
+        assertEquals(
+            0,
+            WebRecipes.query(params)
+                .get("total")
+                .getAsInt());
+        params.addProperty("output", "铜板");
+        params.addProperty("input", "锡锭");
+        assertEquals(
+            1,
+            WebRecipes.query(params)
+                .get("total")
+                .getAsInt());
+        params.addProperty("mode", "uses");
+        params.addProperty("item", WebCatalog.key(tin));
+        assertEquals(
+            1,
+            WebRecipes.query(params)
+                .get("total")
+                .getAsInt());
+        params.addProperty("q", "不存在的机器");
+        assertEquals(
+            0,
+            WebRecipes.query(params)
+                .get("total")
+                .getAsInt());
+        params.addProperty("q", "");
+        params.addProperty("input", "  ");
+        params.addProperty("output", " ");
+        assertEquals(
+            1,
+            WebRecipes.query(params)
+                .get("total")
+                .getAsInt());
+    }
+
+    @Test
+    public void recipeIngredientSearchChecksEveryOreDictionaryAlternative() throws Exception {
+        ItemStack product = item().setStackDisplayName("合金板"), first = item().setStackDisplayName("铜锭");
+        ItemStack second = item().setStackDisplayName("黄铜锭");
+        WebRecipes.register(() -> Collections.<WebRecipes.Entry>singletonList(new WebRecipes.Entry() {
+
+            public ItemStack output() {
+                return product;
+            }
+
+            public Object[] itemInputs() {
+                return new Object[] { Arrays.asList(first, second) };
+            }
+
+            public String machine() {
+                return "工作台";
+            }
+
+            public JsonObject describe() {
+                JsonObject row = new JsonObject();
+                row.addProperty("machine", machine());
+                row.add("inputs", WebRecipes.ingredients(itemInputs()));
+                JsonArray outputs = new JsonArray();
+                outputs.add(WebCatalog.describe(product, 1));
+                row.add("outputs", outputs);
+                return row;
+            }
+        })
+            .iterator());
+        WebRecipes.start();
+        for (int i = 0; i < 20; i++) WebRecipes.tick();
+        JsonObject params = new JsonObject();
+        params.addProperty("item", WebCatalog.key(product));
+        params.addProperty("input", "huangtong");
+        assertEquals(
+            1,
+            WebRecipes.query(params)
+                .get("total")
+                .getAsInt());
+        params.addProperty("input", "不存在的原料");
+        assertEquals(
+            0,
+            WebRecipes.query(params)
+                .get("total")
+                .getAsInt());
+    }
+
+    @Test
     public void fluidRecipesKeepMachineFilteringPaginationAndIndexLifecycle() throws Exception {
         FluidStack product = fluid("pages", 1);
         List<GTRecipe> recipes = new ArrayList<>();

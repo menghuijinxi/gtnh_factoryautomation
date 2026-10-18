@@ -320,6 +320,8 @@ public class WebAuthTest {
             assertTrue(page.contains("/webaccount/transfers.js"));
             assertTrue(page.contains("/webaccount/transfers.css"));
             assertTrue(page.contains("/webaccount/catalog-groups.js"));
+            assertTrue(page.contains("/webaccount/pagination.js"));
+            assertTrue(request(tls, port, "GET", "/webaccount/pagination.js", "", "").contains("window.webPagination"));
             assertTrue(page.contains("/webaccount/catalog-groups.css"));
             assertTrue(
                 request(tls, port, "GET", "/webaccount/catalog-groups.js", "", "").contains("window.webCatalogGroups"));

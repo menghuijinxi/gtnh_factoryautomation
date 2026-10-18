@@ -979,3 +979,30 @@ input[type=checkbox]{accent-color:#1b8793;width:19px;height:19px;vertical-align:
 .recipe-auto-amount input{width:100%;min-width:0;padding:8px 9px;line-height:1.4;font-size:14px;color:var(--text)}
 .recipe-auto-controls>button{flex:none;white-space:nowrap}
 @media(max-width:600px){.recipe-auto-controls{width:100%}.recipe-auto-controls>button{width:auto;flex:1;min-width:0}.recipe-auto-amount{flex-basis:105px}}
+
+/* Shared pagination keeps long lists navigable at either end and on narrow panels. */
+.pagination[data-pagination]{flex-wrap:wrap;gap:8px;min-width:0}
+.pagination[data-pagination]>.pagination-controls{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;max-width:100%}
+.pagination-position{white-space:nowrap;font-variant-numeric:tabular-nums}
+.pagination-jump{display:inline-flex;align-items:center;gap:4px;margin:0;font-weight:400;white-space:nowrap}
+.pagination-jump input{width:58px;min-width:0;padding:5px 6px;text-align:center;font-size:12px}
+.pagination[data-pagination] button{white-space:nowrap}
+.catalog-group .catalog-group-pagination button{width:auto;height:auto;min-height:28px;padding:4px 7px;display:inline-block}
+.transfer-pagination[data-pagination]{margin-top:8px;font-size:11px}
+.transfer-pagination .pagination-controls{justify-content:flex-start}
+.transfer-pagination .pagination-jump input{width:44px}
+.pattern-paging[data-pagination]{margin:0 0 10px}
+.pattern-paging[data-pagination] .pagination-controls{justify-content:flex-start;gap:4px}
+.pattern-paging[data-pagination] button{min-width:0;padding:4px 6px}
+.pattern-paging .pagination-jump input{width:32px;padding:3px}
+.inventory-toolbar{flex-wrap:wrap}
+.inventory-toolbar .pagination[data-pagination]{margin-left:auto}
+.inventory-toolbar .pagination-summary{max-width:none}
+.recipe-search-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.recipe-search-fields label{margin:0;font-size:13px;color:var(--muted)}
+.recipe-search-fields input{display:block;width:100%;margin-top:5px;font-weight:400;font-size:14px}
+.recipe-search-hint{margin:8px 0 0}
+#recipe-results{min-width:0;scroll-margin-top:16px}
+#recipe-results>.pagination{margin:14px 0}
+@media(max-width:1100px){.recipe-search-fields{grid-template-columns:minmax(0,1fr)}.recipe-search-fields label{display:flex;align-items:center;gap:10px}.recipe-search-fields input{flex:1;min-width:0;margin:0}.recipe-search-fields{gap:8px}}
+@media(max-width:600px){.pagination[data-pagination]{justify-content:flex-start}.pagination[data-pagination]>.pagination-controls{justify-content:flex-start;gap:5px}.pagination-jump input{width:46px}.inventory-toolbar .pagination[data-pagination]{margin-left:0}.recipe-search-fields input{font-size:13px}.pattern-paging[data-pagination] .pagination-controls{max-width:180px}}

@@ -23,7 +23,7 @@ window.webCatalogGroups = (() => {
           if(!ctx.current())return '';
           ctx.remember?.(result.items);
           const current=state.open.get(group.id) || 0;
-          members=`<div class="catalog-group-members ${ctx.grid?'inventory':''}">${result.items.map(ctx.item).join('') || '<p class="muted small">暂无匹配成员</p>'}</div><div class="catalog-group-pagination"><button ${attrs} data-catalog-page="${current-1}" ${current?'':'disabled'} aria-label="组内上一页" title="组内上一页">${glyph('previous')}</button><span>${current+1} / ${Math.max(1,Math.ceil(result.total/ctx.limit))}</span><button ${attrs} data-catalog-page="${current+1}" ${(current+1)*ctx.limit>=result.total?'disabled':''} aria-label="组内下一页" title="组内下一页">${glyph('next')}</button></div>`;
+          members=`<div class="catalog-group-members ${ctx.grid?'inventory':''}">${result.items.map(ctx.item).join('') || '<p class="muted small">暂无匹配成员</p>'}</div>${window.webPagination.render({key:'group:'+scope+':'+group.id,total:result.total,size:ctx.limit,page:current,className:'catalog-group-pagination',compact:true,previousLabel:'组内上一页',nextLabel:'组内下一页',current:ctx.current,change:async target=>{state.open.set(group.id,target);await state.ctx.refresh();}})}`;
         } catch(error) {
           if(error.name==='AbortError')throw error;
           members=`<p class="catalog-group-error" role="status">${esc(error.message)}</p><button ${attrs} data-catalog-retry title="重新读取">重新读取</button>`;
