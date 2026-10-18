@@ -6,10 +6,12 @@
 
 | 文件 | 服务器 | 客户端 |
 | --- | --- | --- |
-| `build/libs/singleport-http-probe-0.7.31.jar` | 必须安装 | 不安装 |
+| `build/libs/singleport-http-probe-0.7.32.jar` | 必须安装 | 不安装 |
 | `build/libs/factoryautomation-0.9.48-wireless-gui.1.jar` | 必须安装 | 必须安装，可使用现有更新 EXE 同步 |
 
 停止游戏后替换同 mod 的旧 JAR，保留账号、TLS 配置和存档；直接上传文件，无需压缩包。不要安装 Probe 的 `-dev.jar` 或 Factory Automation 的 `-dev-dev.jar` 开发制品。现有账号继续使用，不增加客户端 URL 配置。
+
+2026-10-17 机器详情修复版：HTTP `0.7.32` 修复独立服务端读取机器信息和停机原因时，调用 Minecraft 仅客户端方法而抛出 `EnumChatFormatting.func_110646_a` / `NoSuchMethodError` 的问题。此次补丁只需服务端替换旧 Probe JAR 并重启，然后重新加载网页；已安装 Factory Automation 的客户端无需为此补丁更新。原因、回归和制品记录见 [机器信息面板](Web-Machine-Panel.md)。
 
 2026-10-17 自动样板倍数版：配方查询的“自动创建样板”按钮右侧增加“倍数”，默认 1；填写 64 即创建原配方 64 倍的加工样板，原料、流体和全部确定产物同步放大，不消耗的电路与模具不放大。工作台和奥术配方固定为 1 倍。倍数必须为正整数，超出样板数量上限时整次拒绝，不扣取空白样板。
 

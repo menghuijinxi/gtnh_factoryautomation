@@ -1,6 +1,6 @@
 # 机器信息面板与网页信息覆盖板
 
-版本：Factory Automation `0.9.28-dev`、更新服务 `singleport-http-probe-0.7.11.jar`。目标为 GTNH `2.9.0-RC-1`、GregTech `5.09.54.183`。
+当前安装版本：Factory Automation `0.9.48-wireless-gui.1`、更新服务 `singleport-http-probe-0.7.32.jar`。面板最初在 `0.9.28-dev` / `0.7.11` 实现。目标为 GTNH `2.9.0-RC-1`、GregTech `5.09.54.183`。
 
 ## 安装和使用
 
@@ -43,3 +43,17 @@ Factory Automation 负责物品、配方、GT 覆盖板注册和持久化安装�
 单元测试覆盖原生信息读取、整数精度、无配方时隐藏进度、状态筛选、拼音／坐标搜索、分页、团队变化、关闭展示、卸载、覆盖板替换、设备 UUID 冲突、队列会话重新验证、只读动作拒绝、NBT 和蓝图身份。
 
 `scripts/test-web-machines.cjs` 使用独立 localhost 示例验证页面自动更新、搜索、筛选、分页、信息转义、详情滚动和焦点保持、权限丢失后的清空、无 AE 网络时的导航，以及桌面、4K、手机布局。此测试不访问真实游戏存档；真实整合包中的安装及机器信息仍需游戏联调。
+
+## 2026-10-17 独立服务端详情读取修复
+
+用户日志中 `/api/v1/devices/{id}/views/state` 每四秒抛出 `NoSuchMethodError: EnumChatFormatting.func_110646_a(String)`，网页机器卡片可见，详情读取提示服务暂时不可用。故障位于原生信息去除格式代码的路径；停机原因使用了同一方法，也会触发。
+
+本地 Minecraft 1.7.10 源码确认 `EnumChatFormatting.getTextWithoutFormattingCodes` 标为 `@SideOnly(Side.CLIENT)`，Forge 在独立服务端移除该方法。普通测试使用合并的客户端／服务端类，因此此前没有复现。此次改为 Java 标准正则清理，沿用原生大小写无关的 `§[0-9A-FK-OR]` 规则与 null 行为，两处调用均不再依赖该客户端方法；GT 信息解码、纯文本输出和原有行数／长度限制保持原行为。
+
+新增两个隔离加载器回归，真实移除该 Minecraft 方法后调用机器适配器，分别验证运行中机器的原生信息与故障停机原因。修复前两个测试均以相同 `NoSuchMethodError` 失败，修复后机器模块 7 项测试全部通过，并验证大小写格式、空行、null、非格式字符和 HTML 文本内容。
+
+Java 25 执行 `scripts/build.ps1 -Tasks @('spotlessCheck','test','testPortProbe','build','portProbeJar','--offline')` 通过，Spotless、Checkstyle 和发行构建通过。主 mod 841 项（1 跳过）、网页服务 108 项（5 项外部 C++ 更新器夹具跳过），所有执行项无失败／错误。使用随应用附带的 Node 包路径执行 `node scripts/test-web-machines.cjs` 通过，覆盖搜索、筛选、分页、动态详情、转义、权限和桌面／4K／手机布局。
+
+发行制品：`build/libs/singleport-http-probe-0.7.32.jar`，960,721 B，SHA-256：`ff40ff573fc8517980adcf702989fdae1dc6ef1e968375d4825b8eee6b45a1c4`。包内版本正确，91 个 class 均为 Java 8 字节码（major 52），27 个资源文件与源码逐字节一致；机器适配器字节码中已无该 Minecraft 方法引用。详细记录与修复前后 XML：`build/verification/web-machines-server-0.7.32/`。
+
+安装此次补丁只需停止服务器，移除旧 Probe JAR，放入上述发行 JAR，再启动服务器并重新加载网页。客户端无需为此次补丁更新。未替换生产 JAR、重启线上服务器或运行完整 GTNH 游戏，未访问／修改日常存档；实际部署后的机器详情仍需线上验收。

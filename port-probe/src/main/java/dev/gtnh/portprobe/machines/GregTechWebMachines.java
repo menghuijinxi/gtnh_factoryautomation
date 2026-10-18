@@ -6,10 +6,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.EnumChatFormatting;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidTankInfo;
 
@@ -33,6 +33,7 @@ import gregtech.api.interfaces.tileentity.IMachineProgress;
 public final class GregTechWebMachines implements WebDeviceProvider {
 
     public static final String TYPE = "gregtech:machine";
+    private static final Pattern FORMATTING_CODES = Pattern.compile("(?i)§[0-9A-FK-OR]");
     private static final Map<String, Attachment> attachments = new LinkedHashMap<>();
 
     public static void register() {
@@ -186,7 +187,7 @@ public final class GregTechWebMachines implements WebDeviceProvider {
             if (tile instanceof IMachineProgress && ((IMachineProgress) tile).wasShutdown()) {
                 gregtech.api.util.shutdown.ShutDownReason reason = ((IMachineProgress) tile).getLastShutDownReason();
                 if (reason != null) {
-                    String text = EnumChatFormatting.getTextWithoutFormattingCodes(reason.getDisplayString());
+                    String text = plainText(reason.getDisplayString());
                     if (text != null && !text.trim()
                         .isEmpty()) data.addProperty("shutdownReason", text);
                 }
@@ -198,7 +199,7 @@ public final class GregTechWebMachines implements WebDeviceProvider {
             }
             for (String line : nativeInfo) {
                 if (line == null || info.size() >= 64) continue;
-                String text = EnumChatFormatting.getTextWithoutFormattingCodes(IGregTechDeviceInformation.decode(line));
+                String text = plainText(IGregTechDeviceInformation.decode(line));
                 if (text != null && !text.trim()
                     .isEmpty())
                     info.add(new com.google.gson.JsonPrimitive(text.substring(0, Math.min(2000, text.length()))));
@@ -230,6 +231,13 @@ public final class GregTechWebMachines implements WebDeviceProvider {
         }
         data.add("fluids", fluids);
         return data;
+    }
+
+    private static String plainText(String text) {
+        // EnumChatFormatting's stripping helper is @SideOnly(CLIENT) in Minecraft 1.7.10.
+        return text == null ? null
+            : FORMATTING_CODES.matcher(text)
+                .replaceAll("");
     }
 
     @Override

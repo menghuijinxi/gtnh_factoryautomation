@@ -174,3 +174,12 @@ node scripts/test-web-inventory-browser.cjs
 ### 同日统一发行补充
 
 共享输入仓修复与上述库存修复已在主目录统一构建为 Factory Automation `0.9.44-auto-pattern.1`，HTTP 保持 `0.7.28`，其发行包哈希与上表一致。完整构建、两种原生仓室探针、库存恢复和一万行 Node 回归通过；主 mod 818 项（1 跳过）、网页服务 105 项（5 跳过）均无失败。包内已确认保留 `through`、`presentationThrough`、批次控制及原网页资源，版本与字节码核对见 `build/verification/auto-pattern-0.9.44/final-verification.json`。
+
+## 2026-10-17 机器详情独立服务端兼容补丁
+
+- [x] 用户日志定位到机器详情清理颜色代码时调用仅客户端的 `EnumChatFormatting.getTextWithoutFormattingCodes`，独立服务端缺少该方法（SRG 名 `func_110646_a`），导致每四秒轮询返回 503。
+- [x] 机器原生信息与停机原因均改用 Java 标准正则，保持原生格式清理规则；隔离加载器移除原方法，修复前两项回归复现 `NoSuchMethodError`，修复后通过。
+- [x] Java 25 全量相关构建、Spotless、Checkstyle、主 mod 841 项（1 跳过）及网页服务 108 项（5 项外部夹具跳过）验证通过；机器面板浏览器回归通过，所有执行项无失败／错误。
+- [x] 发行 `build/libs/singleport-http-probe-0.7.32.jar`，960,721 B，SHA-256 `ff40ff573fc8517980adcf702989fdae1dc6ef1e968375d4825b8eee6b45a1c4`；包内版本、资源、Java 8 字节码与客户端方法引用检查通过。记录在 `build/verification/web-machines-server-0.7.32/final-verification.json`。
+
+此次只需更新服务端 Probe 后重启并刷新网页。未部署线上、运行完整游戏或修改日常实例／存档；实际线上效果仍待部署后验收。详细原因和安装说明见 [机器信息面板](Web-Machine-Panel.md)。

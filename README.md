@@ -1,5 +1,7 @@
 # GTNH 工厂自动化 Mod
 
+HTTP `0.7.32`：修复机器信息详情调用 Minecraft 仅客户端的颜色代码清理方法、导致独立服务器反复返回读取失败的问题。服务端替换 Probe JAR 并重启即可使用；安装与验证见 [机器信息面板](docs/Web-Machine-Panel.md)。
+
 `0.9.48-wireless-gui.1`：无线 GT 总线、仓室、样板输入设备及装配线专用部件统一使用与无线 ME 接口相同的“编号网络”文字按钮；登记按钮区域让 NEI 避让，修复编号编辑入口被物品列表遮挡。HTTP 服务继续使用 `0.7.31`。说明与验证见 [无线设备](docs/Wireless-AE-Devices.md)。
 
 `0.9.47-pattern-multiplier.1` / HTTP `0.7.31`：配方查询的“自动创建样板”按钮右侧增加倍数输入，默认 1；按填写的正整数倍数同步放大全部原料与确定产物，支持流体，保留电路／模具等不消耗配置。包含接口样板编辑与共享仓修复。安装与验证见 [网页接口](docs/AE-Web-First-Version.md) 和 [自动样板](docs/AE-Auto-Pattern.md)。

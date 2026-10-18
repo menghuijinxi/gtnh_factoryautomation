@@ -2,9 +2,13 @@ package dev.gtnh.portprobe.machines;
 
 import static org.junit.Assert.*;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -21,9 +25,15 @@ import net.minecraftforge.common.util.ForgeDirection;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 import com.google.gson.JsonObject;
 
+import dev.gtnh.portprobe.api.web.WebDeviceProvider;
 import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebPlatform;
 import dev.gtnh.portprobe.api.web.WebUser;
@@ -105,6 +115,108 @@ public class GregTechWebMachinesTest {
             provider.view(user, "machine", "state", new JsonObject())
                 .get("shutdownReason")
                 .getAsString());
+    }
+
+    @Test
+    public void dedicatedServerReadsNativeInformationWithoutClientFormattingMethod() throws Exception {
+        fixture.metrics = Arrays.asList("§0§A§l原生信息：维护正常§R", null, "§b§r", "<script>native</script>", "保留§x与末尾§");
+        JsonObject data = serverProvider().view(user, "machine", "state", new JsonObject());
+        assertEquals(
+            "running",
+            data.get("status")
+                .getAsString());
+        assertEquals(
+            3,
+            data.getAsJsonArray("info")
+                .size());
+        assertEquals(
+            "原生信息：维护正常",
+            data.getAsJsonArray("info")
+                .get(0)
+                .getAsString());
+        assertEquals(
+            "<script>native</script>",
+            data.getAsJsonArray("info")
+                .get(1)
+                .getAsString());
+        assertEquals(
+            "保留§x与末尾§",
+            data.getAsJsonArray("info")
+                .get(2)
+                .getAsString());
+        assertFalse(data.has("infoUnavailable"));
+    }
+
+    @Test
+    public void dedicatedServerReadsShutdownReasonWithoutClientFormattingMethod() throws Exception {
+        fixture.shutdown = true;
+        fixture.shutdownReason = "§C§L缺少能量§r";
+        fixture.metrics = Collections.emptyList();
+        WebDeviceProvider server = serverProvider();
+        JsonObject data = server.view(user, "machine", "state", new JsonObject());
+        assertEquals(
+            "shutdown",
+            data.get("status")
+                .getAsString());
+        assertEquals(
+            "缺少能量",
+            data.get("shutdownReason")
+                .getAsString());
+        assertFalse(data.has("infoUnavailable"));
+        fixture.shutdownReason = null;
+        assertFalse(
+            server.view(user, "machine", "state", new JsonObject())
+                .has("shutdownReason"));
+    }
+
+    private WebDeviceProvider serverProvider() throws Exception {
+        String adapter = GregTechWebMachines.class.getName();
+        String formatting = "net.minecraft.util.EnumChatFormatting";
+        ClassLoader server = new ClassLoader(getClass().getClassLoader()) {
+
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (!name.equals(adapter) && !name.startsWith(adapter + "$") && !name.equals(formatting))
+                    return super.loadClass(name, resolve);
+                Class<?> loaded = findLoadedClass(name);
+                if (loaded == null) {
+                    try (InputStream input = getResourceAsStream(name.replace('.', '/') + ".class")) {
+                        if (input == null) throw new ClassNotFoundException(name);
+                        ClassWriter writer = new ClassWriter(0);
+                        new ClassReader(input).accept(new ClassVisitor(Opcodes.ASM5, writer) {
+
+                            @Override
+                            public MethodVisitor visitMethod(int access, String method, String descriptor,
+                                String signature, String[] exceptions) {
+                                // Forge strips this @SideOnly(CLIENT) method on a dedicated server.
+                                if (name.equals(formatting) && method.equals("getTextWithoutFormattingCodes"))
+                                    return null;
+                                return super.visitMethod(access, method, descriptor, signature, exceptions);
+                            }
+                        }, 0);
+                        byte[] bytes = writer.toByteArray();
+                        loaded = defineClass(name, bytes, 0, bytes.length);
+                    } catch (IOException failure) {
+                        throw new ClassNotFoundException(name, failure);
+                    }
+                }
+                if (resolve) resolveClass(loaded);
+                return loaded;
+            }
+        };
+        assertThrows(
+            NoSuchMethodException.class,
+            () -> server.loadClass(formatting)
+                .getDeclaredMethod("getTextWithoutFormattingCodes", String.class));
+        Class<?> type = server.loadClass(adapter);
+        WebDeviceProvider provider = (WebDeviceProvider) type.getDeclaredConstructor()
+            .newInstance();
+        type.getMethod("bridge", String.class, Object.class)
+            .invoke(
+                null,
+                "attach",
+                new Object[] { "machine", owner, "", fixture.tile, ForgeDirection.NORTH, fixture.cover, true, "" });
+        return provider;
     }
 
     @Test
@@ -273,6 +385,8 @@ public class GregTechWebMachinesTest {
         final IGregTechTileEntity tile;
         boolean running = true, allowed = true, shutdown;
         int duration = 100;
+        List<String> metrics = Arrays.asList("§a原生信息：维护正常§r", "<script>native</script>");
+        String shutdownReason = "缺少能量";
 
         Fixture() throws Exception {
             world = allocate(TestWorld.class);
@@ -287,7 +401,7 @@ public class GregTechWebMachinesTest {
                 (proxy, method, args) -> switch (method.getName()) {
                 case "getMetaName" -> "反应釜";
                 case "getStackForm", "getTankInfo" -> null;
-                case "reportMetrics" -> Arrays.asList("§a原生信息：维护正常§r", "<script>native</script>");
+                case "reportMetrics" -> metrics;
                 default -> throw new AssertionError(method.getName());
                 });
             tile = (IGregTechTileEntity) Proxy.newProxyInstance(
@@ -308,7 +422,7 @@ public class GregTechWebMachinesTest {
                     gregtech.api.util.shutdown.ShutDownReason.class.getClassLoader(),
                     new Class<?>[] { gregtech.api.util.shutdown.ShutDownReason.class },
                     (object, called, arguments) -> called.getName()
-                        .equals("getDisplayString") ? "缺少能量" : null);
+                        .equals("getDisplayString") ? shutdownReason : null);
                 case "getProgress" -> 40;
                 case "getMaxProgress" -> duration;
                 case "getStoredEU" -> 12234L;
