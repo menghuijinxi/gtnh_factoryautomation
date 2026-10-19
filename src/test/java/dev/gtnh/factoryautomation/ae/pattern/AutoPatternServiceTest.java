@@ -355,6 +355,68 @@ public class AutoPatternServiceTest {
         encodeNative(recipe);
     }
 
+    @Test
+    public void editedTerminalDraftKeepsGhostAmountsFluidsCatalystsAndNativeFlags() throws Exception {
+        ItemStack material = ToolBagTestItems.ordinary(2), catalyst = ToolBagTestItems.ordinary(0),
+            output = ToolBagTestItems.ordinary(1);
+        GTRecipe raw = nativeRecipe(
+            new ItemStack[] { material, catalyst },
+            new ItemStack[] { output },
+            new int[] { 10000 });
+        PatternRecipe recipe = machine(raw, output);
+        IAEStack<?> input = AEItemStack.create(material)
+            .setStackSize(7);
+        IAEStack<?> fluid = AEFluidStack.create(new FluidStack(FluidRegistry.WATER, 1000));
+        IAEStack<?> product = AEItemStack.create(output)
+            .setStackSize(3);
+        recipe.withDraft(new IAEStack<?>[] { null, input, fluid }, new IAEStack<?>[] { product, null })
+            .withMultiplier(4);
+        input.setStackSize(99);
+        product.setStackSize(99);
+        recipe.substitute = true;
+        recipe.beSubstitute = false;
+        recipe.terminalReference = new NBTTagCompound();
+        recipe.terminalReference.setString("map", "fixture-machine");
+        recipe.prepare(Collections.emptyList());
+        assertEquals(2, recipe.inputs.length);
+        assertEquals(28, recipe.inputs[0].getStackSize());
+        assertEquals(4000, recipe.inputs[1].getStackSize());
+        assertEquals(12, recipe.outputs[0].getStackSize());
+        assertEquals(1, recipe.catalysts.size());
+        assertEquals(2, raw.mInputs[0].stackSize);
+        ItemStack encoded = encodeNative(recipe);
+        assertTrue(
+            encoded.getTagCompound()
+                .getBoolean("substitute"));
+        assertFalse(
+            encoded.getTagCompound()
+                .getBoolean("beSubstitute"));
+        assertEquals(
+            recipe.terminalReference,
+            encoded.getTagCompound()
+                .getCompoundTag("faRecipe"));
+        ItemStack withoutOrigin = encoded.copy();
+        withoutOrigin.getTagCompound()
+            .removeTag("faRecipe");
+        assertTrue(
+            "Origin hints must not charge for a duplicate native pattern",
+            AutoPatternService.samePattern(encoded, withoutOrigin));
+    }
+
+    @Test
+    public void terminalDraftCannotSendAnEmptyRecipeOrRemoveItsOriginalOutput() throws Exception {
+        ItemStack input = ToolBagTestItems.ordinary(1), output = ToolBagTestItems.ordinary(1),
+            other = ToolBagTestItems.ordinary(1);
+        GTRecipe raw = nativeRecipe(new ItemStack[] { input }, new ItemStack[] { output }, new int[] { 10000 });
+        PatternRecipe missing = machine(raw, output).withDraft(
+            new IAEStack<?>[] { AEItemStack.create(input) },
+            new IAEStack<?>[] { AEItemStack.create(other) });
+        failure("recipe_output_changed", () -> missing.prepare(Collections.emptyList()));
+        PatternRecipe empty = machine(raw, output)
+            .withDraft(new IAEStack<?>[0], new IAEStack<?>[] { AEItemStack.create(output) });
+        failure("recipe_output_changed", () -> empty.prepare(Collections.emptyList()));
+    }
+
     static ItemStack encodeNative(PatternRecipe recipe) throws Exception {
         // Only bootstrap definitions; terminal encoding, NBT and pattern decoding are the pinned AE implementation.
         java.util.Map<String, ItemStack> definitions = appeng.core.Api.ITEM_DEFINITIONS;

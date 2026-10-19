@@ -305,6 +305,7 @@ public class AeWebPatternAmountsTest {
             new Class<?>[] { IInterfaceViewable.class },
             (proxy, method, args) -> switch (method.getName()) {
             case "getPatterns" -> inventory;
+            case "numSlots" -> inventory.getSizeInventory();
             case "getTileEntity" -> tile;
             default -> throw new AssertionError(method.getName());
             });

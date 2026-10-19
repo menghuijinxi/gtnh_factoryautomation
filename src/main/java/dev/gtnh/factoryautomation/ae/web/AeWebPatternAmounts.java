@@ -1,16 +1,11 @@
 package dev.gtnh.factoryautomation.ae.web;
 
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 
 import com.google.gson.JsonObject;
 
-import appeng.api.AEApi;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEStack;
-import appeng.items.misc.ItemEncodedUltimatePattern;
-import dev.gtnh.factoryautomation.ae.pattern.PatternAmounts;
 import dev.gtnh.factoryautomation.ae.pattern.PatternRecipe;
 import dev.gtnh.portprobe.api.web.WebFailure;
 import dev.gtnh.portprobe.api.web.WebJson;
@@ -43,36 +38,11 @@ final class AeWebPatternAmounts {
             default:
                 throw new WebFailure(400, "invalid_request");
         }
-        if (java.util.Arrays.stream(outputs)
-            .noneMatch(stack -> stack != null && stack.getStackSize() > 0))
-            throw new WebFailure(400, "invalid_pattern_amount");
-        NBTTagList inputs = scaled(details.getAEInputs(), numerator, denominator);
-        NBTTagList result = scaled(outputs, numerator, denominator);
-        // Ultimate patterns are AE's native representation for all resource types and long quantities.
-        ItemStack resized = original.getItem() instanceof ItemEncodedUltimatePattern ? original.copy()
-            : AEApi.instance()
-                .definitions()
-                .items()
-                .encodedUltimatePattern()
-                .maybeStack(1)
-                .orNull();
-        if (resized == null || original.getTagCompound() == null) throw new WebFailure(409, "invalid_pattern");
-        NBTTagCompound tag = (NBTTagCompound) original.getTagCompound()
-            .copy();
-        tag.setTag("in", inputs);
-        tag.setTag("out", result);
-        resized.setTagCompound(tag);
-        return resized;
-    }
-
-    private static NBTTagList scaled(IAEStack<?>[] stacks, long numerator, long denominator) {
-        NBTTagList tags = new NBTTagList();
         try {
-            for (IAEStack<?> stack : PatternAmounts.scale(stacks, numerator, denominator))
-                tags.appendTag(stack == null ? new NBTTagCompound() : stack.toNBTGeneric());
+            return dev.gtnh.factoryautomation.ae.pattern.PatternEditing
+                .scale(original, details, numerator, denominator);
         } catch (PatternRecipe.Failure failure) {
             throw new WebFailure(400, failure.code);
         }
-        return tags;
     }
 }

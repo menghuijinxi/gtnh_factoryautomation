@@ -194,3 +194,18 @@ node scripts/test-web-inventory-browser.cjs
 - [x] 发行 `build/libs/singleport-http-probe-0.7.33.jar`，963,812 B，SHA-256 `e228dcf2599ef7eeef168e24a57543f8674bd675cef23c03f8b49e662a15cb4c`；91 个 class 为 major 52，27 个网页文件与源码一致。核对记录：`build/verification/web-pagination-search/final-verification.json`。
 
 此次只需服务器替换 Probe 并重启、重新加载网页。完整安装和验证见 [AE-Web-First-Version.md](AE-Web-First-Version.md)。本轮未部署线上、运行完整 GTNH 游戏或修改日常实例／存档。
+
+## 2026-10-19 游戏工厂终端共用样板服务回归
+
+- [x] 新增[工厂终端方块和无线版](AE-Factory-Terminal.md)，自动发送继续调用既有 `AutoPatternService`，读取玩家编辑后的原料、产物和倍数，保留机器匹配、付款、扩容和去重规则。
+- [x] 网页与游戏接口数量编辑统一使用 `PatternEditing`：精确缩放物品／流体、比较原槽位、原生解码及槽位校验、写入检查和失败回滚。网页入口仍执行既有账号、网络和 AE 权限校验。
+- [x] Java 25 完成 Spotless、Checkstyle、测试和发行构建：主 mod 850 项（1 跳过），网页服务 110 项（5 项外部夹具跳过），执行项无失败／错误。原生接口回归覆盖静默拒写后保留原样板。
+- [x] `test-web-interface-patterns.cjs` 与 `test-web-auto-pattern.cjs` 浏览器回归通过，覆盖整数极值、流体、旧槽位、重复点击、权限、倍率、容量卡提示及桌面／4K／手机布局。
+
+主 mod 为 `0.9.50-factory-terminal.1`，HTTP 保持 `0.7.33`。新游戏界面通过 AE 原生容器通信，无需网页服务；本轮未部署线上或修改日常游戏实例／存档。制品核对见 `build/verification/factory-terminal/final-verification.json`，游戏验证另见工厂终端说明。
+
+### 同日游戏终端界面修正
+
+- [x] 主 mod `0.9.51-native-terminal-ui.1` 按通用无线终端方式使用原生左侧图标切页，机器条件、倍率和发送嵌入样板主框；接口详情使用灰色对话框。网页资源及 HTTP `0.7.33` 发行包未变化。
+- [x] Java 25 完整构建、Spotless、Checkstyle、主 mod 850 项（1 跳过）与网页服务 110 项（5 跳过）均无失败；独立 GTNH 客户端／集成服务器 195 项检查通过，包含真实图标按钮、NEI、倍率发送、接口编辑及窗口缩放布局。
+- [x] 实机包与发行包一致，425 个 class 均为 major 52，临时测试 JAR 和配置已恢复。记录与截图见 `build/verification/native-terminal-ui/final-verification.json` 及[工厂终端说明](AE-Factory-Terminal.md)。

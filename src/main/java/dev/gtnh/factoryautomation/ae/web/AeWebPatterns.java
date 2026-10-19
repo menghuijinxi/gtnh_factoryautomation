@@ -292,30 +292,11 @@ final class AeWebPatterns {
         // Some native decoders annotate invalid patterns; decode a copy so failed edits leave the slot intact.
         ICraftingPatternDetails details = ((ICraftingPatternItem) old.getItem()).getPatternForItem(old.copy(), world);
         ItemStack resized = AeWebPatternAmounts.resize(old, details, input);
-        if (!(resized.getItem() instanceof ICraftingPatternItem item) || item.getPatternForItem(resized, world) == null
-            || !inventory.isItemValidForSlot(slot, resized)) throw new WebFailure(409, "invalid_pattern");
-        if (!ItemStack.areItemStacksEqual(old, inventory.getStackInSlot(slot)))
-            throw new WebFailure(409, "slot_changed");
         try {
-            inventory.setInventorySlotContents(slot, resized);
-            if (!ItemStack.areItemStacksEqual(resized, inventory.getStackInSlot(slot)))
-                throw new WebFailure(409, "interface_write_failed");
-            inventory.markDirty();
-            provider.getTileEntity()
-                .markDirty();
-        } catch (RuntimeException failure) {
-            try {
-                ItemStack current = inventory.getStackInSlot(slot);
-                if (current == null || ItemStack.areItemStacksEqual(resized, current)) {
-                    inventory.setInventorySlotContents(slot, old);
-                    inventory.markDirty();
-                }
-            } catch (RuntimeException rollbackFailure) {
-                failure.addSuppressed(rollbackFailure);
-            }
-            throw new WebFailure(409, "interface_write_failed");
+            return dev.gtnh.factoryautomation.ae.pattern.PatternEditing.replace(provider, slot, old, resized, world);
+        } catch (dev.gtnh.factoryautomation.ae.pattern.PatternRecipe.Failure failure) {
+            throw new WebFailure(409, failure.code);
         }
-        return resized;
     }
 
     static JsonObject preview(TileWebInterface tile, JsonObject input) {

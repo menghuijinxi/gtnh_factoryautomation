@@ -248,8 +248,8 @@ public final class AutoPatternService {
         };
         if (!crafting) ((PartPatternTerminalEx) terminal).setInverted(inverted);
         terminal.setCraftingRecipe(crafting);
-        terminal.setSubstitution(false);
-        terminal.setCanBeSubstitution(true);
+        terminal.setSubstitution(recipe.substitute);
+        terminal.setCanBeSubstitution(recipe.beSubstitute);
         put(terminal, StorageName.CRAFTING_INPUT, recipe.inputs);
         put(terminal, StorageName.CRAFTING_OUTPUT, recipe.outputs);
         // Validate in a detached native terminal with a virtual blank. Real extraction happens only when installing.
@@ -267,6 +267,8 @@ public final class AutoPatternService {
         appeng.api.networking.crafting.ICraftingPatternDetails details = item.getPatternForItem(encoded, world);
         if (details == null || java.util.Arrays.stream(details.getCondensedAEOutputs())
             .noneMatch(recipe::isGoal)) throw new PatternRecipe.Failure("recipe_output_changed");
+        if (!crafting && recipe.terminalReference != null) encoded.getTagCompound()
+            .setTag("faRecipe", recipe.terminalReference.copy());
         return encoded;
     }
 
@@ -288,6 +290,8 @@ public final class AutoPatternService {
                 .copy();
         left.removeTag("author");
         right.removeTag("author");
+        left.removeTag("faRecipe");
+        right.removeTag("faRecipe");
         return left.equals(right);
     }
 }

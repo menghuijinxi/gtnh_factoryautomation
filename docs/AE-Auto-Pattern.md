@@ -1,5 +1,7 @@
 # 配方自动创建与投放样板
 
+2026-10-19 补充：Factory Automation `0.9.50-factory-terminal.1` 新增[工厂终端方块及无线版](AE-Factory-Terminal.md)，游戏内的自动发送复用本文的机器匹配、空白样板付款、扩容和去重服务。接口数量编辑也与网页共用 `PatternEditing` 的精确缩放及原槽比较回写；HTTP 保持 `0.7.33`。
+
 实现日期：2026-10-15；修复更新：2026-10-17。当前 Factory Automation `0.9.48-wireless-gui.1`，更新服务 `singleport-http-probe-0.7.31.jar`。目标基线保持 GTNH `2.9.0-RC-1`、GregTech `5.09.54.183`、AE2 `rv3-beta-1073-GTNH`、神秘能源 `1.7.60-GTNH`。
 
 ## 网页使用

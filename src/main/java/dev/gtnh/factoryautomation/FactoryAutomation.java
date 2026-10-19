@@ -71,6 +71,7 @@ public final class FactoryAutomation {
         WirelessContent.preInit(event.getModConfigurationDirectory());
         dev.gtnh.factoryautomation.assembly.AssemblyContent.preInit(event.getModConfigurationDirectory());
         dev.gtnh.factoryautomation.ae.web.WebContent.preInit();
+        dev.gtnh.factoryautomation.ae.terminal.TerminalContent.preInit();
         commandItem = new FactoryCommandItem();
         GameRegistry.registerItem(commandItem, "command");
         categoryCard = new CategoryFilterCardItem();
@@ -95,6 +96,7 @@ public final class FactoryAutomation {
         WirelessContent.init();
         dev.gtnh.factoryautomation.assembly.AssemblyContent.init();
         dev.gtnh.factoryautomation.ae.web.WebContent.init();
+        dev.gtnh.factoryautomation.ae.terminal.TerminalContent.init();
         gregtech.api.covers.CoverRegistry.registerCover(
             new ItemStack(machineWebCover),
             gregtech.api.render.TextureFactory.of(machineWebCover),

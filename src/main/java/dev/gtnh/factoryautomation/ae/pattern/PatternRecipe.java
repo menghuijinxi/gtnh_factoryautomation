@@ -40,6 +40,41 @@ public final class PatternRecipe {
     public IAEStack<?>[] inputs, outputs;
     public ItemStack[] grid;
     private long multiplier = 1;
+    private IAEStack<?>[] draftInputs, draftOutputs;
+    public boolean substitute;
+    public boolean beSubstitute = true;
+    /** Optional server verified origin carried by the in-game terminal's encoded patterns. */
+    public net.minecraft.nbt.NBTTagCompound terminalReference;
+
+    /** Keep the player's ghost-slot edits; prepare still reads catalysts and machine constraints from the registry. */
+    public PatternRecipe withDraft(IAEStack<?>[] in, IAEStack<?>[] out) {
+        if (kind != Kind.MACHINE) throw new Failure("pattern_amount_processing_only");
+        draftInputs = PatternAmounts.scale(
+            java.util.Arrays.stream(in)
+                .filter(java.util.Objects::nonNull)
+                .toArray(IAEStack<?>[]::new),
+            1,
+            1);
+        draftOutputs = PatternAmounts.scale(
+            java.util.Arrays.stream(out)
+                .filter(java.util.Objects::nonNull)
+                .toArray(IAEStack<?>[]::new),
+            1,
+            1);
+        return this;
+    }
+
+    public static PatternRecipe craftingGrid(ItemStack[] grid, net.minecraft.world.World world) {
+        net.minecraft.inventory.InventoryCrafting matrix = new net.minecraft.inventory.InventoryCrafting(
+            new appeng.container.ContainerNull(),
+            3,
+            3);
+        for (int i = 0; i < 9; i++) matrix.setInventorySlotContents(i, grid[i] == null ? null : grid[i].copy());
+        ItemStack result = net.minecraft.item.crafting.CraftingManager.getInstance()
+            .findMatchingRecipe(matrix, world);
+        if (result == null) throw new Failure("invalid_pattern");
+        return new PatternRecipe(Kind.CRAFTING, null, null, result, grid, 3);
+    }
 
     public PatternRecipe withMultiplier(long value) {
         if (value <= 0) throw new Failure("invalid_pattern_multiplier");
@@ -165,6 +200,15 @@ public final class PatternRecipe {
             out.add(AEItemStack.create(goal));
         }
         outputs = out.toArray(new IAEStack<?>[0]);
+        if (draftInputs != null) {
+            inputs = PatternAmounts.scale(draftInputs, 1, 1);
+            outputs = PatternAmounts.scale(draftOutputs, 1, 1);
+            if (java.util.Arrays.stream(inputs)
+                .noneMatch(java.util.Objects::nonNull)
+                || java.util.Arrays.stream(outputs)
+                    .noneMatch(this::isGoal))
+                throw new Failure("recipe_output_changed");
+        }
         if (kind == Kind.MACHINE && multiplier != 1) {
             IAEStack<?>[] scaledInputs = PatternAmounts.scale(inputs, multiplier, 1);
             IAEStack<?>[] scaledOutputs = PatternAmounts.scale(outputs, multiplier, 1);

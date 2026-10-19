@@ -14,6 +14,15 @@ dependencies {
     compileOnly("net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-1073-GTNH:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:AE2FluidCraft-Rework:1.5.110-gtnh:dev") { transitive = false }
+    // Wireless terminals inherit the installed bauble API; do not bundle its implementation.
+    def cachedTerminalBaubles = file(".gradle/factory-terminal-libraries/Baubles-Expanded-2.2.24-GTNH-dev.jar")
+    if (cachedTerminalBaubles.isFile()) {
+        compileOnly(files(cachedTerminalBaubles))
+        testImplementation(files(cachedTerminalBaubles))
+    } else {
+        compileOnly("com.github.GTNewHorizons:Baubles-Expanded:2.2.24-GTNH:dev") { transitive = false }
+        testImplementation("com.github.GTNewHorizons:Baubles-Expanded:2.2.24-GTNH:dev") { transitive = false }
+    }
     // AE storage bus API inherits BuildCraft's pipe connection interface; runtime is supplied by GTNH.
     compileOnly("com.github.GTNewHorizons:BuildCraft:7.1.63:dev") { transitive = false }
     // Native tile classes inherit these optional power APIs. Never install or bundle these development dependencies.

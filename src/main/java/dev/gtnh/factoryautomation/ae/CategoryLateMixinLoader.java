@@ -36,6 +36,11 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
             mixins.add("MixinAssemblyLineSlice");
         }
         if (loadedMods.contains("appliedenergistics2")) {
+            mixins.add("MixinFactoryTerminalContainer");
+            mixins.add("MixinFactoryTerminalBridge");
+            mixins.add("MixinFactoryTerminalPattern");
+            mixins.add("AccessorTerminalInterfaces");
+            mixins.add("AccessorTerminalTracker");
             mixins.add("MixinBlueprintCraftingMedium");
             mixins.add("MixinBlueprintFakeCrafting");
             mixins.add("MixinPartExportBus");
@@ -57,6 +62,13 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
                 mixins.add("MixinGuiCellWorkbench");
                 mixins.add("MixinWirelessAEGui");
                 mixins.add("AccessorBlockPosHighlighter");
+                mixins.add("MixinFactoryTerminalGui");
+                mixins.add("MixinFactoryTerminalLayout");
+                mixins.add("MixinFactoryTerminalRecipeSlots");
+                mixins.add("MixinFactoryTerminalInput");
+                mixins.add("MixinFactoryTerminalInterfaceGui");
+                mixins.add("MixinFactoryTerminalInterfaceEntry");
+                if (loadedMods.contains("NotEnoughItems")) mixins.add("MixinFactoryTerminalNei");
             }
             if (loadedMods.contains("structurecompat")) {
                 mixins.add("MixinMEInventoryStackExtractor");

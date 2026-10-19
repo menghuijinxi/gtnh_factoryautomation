@@ -86,6 +86,7 @@ public final class ClientProxy extends CommonProxy {
 
     @Override
     public void init() {
+        MinecraftForge.EVENT_BUS.register(new dev.gtnh.factoryautomation.client.TerminalClient());
         if (cpw.mods.fml.common.Loader.isModLoaded("serverutilities"))
             MinecraftForge.EVENT_BUS.register(new dev.gtnh.factoryautomation.client.WebAccountSidebar());
         dev.gtnh.factoryautomation.client.WebAccountKey.init();
