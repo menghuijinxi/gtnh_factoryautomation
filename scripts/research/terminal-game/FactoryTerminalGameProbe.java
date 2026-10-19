@@ -91,6 +91,8 @@ public final class FactoryTerminalGameProbe {
     private String sharedQuery="终端共享浏览";
     private boolean checkingSharedView;
     private int sharedViewFrames;
+    private final List<GTRecipe> solidifierDuplicates=new ArrayList<>();
+    private String solidifierFingerprint;
 
     @Mod.EventHandler public void preInit(cpw.mods.fml.common.event.FMLPreInitializationEvent event) {
         noRecipeItem=new net.minecraft.item.Item().setUnlocalizedName("terminal_probe_no_recipe");
@@ -168,7 +170,7 @@ public final class FactoryTerminalGameProbe {
                 TerminalSession session=((TerminalContainer)mc.thePlayer.openContainer).factoryautomation$terminal();
                 require(session!=null,"Client container has terminal session");
                 verifyLayout(mc);
-                if(clientRequest.getString("action").equals("import")) {
+                if(clientRequest.getString("action").equals("import") || clientRequest.getString("action").equals("importDuplicate")) {
                     openImportScreen(mc);return;
                 } else if(clientRequest.getString("action").equals("mode")) {
                     if(checkingSharedView)verifySharedView(mc);
@@ -270,7 +272,7 @@ public final class FactoryTerminalGameProbe {
             if(world==null||world.playerEntities.isEmpty())return;
             player=(EntityPlayerMP)world.playerEntities.get(0);
             if(!built){build();built=true;return;}
-            if(phase<=66)player.setPositionAndUpdate(.5,82,.5);
+            if(phase<=74)player.setPositionAndUpdate(.5,82,.5);
             else {player.setPositionAndUpdate(-3,80,2.5);player.motionY=0;player.fallDistance=0;}
             if(!clientReady || clientRequest!=null || screenshot!=null)return;
             if(++ticks%50!=0)return;
@@ -498,20 +500,85 @@ public final class FactoryTerminalGameProbe {
                 case 66:
                     clientRequest=action("verifyShared");screenshot="17-shared-inventory";break;
                 case 67:
+                    checkingSharedView=false;prepareDuplicateSolidifier();mode(TerminalMode.PATTERN);break;
+                case 68:clientRequest=action("importDuplicate");break;
+                case 69:
+                    verifyDuplicateSolidifier();screenshot="18-duplicate-solidifier-pattern";mode(TerminalMode.EXPANDED);break;
+                case 70:clientRequest=action("importDuplicate");break;
+                case 71:
+                    verifyDuplicateSolidifier();screenshot="19-duplicate-solidifier-expanded";
+                    player.closeScreen();TerminalContent.wireless.onItemRightClick(player.inventory.getCurrentItem(),world,player);break;
+                case 72:clientRequest=action("importDuplicate");break;
+                case 73:
+                    verifyDuplicateSolidifier();
+                    NBTTagCompound sendDuplicate=action("send");sendDuplicate.setString("multiplier","2");clientRequest=sendDuplicate;break;
+                case 74:
+                    require(session().state.get().getString("message").equals("terminal_pattern_sent"),"Equivalent duplicate solidifier recipe is automatically installed into the configured solidifier (state="+session().state.get()+")");
+                    ItemStack solidifierPattern=null;
+                    for(int i=0;i<provider.numSlots();i++){
+                        ItemStack installedPattern=provider.getPatterns().getStackInSlot(i);
+                        if(installedPattern!=null && installedPattern.getTagCompound().getCompoundTag("faRecipe").getString("recipe").equals(solidifierFingerprint))solidifierPattern=installedPattern;
+                    }
+                    require(solidifierPattern!=null && decode(solidifierPattern).getAEInputs()[0].getStackSize()==288 && decode(solidifierPattern).getAEOutputs()[0].getStackSize()==2,"Duplicate solidifier pattern retains fluid input, output and multiplier without consuming its mold");
+                    require(solidifierPattern.getTagCompound().getCompoundTag("faRecipe").getString("recipe").equals(solidifierFingerprint),"Encoded duplicate recipe preserves its server-verified origin");break;
+                case 75:
                     player.closeScreen();player.setPositionAndUpdate(-3,80,2.5);clientRequest=action("world");break;
-                case 68:
+                case 76:
                     testRemoval();finish(null);break;
                 default:throw new AssertionError("Unexpected phase");
             }
         }catch(Throwable failure){finish(failure);}
     }
     private void openImportScreen(Minecraft mc) throws Exception {
-        gregtech.nei.GTNEIDefaultHandler handler=new gregtech.nei.GTNEIDefaultHandler(RecipeMaps.maceratorRecipes.getDefaultRecipeCategory());
-        handler.arecipes.add(handler.new CachedDefaultRecipe(recipe));
+        boolean duplicate=clientRequest.getString("action").equals("importDuplicate");
+        gregtech.nei.GTNEIDefaultHandler handler=new gregtech.nei.GTNEIDefaultHandler((duplicate?RecipeMaps.fluidSolidifierRecipes:RecipeMaps.maceratorRecipes).getDefaultRecipeCategory());
+        handler.arecipes.add(handler.new CachedDefaultRecipe(duplicate?solidifierDuplicates.get((phase-69)/2):recipe));
         importTarget=(net.minecraft.client.gui.inventory.GuiContainer)mc.currentScreen;
         ArrayList<codechicken.nei.recipe.ICraftingHandler> handlers=new ArrayList<>();handlers.add(handler);
         java.lang.reflect.Constructor<codechicken.nei.recipe.GuiCraftingRecipe> constructor=codechicken.nei.recipe.GuiCraftingRecipe.class.getDeclaredConstructor(ArrayList.class);constructor.setAccessible(true);
         importScreen=constructor.newInstance(handlers);importFrames=0;mc.displayGuiScreen(importScreen);
+    }
+    private void findDuplicateSolidifier() throws Exception {
+        ItemStack goal=gregtech.api.util.GTOreDictUnificator.get(gregtech.api.enums.OrePrefixes.stickLong,gregtech.api.enums.Materials.Tin,1);
+        for(GTRecipe candidate:RecipeMaps.fluidSolidifierRecipes.getAllRecipes())if(candidate.mEnabled && !candidate.mFakeRecipe && candidate.mOutputs.length==1 && dev.gtnh.factoryautomation.ae.pattern.PatternRecipe.same(candidate.mOutputs[0],goal) && candidate.mFluidInputs.length==1 && candidate.mFluidInputs[0].amount==144 && candidate.mEUt==120 && candidate.mDuration==300){
+            if(solidifierFingerprint==null)solidifierFingerprint=RecipeReference.fingerprint(candidate);
+            if(solidifierFingerprint.equals(RecipeReference.fingerprint(candidate)))solidifierDuplicates.add(candidate);
+        }
+        require(solidifierDuplicates.size()==3,"Pinned registry reproduces all three identical long tin rod solidifier recipes (count="+solidifierDuplicates.size()+")");
+        for(GTRecipe duplicate:solidifierDuplicates){
+            require(RecipeReference.resolve(RecipeReference.of(RecipeMaps.fluidSolidifierRecipes,duplicate)).map==RecipeMaps.fluidSolidifierRecipes,"Each actual duplicate resolves to the registered fluid solidifier map");
+            report.add("INFO Duplicate registration owners="+duplicate.owners+", class="+duplicate.getClass().getName());
+        }
+    }
+    private void prepareDuplicateSolidifier() {
+        List<ItemStack> previousPatterns=new ArrayList<>();
+        for(int i=0;i<provider.numSlots();i++){
+            ItemStack pattern=provider.getPatterns().getStackInSlot(i);previousPatterns.add(pattern==null?null:pattern.copy());
+        }
+        // The earlier macerator fixture uses an item-only interface. Solidifier patterns need fluid support.
+        world.setBlockToAir(0,80,1);world.setBlock(0,80,1,com.glodblock.github.loader.ItemAndBlockHolder.INTERFACE,0,3);
+        provider=(IInterfaceViewable)world.getTileEntity(0,80,1);((IGridProxyable)provider).getProxy().setOwner(player);
+        for(int i=0;i<previousPatterns.size();i++)provider.getPatterns().setInventorySlotContents(i,previousPatterns.get(i));
+        require(java.util.Arrays.stream(provider.getSupportedStackTypes()).anyMatch(type->type==appeng.util.item.AEFluidStackType.FLUID_STACK_TYPE),"Solidifier fixture uses a real fluid-capable AE interface");
+        int machineId=-1;
+        for(int i=1;i<GregTechAPI.METATILEENTITIES.length;i++)if(GregTechAPI.METATILEENTITIES[i] instanceof MTEBasicMachine){
+            MTEBasicMachine machine=(MTEBasicMachine)GregTechAPI.METATILEENTITIES[i];
+            if(machine.getRecipeMap()==RecipeMaps.fluidSolidifierRecipes && machine.mTier==5){machineId=i;break;}
+        }
+        require(machineId>0,"Pinned registered fluid solidifier available");
+        world.setBlockToAir(0,80,2);world.setBlock(0,80,2,GregTechAPI.sBlockMachines,0,3);
+        BaseMetaTileEntity gt=(BaseMetaTileEntity)world.getTileEntity(0,80,2);gt.setInitialValuesAsNBT(null,(short)machineId);gt.setFrontFacing(ForgeDirection.SOUTH);gt.setOwnerUuid(player.getUniqueID());
+        MTEBasicMachine machine=(MTEBasicMachine)gt.getMetaTileEntity();
+        machine.setInventorySlotContents(machine.getInputSlot(),gregtech.api.enums.ItemList.Shape_Mold_Rod_Long.get(1));
+    }
+    private void verifyDuplicateSolidifier(){
+        require(player.openContainer instanceof ContainerPatternTerm && !session().state.get().getBoolean("error"),"Actual NEI plus imports an equivalent duplicate into "+player.openContainer.getClass().getSimpleName());
+        NBTTagCompound reference=session().state.get().getCompoundTag("reference");
+        require(reference.getString("recipe").equals(solidifierFingerprint) && reference.getString("map").equals(RecipeMaps.fluidSolidifierRecipes.unlocalizedName),"Imported duplicate keeps its fluid solidifier identity");
+        require(reference.getTagList("catalysts",10).tagCount()==1 && reference.getInteger("eut")==120 && reference.getInteger("duration")==300,"Imported duplicate retains the long-rod mold, voltage and duration");
+        IPatternTerminal terminal=((ContainerPatternTerm)player.openContainer).getPatternTerminal();
+        appeng.api.storage.data.IAEStack<?> input=terminal.getAEInventoryByName(StorageName.CRAFTING_INPUT).getAEStackInSlot(0);
+        require(input instanceof appeng.api.storage.data.IAEFluidStack && input.getStackSize()==144 && terminal.getAEInventoryByName(StorageName.CRAFTING_OUTPUT).getAEStackInSlot(0).getStackSize()==1,"Duplicate import writes 144mB fluid and one long tin rod into the editable ghost slots");
     }
     private void verifySharedView(Minecraft mc) throws Exception {
         boolean interfaces=mc.currentScreen instanceof appeng.client.gui.implementations.GuiInterfaceTerminal;
@@ -568,6 +635,7 @@ public final class FactoryTerminalGameProbe {
         gt.setInitialValuesAsNBT(null,(short)machineId);gt.setFrontFacing(ForgeDirection.SOUTH);gt.setOwnerUuid(player.getUniqueID());
         for(GTRecipe candidate:RecipeMaps.maceratorRecipes.getAllRecipes())if(candidate.mEnabled&&!candidate.mFakeRecipe&&candidate.mInputs.length==1&&candidate.mInputs[0]!=null&&candidate.mInputs[0].stackSize>0&&candidate.mOutputs.length==1&&candidate.getOutputChance(0)==10000&&candidate.mFluidInputs.length==0&&candidate.mFluidOutputs.length==0&&candidate.mEUt<=32){recipe=candidate;break;}
         require(recipe!=null,"Pinned native deterministic macerator recipe available");baseOutput=recipe.mOutputs[0].stackSize;
+        findDuplicateSolidifier();
     }
     private net.minecraft.tileentity.TileEntity ae(IBlockDefinition definition,int x,int y,int z){
         ItemStack stack=definition.maybeStack(1).get();world.setBlock(x,y,z,Block.getBlockFromItem(stack.getItem()),stack.getItemDamage(),3);

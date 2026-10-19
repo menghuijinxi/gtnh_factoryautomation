@@ -1,4 +1,4 @@
-param([string]$ModVersion = '0.9.56-shared-terminal.1')
+param([string]$ModVersion = '0.9.57-duplicate-recipe.1')
 $ErrorActionPreference = 'Stop'
 $probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $probePrism = 'D:/Game/PrismLauncher'

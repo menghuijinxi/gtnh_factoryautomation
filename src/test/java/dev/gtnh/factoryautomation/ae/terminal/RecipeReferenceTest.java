@@ -19,9 +19,15 @@ import dev.gtnh.factoryautomation.ae.web.AeWebPlanTest;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.RecipeMapBackend;
+import gregtech.api.recipe.RecipeMetadataKey;
+import gregtech.api.recipe.metadata.RecipeMetadataStorage;
+import gregtech.api.recipe.metadata.SimpleRecipeMetadataKey;
 import gregtech.api.util.GTRecipe;
 
 public class RecipeReferenceTest {
+
+    private static final RecipeMetadataKey<Object> EXTRA_RULE = SimpleRecipeMetadataKey
+        .create(Object.class, "factory_terminal_duplicate_rule_test");
 
     @BeforeClass
     public static void initialize() throws Exception {
@@ -67,7 +73,7 @@ public class RecipeReferenceTest {
     }
 
     @Test
-    public void onlyTheServerRegistrySuppliesRecipesAndAmbiguousEntriesAreRejected() throws Exception {
+    public void onlyTheServerRegistrySuppliesRecipesAndInactiveOrExpiredEntriesAreRejected() throws Exception {
         GTRecipe raw = recipe();
         RecipeMap<?> map = map(raw);
         String id = map.unlocalizedName;
@@ -79,9 +85,7 @@ public class RecipeReferenceTest {
             assertSame(raw, resolved.nativeRecipe);
             assertSame(map, resolved.map);
             RecipeMap.ALL_RECIPE_MAPS.put(id, map(raw, raw));
-            assertEquals(
-                "recipe_ambiguous",
-                assertThrows(PatternRecipe.Failure.class, () -> RecipeReference.resolve(reference)).code);
+            assertSame(raw, RecipeReference.resolve(reference).nativeRecipe);
             RecipeMap.ALL_RECIPE_MAPS.put(id, map);
             raw.mEnabled = false;
             assertEquals(
@@ -100,6 +104,86 @@ public class RecipeReferenceTest {
             if (previous == null) RecipeMap.ALL_RECIPE_MAPS.remove(id);
             else RecipeMap.ALL_RECIPE_MAPS.put(id, previous);
         }
+    }
+
+    @Test
+    public void threeEquivalentRegistrationsResolveToTheSameMachineRecipe() throws Exception {
+        GTRecipe one = recipe(), two = duplicate(one), three = duplicate(one);
+        one.mInputs[0].stackSize = two.mInputs[0].stackSize = three.mInputs[0].stackSize = 0;
+        one.mFluidInputs = two.mFluidInputs = three.mFluidInputs = new FluidStack[] {
+            new FluidStack(net.minecraftforge.fluids.FluidRegistry.WATER, 144) };
+        three.mOutputChances = new int[] { 10000 }; // Equivalent to the native default chance.
+        three.mHidden = true; // Display/provenance differences do not change processing.
+        RecipeMap<?> map = map(one, two, three);
+        RecipeMap<?> previous = RecipeMap.ALL_RECIPE_MAPS.put(map.unlocalizedName, map);
+        try {
+            for (GTRecipe duplicate : new GTRecipe[] { one, two, three }) {
+                PatternRecipe resolved = RecipeReference.resolve(RecipeReference.of(map, duplicate));
+                assertSame(one, resolved.nativeRecipe);
+                assertSame(map, resolved.map);
+                assertEquals(144, ((GTRecipe) resolved.nativeRecipe).mFluidInputs[0].amount);
+                assertEquals(0, ((GTRecipe) resolved.nativeRecipe).mInputs[0].stackSize);
+            }
+        } finally {
+            restoreMap(map, previous);
+        }
+    }
+
+    @Test
+    public void indistinguishableOpaqueMetadataAndDifferentProcessingFlagsRemainAmbiguous() throws Exception {
+        GTRecipe one = recipe(), two = duplicate(one);
+        RecipeMetadataStorage first = new RecipeMetadataStorage(), second = new RecipeMetadataStorage();
+        first.store(EXTRA_RULE, new Object());
+        second.store(EXTRA_RULE, new Object());
+        field(GTRecipe.class, "metadataStorage").set(one, first);
+        field(GTRecipe.class, "metadataStorage").set(two, second);
+        RecipeMap<?> map = map(one, two);
+        RecipeMap<?> previous = RecipeMap.ALL_RECIPE_MAPS.put(map.unlocalizedName, map);
+        try {
+            NBTTagCompound reference = RecipeReference.of(map, one);
+            assertEquals(RecipeReference.fingerprint(one), RecipeReference.fingerprint(two));
+            assertEquals(
+                "recipe_ambiguous",
+                assertThrows(PatternRecipe.Failure.class, () -> RecipeReference.resolve(reference)).code);
+            second.store(EXTRA_RULE, first.getMetadata(EXTRA_RULE));
+            assertSame(one, RecipeReference.resolve(reference).nativeRecipe);
+            two.mNeedsEmptyOutput = true;
+            assertEquals(
+                "recipe_ambiguous",
+                assertThrows(PatternRecipe.Failure.class, () -> RecipeReference.resolve(reference)).code);
+        } finally {
+            restoreMap(map, previous);
+        }
+    }
+
+    @Test
+    public void disabledAndFakeDuplicatesCannotBlockOrReplaceTheActiveServerRecipe() throws Exception {
+        GTRecipe disabled = recipe(), fake = duplicate(disabled), active = duplicate(disabled);
+        disabled.mEnabled = false;
+        fake.mFakeRecipe = true;
+        RecipeMap<?> map = map(disabled, fake, active);
+        RecipeMap<?> previous = RecipeMap.ALL_RECIPE_MAPS.put(map.unlocalizedName, map);
+        try {
+            assertSame(active, RecipeReference.resolve(RecipeReference.of(map, active)).nativeRecipe);
+        } finally {
+            restoreMap(map, previous);
+        }
+    }
+
+    private static void restoreMap(RecipeMap<?> map, RecipeMap<?> previous) {
+        if (previous == null) RecipeMap.ALL_RECIPE_MAPS.remove(map.unlocalizedName);
+        else RecipeMap.ALL_RECIPE_MAPS.put(map.unlocalizedName, previous);
+    }
+
+    private static GTRecipe duplicate(GTRecipe original) throws Exception {
+        GTRecipe copy = recipe();
+        copy.mInputs = Arrays.stream(original.mInputs)
+            .map(ItemStack::copy)
+            .toArray(ItemStack[]::new);
+        copy.mOutputs = Arrays.stream(original.mOutputs)
+            .map(ItemStack::copy)
+            .toArray(ItemStack[]::new);
+        return copy;
     }
 
     private static GTRecipe recipe() throws Exception {

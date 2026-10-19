@@ -2,6 +2,10 @@ package dev.gtnh.factoryautomation.ae.terminal;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -34,11 +38,19 @@ public final class RecipeReference {
         String id = ref.getString("recipe");
         if (map == null || !id.matches("[0-9a-f]{64}")) throw new PatternRecipe.Failure("recipe_expired");
         GTRecipe found = null;
+        boolean inactive = false;
         for (GTRecipe recipe : map.getAllRecipes()) if (id.equals(fingerprint(recipe))) {
-            if (found != null) throw new PatternRecipe.Failure("recipe_ambiguous");
+            if (!recipe.mEnabled || recipe.mFakeRecipe) {
+                inactive = true;
+                continue;
+            }
+            if (found != null) {
+                if (!equivalent(found, recipe)) throw new PatternRecipe.Failure("recipe_ambiguous");
+                continue;
+            }
             found = recipe;
         }
-        if (found == null) throw new PatternRecipe.Failure("recipe_expired");
+        if (found == null) throw new PatternRecipe.Failure(inactive ? "unsupported_auto_recipe" : "recipe_expired");
         for (int i = 0; i < found.mOutputs.length; i++)
             if (found.mOutputs[i] != null && found.mOutputs[i].stackSize > 0 && found.getOutputChance(i) == 10000)
                 return PatternRecipe.of(found, map.unlocalizedName, found.mOutputs[i]);
@@ -47,6 +59,54 @@ public final class RecipeReference {
                 && found.getFluidOutputChance(i) == 10000)
                 return PatternRecipe.of(found, map.unlocalizedName, null, found.mFluidOutputs[i]);
         throw new PatternRecipe.Failure("random_recipe_output");
+    }
+
+    /** Same fingerprint is insufficient for opaque addon metadata; only proven equivalent duplicates may merge. */
+    private static boolean equivalent(GTRecipe one, GTRecipe two) {
+        if (one == two) return true;
+        // Subclasses can carry extra processing rules outside GTRecipe's data fields.
+        if (one.getClass() != GTRecipe.class || two.getClass() != GTRecipe.class
+            || one.mNeedsEmptyOutput != two.mNeedsEmptyOutput
+            || one.mCanBeBuffered != two.mCanBeBuffered
+            || !sameValue(one.mSpecialItems, two.mSpecialItems)
+            || !sameValue(one.mAltFluidInputs, two.mAltFluidInputs)) return false;
+        Map<Object, Object> metadata = new HashMap<>();
+        for (var entry : two.getMetadataStorage()
+            .getEntries()) metadata.put(entry.getKey(), entry.getValue());
+        if (one.getMetadataStorage()
+            .getEntries()
+            .size() != metadata.size()) return false;
+        for (var entry : one.getMetadataStorage()
+            .getEntries())
+            if (!metadata.containsKey(entry.getKey()) || !sameValue(entry.getValue(), metadata.get(entry.getKey())))
+                return false;
+        return true;
+    }
+
+    private static boolean sameValue(Object one, Object two) {
+        if (one == two) return true;
+        if (one == null || two == null) return false;
+        if (one instanceof ItemStack item)
+            return two instanceof ItemStack other && ItemStack.areItemStacksEqual(item, other);
+        if (one instanceof FluidStack fluid)
+            return two instanceof FluidStack other && fluid.amount == other.amount && fluid.isFluidEqual(other);
+        if (one.getClass()
+            .isArray()) {
+            if (!two.getClass()
+                .isArray()) return false;
+            int length = java.lang.reflect.Array.getLength(one);
+            if (length != java.lang.reflect.Array.getLength(two)) return false;
+            for (int i = 0; i < length; i++)
+                if (!sameValue(java.lang.reflect.Array.get(one, i), java.lang.reflect.Array.get(two, i))) return false;
+            return true;
+        }
+        if (one instanceof Iterable<?>items) {
+            if (!(two instanceof Iterable<?>others)) return false;
+            Iterator<?> left = items.iterator(), right = others.iterator();
+            while (left.hasNext() && right.hasNext()) if (!sameValue(left.next(), right.next())) return false;
+            return !left.hasNext() && !right.hasNext();
+        }
+        return Objects.equals(one, two);
     }
 
     public static String fingerprint(GTRecipe recipe) {
