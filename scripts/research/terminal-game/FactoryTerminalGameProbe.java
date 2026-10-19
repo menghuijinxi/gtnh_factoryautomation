@@ -49,6 +49,7 @@ import dev.gtnh.factoryautomation.ae.terminal.TerminalContainer;
 import dev.gtnh.factoryautomation.ae.terminal.TerminalContent;
 import dev.gtnh.factoryautomation.ae.terminal.TerminalInterfaceTracking;
 import dev.gtnh.factoryautomation.ae.terminal.TerminalMode;
+import dev.gtnh.factoryautomation.ae.terminal.TerminalPreferences;
 import dev.gtnh.factoryautomation.ae.terminal.TerminalSession;
 import dev.gtnh.factoryautomation.ae.terminal.PartFactoryTerminal;
 import dev.gtnh.factoryautomation.client.TerminalScreen;
@@ -70,6 +71,7 @@ public final class FactoryTerminalGameProbe {
     private boolean ready,launched,built;
     private int ticks,phase;
     private int screenWait;
+    private int recipeFrameWait;
     private WorldServer world;
     private EntityPlayerMP player;
     private PartFactoryTerminal tile;
@@ -78,7 +80,16 @@ public final class FactoryTerminalGameProbe {
     private GTRecipe recipe;
     private long baseOutput;
     private String staleToken;
+    private long savedReply;
     private ItemStack installed;
+    private net.minecraft.item.Item noRecipeItem;
+    private appeng.client.gui.implementations.GuiCraftConfirm planScreen;
+    private int planWindow;
+
+    @Mod.EventHandler public void preInit(cpw.mods.fml.common.event.FMLPreInitializationEvent event) {
+        noRecipeItem=new net.minecraft.item.Item().setUnlocalizedName("terminal_probe_no_recipe");
+        cpw.mods.fml.common.registry.GameRegistry.registerItem(noRecipeItem,"no_recipe");
+    }
 
     @Mod.EventHandler public void constructed(FMLConstructionEvent event) throws Exception {
         // Equal-version MCLib selection workaround used only in the existing disposable test instance.
@@ -119,6 +130,16 @@ public final class FactoryTerminalGameProbe {
                 mc.thePlayer.prevRotationYaw=-124;mc.thePlayer.prevRotationPitch=17;
                 screenshot="09-terminal-part-world";clientRequest=null;
             }
+            if(clientRequest!=null && clientRequest.getString("action").equals("planNei") && mc.currentScreen instanceof appeng.client.gui.implementations.GuiCraftConfirm){
+                testPlanNei(mc);clientRequest=null;
+            }
+            if(clientRequest!=null && clientRequest.getString("action").equals("planReturn") && mc.currentScreen instanceof codechicken.nei.recipe.GuiRecipe){
+                key(mc,(char)27,org.lwjgl.input.Keyboard.KEY_ESCAPE);
+                require(mc.currentScreen==planScreen && mc.thePlayer.openContainer.windowId==planWindow,"NEI Escape returns to the same crafting plan and window");
+                require(((appeng.client.gui.widgets.MEGuiTextField)field(planScreen,"searchField")).getText().equals(new ItemStack(net.minecraft.init.Items.iron_ingot).getDisplayName()),"Returning from NEI preserves the plan's search filter");
+                screenshot=TerminalAccess.wireless(((AEBaseContainer)planScreen.inventorySlots).getTarget())==null?"14-block-plan-return":"16-wireless-plan-return";
+                clientRequest=null;
+            }
             if(clientRequest!=null && mc.currentScreen instanceof TerminalScreen && mc.thePlayer.openContainer instanceof TerminalContainer){
                 TerminalSession session=((TerminalContainer)mc.thePlayer.openContainer).factoryautomation$terminal();
                 require(session!=null,"Client container has terminal session");
@@ -148,13 +169,35 @@ public final class FactoryTerminalGameProbe {
                     multiplier.setText(clientRequest.getString("multiplier"));
                     ((appeng.client.gui.AEBaseGui)mc.currentScreen).triggerActionPerformed(send);
                 } else if(clientRequest.getString("action").equals("detail")) {
-                    Object master=field(mc.currentScreen,"masterList");
-                    Object entry=((Map<?,?>)field(master,"list")).get(clientRequest.getLong("interface"));
-                    if(entry==null)return;
-                    int rowSize=(Integer)field(entry,"rowSize"),dy=(Integer)field(entry,"dispY"),slot=clientRequest.getInteger("slot");
-                    if(dy<0 || ((net.minecraft.inventory.IInventory)field(entry,"inv")).getStackInSlot(slot)==null)return;
-                    java.lang.reflect.Method click=entry.getClass().getDeclaredMethod("mouseClicked",int.class,int.class,int.class);click.setAccessible(true);
-                    require((Boolean)click.invoke(entry,174-rowSize*18+slot%rowSize*18+2,dy+slot/rowSize*18+2,0),"Real native interface entry accepts plain left click for details");
+                    selectInterface(mc,clientRequest.getLong("interface"),clientRequest.getInteger("slot"));
+                } else if(clientRequest.getString("action").equals("interfaceInput")) {
+                    Object controls=((TerminalScreen)mc.currentScreen).factoryautomation$panel();
+                    if(session.state.get().getString("message").equals("terminal_pattern_saved")){
+                        Object list=field(mc.currentScreen,"masterList");
+                        Object entry=((Map<?,?>)field(list,"list")).get(session.state.get().getLong("interface"));
+                        ItemStack displayed=((net.minecraft.inventory.IInventory)field(entry,"inv")).getStackInSlot(session.state.get().getInteger("slot"));
+                        require(ItemStack.areItemStacksEqual(displayed,ItemStack.loadItemStackFromNBT(session.state.get().getCompoundTag("pattern"))),"Native interface list immediately displays the saved pattern quantities");
+                    }
+                    net.minecraft.client.gui.GuiTextField field=(net.minecraft.client.gui.GuiTextField)field(controls,"interfaceMultiplier");
+                    require(field!=null,"Inline multiplier exists on the native interface screen");
+                    click(mc,field.xPosition+3,field.yPosition+4);
+                    require(field.isFocused(),"Native mouse click focuses the inline multiplier");
+                    require(!(Boolean)field(controls,"pending") && field(controls,"queuedRequest")==null,"Inline keyboard editing has no pending request");
+                    require(!((appeng.client.gui.widgets.MEGuiTextField)field(mc.currentScreen,"searchFieldNames")).isFocused(),"Multiplier focus clears native search focus");
+                    if(clientRequest.hasKey("count")) {
+                        field.setCursorPositionEnd();
+                        int length=field.getText().length();
+                        for(int i=0;i<length;i++)key(mc,'\b',org.lwjgl.input.Keyboard.KEY_BACK);
+                        for(char c:clientRequest.getString("count").toCharArray())key(mc,c,c=='0'?org.lwjgl.input.Keyboard.KEY_0:org.lwjgl.input.Keyboard.KEY_1+c-'1');
+                        require(field.getText().equals(clientRequest.getString("count")),"Real keyboard events edit only the inline input text (actual="+field.getText()+", expected="+clientRequest.getString("count")+", focused="+field.isFocused()+", pending="+field(controls,"pending")+", gui="+mc.currentScreen.getClass()+")");
+                    }
+                    String finish=clientRequest.getString("finish");
+                    if(finish.equals("enter"))key(mc,'\r',org.lwjgl.input.Keyboard.KEY_RETURN);
+                    if(finish.equals("numpad"))key(mc,'\r',org.lwjgl.input.Keyboard.KEY_NUMPADENTER);
+                    if(finish.equals("tab"))key(mc,'\t',org.lwjgl.input.Keyboard.KEY_TAB);
+                    if(finish.equals("escape"))key(mc,(char)27,org.lwjgl.input.Keyboard.KEY_ESCAPE);
+                    if(finish.equals("blur"))click(mc,(Integer)field(controls,"left")+8,(Integer)field(controls,"top")+14);
+                    if(clientRequest.hasKey("selectSlot"))selectInterface(mc,session.state.get().getLong("interface"),clientRequest.getInteger("selectSlot"));
                 } else if(clientRequest.getString("action").equals("window")) {
                     int width=clientRequest.getInteger("width"),height=clientRequest.getInteger("height");
                     org.lwjgl.opengl.Display.setDisplayMode(new org.lwjgl.opengl.DisplayMode(width,height));
@@ -168,15 +211,22 @@ public final class FactoryTerminalGameProbe {
     @SubscribeEvent public void frame(TickEvent.RenderTickEvent event) {
         if(event.phase!=TickEvent.Phase.END||screenshot==null)return;
         Minecraft mc=Minecraft.getMinecraft();
-        if(!(mc.currentScreen instanceof TerminalScreen) && !screenshot.equals("09-terminal-part-world"))return;
+        if(!(mc.currentScreen instanceof TerminalScreen) && !(mc.currentScreen instanceof codechicken.nei.recipe.GuiRecipe) && !screenshot.equals("09-terminal-part-world"))return;
         try {
-            if(mc.currentScreen instanceof TerminalScreen && ((TerminalScreen)mc.currentScreen).factoryautomation$panel()==null){
+            if(mc.currentScreen instanceof codechicken.nei.recipe.GuiRecipe){
+                if(++recipeFrameWait<20)return;
+                codechicken.nei.recipe.GuiRecipe<?> recipeGui=(codechicken.nei.recipe.GuiRecipe<?>)mc.currentScreen;
+                require(!recipeGui.getRecipeIndices().isEmpty(),"NEI populates visible recipe entries after opening from the plan");
+                require(recipeGui.getHandler().numRecipes()>0,"NEI selected handler contains real matching recipes");
+            }
+            if(mc.currentScreen instanceof TerminalScreen && !(mc.currentScreen instanceof appeng.client.gui.implementations.GuiCraftConfirm) && ((TerminalScreen)mc.currentScreen).factoryautomation$panel()==null){
                 if(++screenWait<120)return;
                 net.minecraft.inventory.Container c=((net.minecraft.client.gui.inventory.GuiContainer)mc.currentScreen).inventorySlots;
                 Object host=c instanceof AEBaseContainer?((AEBaseContainer)c).getTarget():null;
                 throw new AssertionError("Missing factory panel: gui="+mc.currentScreen.getClass()+", container="+c.getClass()+", host="+host+", part="+TerminalAccess.part(host));
             }
             screenWait=0;
+            recipeFrameWait=0;
             ScreenShotHelper.saveScreenshot(output.toFile(),screenshot+".png",mc.displayWidth,mc.displayHeight,mc.getFramebuffer());
             screenshot=null;
         }catch(Throwable failure){finish(failure);}
@@ -188,13 +238,14 @@ public final class FactoryTerminalGameProbe {
             if(world==null||world.playerEntities.isEmpty())return;
             player=(EntityPlayerMP)world.playerEntities.get(0);
             if(!built){build();built=true;return;}
-            if(phase<=27)player.setPositionAndUpdate(.5,82,.5);
+            if(phase<=54)player.setPositionAndUpdate(.5,82,.5);
             else {player.setPositionAndUpdate(-3,80,2.5);player.motionY=0;player.fallDistance=0;}
             if(!clientReady || clientRequest!=null || screenshot!=null)return;
             if(++ticks%50!=0)return;
             require(clientRequest==null,"Previous client action delivered");
             switch(phase++) {
                 case 0:
+                    testPlayerPreferences();
                     require(tile.available(player),"Block connects to powered native AE network using one channel");
                     for(TerminalMode mode:TerminalMode.values())require(tile.terminal(mode).getActionableNode()==tile.getGridNode(),"Factory page uses the single mounted terminal network node: "+mode);
                     tile.getProxy().getStorage().getItemInventory().injectItems(IPatternTerminal.createBlankPattern().setStackSize(8),Actionable.MODULATE,new appeng.api.networking.security.PlayerSource(player,tile));
@@ -239,18 +290,61 @@ public final class FactoryTerminalGameProbe {
                     long id=((TerminalInterfaceTracking)player.openContainer).factoryautomation$tracked().keySet().iterator().next();
                     NBTTagCompound detail=action("detail");detail.setLong("interface",id);detail.setInteger("slot",0);clientRequest=detail;break;
                 case 9:
-                    require(session().state.get().hasKey("pattern"),"Interface details synchronize actual encoded ingredients and outputs");
-                    staleToken=session().state.get().getString("token");
-                    NBTTagCompound resize=action("resize");resize.setString("token",staleToken);resize.setString("operation","multiply");resize.setString("count","2");clientRequest=resize;
-                    screenshot="04-interface-details";break;
+                    require(session().state.get().hasKey("pattern"),"Selecting a pattern synchronizes its inline edit snapshot");
+                    staleToken=session().state.get().getString("token");savedReply=session().state.get().getLong("reply");
+                    interfaceInput("2","");screenshot="04-inline-interface";break;
                 case 10:
-                    require(session().state.get().getString("message").equals("terminal_pattern_saved"),"Interface amounts edited through server transaction");
-                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*12,"Interface edit scales saved native pattern");
-                    NBTTagCompound stale=action("resize");stale.setString("token",staleToken);stale.setString("operation","double");clientRequest=stale;break;
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*6,"Typing a multiplier does not change the real pattern");
+                    require(session().state.get().getLong("reply")==savedReply,"Typing emits no server request");
+                    interfaceInput(null,"enter");break;
                 case 11:
-                    require(session().state.get().getString("message").equals("slot_changed"),"Stale detail token cannot overwrite a later edit");
-                    mode(TerminalMode.INVENTORY);break;
+                    require(session().state.get().getString("message").equals("terminal_pattern_saved"),"Enter commits the inline multiplier through the shared transaction");
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*12,"Completed edit scales the real interface pattern");
+                    savedReply=session().state.get().getLong("reply");interfaceInput(null,"blur");break;
                 case 12:
+                    require(session().state.get().getLong("reply")==savedReply,"Refocusing and leaving an unchanged value does not resubmit");
+                    interfaceInput("3","");break;
+                case 13:
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*12,"Further typing preserves the saved multiplier until completion");
+                    interfaceInput(null,"blur");break;
+                case 14:
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*18,"Focus loss commits 3x of the original selection instead of compounding 2x and 3x");
+                    require(session().state.get().getLong("multiplier")==3,"Saved multiplier is returned to the inline field");
+                    screenshot="10-inline-interface-saved";interfaceInput("1","tab");break;
+                case 15:
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*6,"Tab completion can restore the original quantities with multiplier one");
+                    savedReply=session().state.get().getLong("reply");interfaceInput("9","escape");break;
+                case 16:
+                    require(player.openContainer instanceof ContainerInterfaceTerminal,"Escape cancels field editing without closing the terminal");
+                    require(session().state.get().getLong("reply")==savedReply,"Escape cancellation does not send an edit");
+                    interfaceInput("0","enter");break;
+                case 17:
+                    require(session().state.get().getLong("reply")==savedReply,"Invalid zero multiplier does not send or write a pattern");
+                    interfaceInput("9223372036854775807","enter");break;
+                case 18:
+                    require(session().state.get().getString("message").equals("pattern_amount_overflow"),"Overflow is rejected by the server without writing");
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*6,"Rejected input preserves the original pattern");
+                    NBTTagCompound stale=action("resize");stale.setString("token",staleToken);stale.setString("count","2");clientRequest=stale;break;
+                case 19:
+                    require(session().state.get().getString("message").equals("slot_changed"),"Stale edit token cannot overwrite a later edit");
+                    ((ContainerInterfaceTerminal)player.openContainer).doAction(player,appeng.helpers.InventoryAction.MULTIPLY_PATTERN,0,session().state.get().getLong("interface"));
+                    interfaceInput("2","enter");break;
+                case 20:
+                    require(session().state.get().getString("message").equals("slot_changed"),"Concurrent slot changes are rejected with the current edit token");
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*12,"Concurrent replacement is preserved");
+                    NBTTagCompound reselect=action("detail");reselect.setLong("interface",session().state.get().getLong("interface"));reselect.setInteger("slot",0);clientRequest=reselect;break;
+                case 21:
+                    require(session().state.get().getLong("multiplier")==1,"Reselecting resets the multiplier basis to the current pattern");
+                    player.inventory.setItemStack(installed.copy());
+                    ((ContainerInterfaceTerminal)player.openContainer).doAction(player,appeng.helpers.InventoryAction.PICKUP_OR_SET_DOWN,1,session().state.get().getLong("interface"));break;
+                case 22:
+                    interfaceInput("3","");clientRequest.setInteger("selectSlot",1);break;
+                case 23:
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*36,"Clicking another pattern first commits the old selection");
+                    require(decode(provider.getPatterns().getStackInSlot(1)).getAEOutputs()[0].getStackSize()==baseOutput*6,"Completing an edit cannot write into the newly clicked slot");
+                    require(session().state.get().getInteger("slot")==1 && session().state.get().getLong("multiplier")==1 && !session().state.get().getBoolean("error"),"Queued selection opens the new inline target after the prior edit reply");
+                    mode(TerminalMode.INVENTORY);break;
+                case 24:
                     require(player.openContainer instanceof appeng.container.implementations.ContainerMEMonitorable && !(player.openContainer instanceof ContainerPatternTerm),"Block inventory view opens");
                     NBTTagCompound saved=new NBTTagCompound();tile.writeToNBT(saved);PartFactoryTerminal restored=new PartFactoryTerminal(new ItemStack(TerminalContent.part));
                     restored.setPartHostInfo(tile.getSide(),tile.getHost(),tile.getTile());restored.readFromNBT(saved);
@@ -267,42 +361,88 @@ public final class FactoryTerminalGameProbe {
                     require(AEApi.instance().registries().wireless().performCheck(wireless,player),"Native registry accepts factory wireless binding, range and charge");
                     player.closeScreen();player.inventory.currentItem=0;player.inventory.setInventorySlotContents(0,wireless);player.inventoryContainer.detectAndSendChanges();
                     TerminalContent.wireless.openGui(wireless,world,player,null);break;
-                case 13:
+                case 25:
                     require(TerminalAccess.wireless(((AEBaseContainer)player.openContainer).getTarget())!=null,"Charged wireless terminal binds and opens on same native grid");
                     mode(TerminalMode.PATTERN);break;
-                case 14:
+                case 26:
                     require(player.openContainer instanceof ContainerPatternTerm,"Wireless pattern mode opens");importRecipe();break;
-                case 15:
+                case 27:
                     require(!session().state.get().getBoolean("error"),"Wireless NEI machine import succeeds");screenshot="05-wireless-pattern";
                     mode(TerminalMode.EXPANDED);break;
-                case 16:
+                case 28:
                     require(player.openContainer instanceof ContainerPatternTermEx,"Wireless expanded mode opens");importRecipe();break;
-                case 17:
+                case 29:
                     require(!session().state.get().getBoolean("error"),"Wireless expanded machine import succeeds");mode(TerminalMode.INTERFACE);break;
-                case 18:
-                    require(player.openContainer instanceof ContainerInterfaceTerminal,"Wireless interface mode opens");mode(TerminalMode.INVENTORY);break;
-                case 19:
+                case 30:
+                    require(player.openContainer instanceof ContainerInterfaceTerminal,"Wireless interface mode opens");
+                    NBTTagCompound wirelessDetail=action("detail");wirelessDetail.setLong("interface",((TerminalInterfaceTracking)player.openContainer).factoryautomation$tracked().keySet().iterator().next());wirelessDetail.setInteger("slot",0);clientRequest=wirelessDetail;break;
+                case 31:
+                    interfaceInput("2","numpad");break;
+                case 32:
+                    require(decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].getStackSize()==baseOutput*72,"Wireless interface supports inline multiplier completion with keypad Enter");
+                    screenshot="11-inline-wireless-interface";mode(TerminalMode.INVENTORY);break;
+                case 33:
                     require(TerminalAccess.wireless(((AEBaseContainer)player.openContainer).getTarget())!=null,"Wireless inventory view opens");
                     player.closeScreen();TerminalContent.wireless.openGui(player.inventory.getCurrentItem(),world,player,null);break;
-                case 20:
+                case 34:
                     require(player.openContainer instanceof appeng.container.implementations.ContainerMEMonitorable,"Wireless inventory view reopens after closing");
                     mode(TerminalMode.CRAFTING);break;
-                case 21:
+                case 35:
                     require(player.openContainer instanceof appeng.container.implementations.ContainerCraftingTerm,"Wireless returns from inventory to native crafting");
                     mode(TerminalMode.PATTERN);break;
-                case 22:
+                case 36:
                     NBTTagCompound wide=action("window");wide.setInteger("width",1440);wide.setInteger("height",900);clientRequest=wide;break;
-                case 23:
+                case 37:
                     screenshot="06-wireless-pattern-wide";mode(TerminalMode.EXPANDED);break;
-                case 24:
+                case 38:
                     screenshot="07-wireless-expanded-wide";break;
-                case 25:
+                case 39:
                     NBTTagCompound narrow=action("window");narrow.setInteger("width",960);narrow.setInteger("height",540);clientRequest=narrow;break;
-                case 26:
+                case 40:
                     screenshot="08-wireless-expanded-resized";break;
-                case 27:
+                case 41:
+                    reopen(TerminalMode.EXPANDED);mode(TerminalMode.PATTERN);break;
+                case 42:
+                    reopen(TerminalMode.PATTERN);mode(TerminalMode.CRAFTING);break;
+                case 43:
+                    reopen(TerminalMode.CRAFTING);mode(TerminalMode.INTERFACE);break;
+                case 44:
+                    reopen(TerminalMode.INTERFACE);mode(TerminalMode.INVENTORY);break;
+                case 45:
+                    reopen(TerminalMode.INVENTORY);
+                    player.closeScreen();player.setSneaking(true);
+                    TerminalContent.wireless.onItemRightClick(player.inventory.getCurrentItem(),world,player);
+                    player.setSneaking(false);
+                    require(TerminalPreferences.lastMode(player)==TerminalMode.CRAFTING,"Sneak right click cycles the player's fifth page back to crafting");
+                    TerminalContent.wireless.onItemRightClick(player.inventory.getCurrentItem(),world,player);break;
+                case 46:
+                    require(player.openContainer.getClass()==TerminalMode.CRAFTING.gui.getContainerClass(),"Wireless opens the mode selected by sneak right click");
+                    mode(TerminalMode.PATTERN);break;
+                case 47:
+                    player.closeScreen();
+                    require(tile.onPartActivate(player,net.minecraft.util.Vec3.createVectorHelper(0,.5,.5)),"Native part activation handles reopening");
+                    require(player.openContainer.getClass()==TerminalMode.PATTERN.gui.getContainerClass(),"Factory part directly restores the player's last pattern page");
+                    screenshot="12-remembered-pattern";break;
+                case 48:
+                    openCraftPlan(false);break;
+                case 49:
+                    require(((appeng.container.implementations.ContainerCraftConfirm)player.openContainer).getUsedBytes()>0,"Mounted factory terminal calculates a real native crafting plan");
+                    clientRequest=action("planNei");break;
+                case 50:
+                    clientRequest=action("planReturn");break;
+                case 51:
+                    require(player.openContainer instanceof appeng.container.implementations.ContainerCraftConfirm && player.openContainer.windowId==planWindow,"NEI viewing and returning retain the live server crafting plan");
+                    require(TerminalPreferences.lastMode(player)==TerminalMode.PATTERN,"Crafting-plan and NEI subpages do not replace the player's preferred terminal type");
+                    openCraftPlan(true);break;
+                case 52:
+                    require(((appeng.container.implementations.ContainerCraftConfirm)player.openContainer).getUsedBytes()>0,"Wireless factory terminal calculates a real native crafting plan");
+                    clientRequest=action("planNei");break;
+                case 53:
+                    clientRequest=action("planReturn");break;
+                case 54:
+                    require(player.openContainer instanceof appeng.container.implementations.ContainerCraftConfirm && player.openContainer.windowId==planWindow,"Wireless plan remains open on the server after NEI navigation");
                     player.closeScreen();player.setPositionAndUpdate(-3,80,2.5);clientRequest=action("world");break;
-                case 28:
+                case 55:
                     testRemoval();finish(null);break;
                 default:throw new AssertionError("Unexpected phase");
             }
@@ -345,6 +485,92 @@ public final class FactoryTerminalGameProbe {
         net.minecraft.tileentity.TileEntity result=world.getTileEntity(x,y,z);if(result instanceof IGridProxyable)((IGridProxyable)result).getProxy().setOwner(player);return result;
     }
     private void open(TerminalMode mode){Platform.openGUI(player,tile.getTile(),tile.getSide(),mode.gui);}
+    private void openCraftPlan(boolean wireless){
+        player.closeScreen();
+        if(wireless){TerminalContent.wireless.openGui(player.inventory.getCurrentItem(),world,player,null);Platform.openGUI(player,null,null,appeng.core.sync.GuiBridge.GUI_CRAFTING_CONFIRM,0);}
+        else Platform.openGUI(player,tile.getTile(),tile.getSide(),appeng.core.sync.GuiBridge.GUI_CRAFTING_CONFIRM);
+        require(player.openContainer instanceof appeng.container.implementations.ContainerCraftConfirm,"Native factory crafting confirmation container opens");
+        appeng.container.implementations.ContainerCraftConfirm confirm=(appeng.container.implementations.ContainerCraftConfirm)player.openContainer;
+        appeng.api.storage.data.IAEStack<?> requested=decode(provider.getPatterns().getStackInSlot(0)).getAEOutputs()[0].copy().setStackSize(baseOutput);
+        confirm.setItemToCraft(requested);
+        appeng.api.networking.crafting.ICraftingGrid crafting=tile.getGridNode().getGrid().getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+        confirm.setJob(crafting.beginCraftingJob(world,confirm.getGrid(),new appeng.api.networking.security.PlayerSource(player,tile),requested,null));
+        planWindow=confirm.windowId;
+    }
+    private void testPlanNei(Minecraft mc) throws Exception {
+        planScreen=(appeng.client.gui.implementations.GuiCraftConfirm)mc.currentScreen;
+        require(!((List<?>)field(planScreen,"visual")).isEmpty(),"Real crafting-plan item updates reach the client");
+        List<appeng.api.storage.data.IAEStack<?>> fixtures=new ArrayList<>();
+        for(int i=0;i<16;i++)fixtures.add(appeng.util.item.AEItemStack.create(new ItemStack(net.minecraft.init.Blocks.wool,1,i)).setStackSize(100+i));
+        fixtures.add(appeng.util.item.AEItemStack.create(new ItemStack(net.minecraft.init.Items.iron_ingot)).setStackSize(2048));
+        fixtures.add(appeng.util.item.AEItemStack.create(new ItemStack(noRecipeItem)).setStackSize(99));
+        fixtures.add(appeng.util.item.AEFluidStack.create(new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.WATER,1234)));
+        planScreen.postUpdate(fixtures,(byte)2);
+        List<?> visible=(List<?>)field(planScreen,"filteredVisual");
+        for(int column=0;column<3;column++){
+            appeng.api.storage.data.IAEStack<?> target=null;
+            for(int i=column;i<visible.size();i+=3){appeng.api.storage.data.IAEStack<?> entry=(appeng.api.storage.data.IAEStack<?>)visible.get(i);ItemStack stack=entry.getItemStackForNEI();if(stack!=null && stack.getItem()==net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.wool)){target=entry;break;}}
+            require(target!=null,"Recipe fixture exists in native plan column "+column);
+            openPlanEntry(mc,target,0,true);
+        }
+        appeng.api.storage.data.IAEStack<?> last=null;
+        for(Object value:visible){appeng.api.storage.data.IAEStack<?> entry=(appeng.api.storage.data.IAEStack<?>)value;if(entry.getItemStackForNEI()!=null && entry.getItemStackForNEI().getItem()==net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.wool))last=entry;}
+        openPlanEntry(mc,last,0,true);
+        appeng.api.storage.data.IAEStack<?> iron=null,empty=null,water=null;
+        for(Object value:visible){appeng.api.storage.data.IAEStack<?> entry=(appeng.api.storage.data.IAEStack<?>)value;ItemStack stack=entry.getItemStackForNEI();if(stack!=null && stack.getItem()==net.minecraft.init.Items.iron_ingot)iron=entry;if(stack!=null && stack.getItem()==noRecipeItem)empty=entry;if(entry instanceof appeng.api.storage.data.IAEFluidStack)water=entry;}
+        openPlanEntry(mc,iron,1,true);
+        openPlanEntry(mc,water,1,true);
+        openPlanEntry(mc,empty,0,false);
+        appeng.client.gui.widgets.MEGuiTextField search=(appeng.client.gui.widgets.MEGuiTextField)field(planScreen,"searchField");
+        search.setText(new ItemStack(net.minecraft.init.Items.iron_ingot).getDisplayName());planScreen.postUpdate(java.util.Collections.emptyList(),(byte)2);
+        int left=planScreen.getGuiLeft(),top=planScreen.getGuiTop();
+        click(mc,left+9+68+5,top+22+23+5);require(mc.currentScreen==planScreen,"Empty cells in the filtered plan do not open a recipe");
+        click(mc,left+8,top+22+5);require(mc.currentScreen==planScreen,"Plan margins do not open the previously hovered recipe");
+        invokeGui(mc,new String[]{"mouseClicked","func_73864_a"},new Class<?>[]{int.class,int.class,int.class},left+9+5,top+22+5,2);require(mc.currentScreen==planScreen,"Middle click preserves the native plan behavior");
+        openPlanEntry(mc,iron,0,true,false);
+        screenshot=TerminalAccess.wireless(((AEBaseContainer)planScreen.inventorySlots).getTarget())==null?"13-block-plan-nei":"15-wireless-plan-nei";
+    }
+    private void openPlanEntry(Minecraft mc,appeng.api.storage.data.IAEStack<?> target,int button,boolean opens) throws Exception {openPlanEntry(mc,target,button,opens,true);}
+    private void openPlanEntry(Minecraft mc,appeng.api.storage.data.IAEStack<?> target,int button,boolean opens,boolean back) throws Exception {
+        require(target!=null,"Expected item or fluid exists in the native plan");
+        List<?> visible=(List<?>)field(planScreen,"filteredVisual");int index=visible.indexOf(target);
+        appeng.client.gui.widgets.GuiScrollbar scroll=(appeng.client.gui.widgets.GuiScrollbar)field(planScreen,"scrollbar");scroll.setCurrentScroll(index/3);
+        int savedScroll=scroll.getCurrentScroll();String savedSearch=((appeng.client.gui.widgets.MEGuiTextField)field(planScreen,"searchField")).getText();long quantity=target.getStackSize();
+        int x=planScreen.getGuiLeft()+9+index%3*68+56,y=planScreen.getGuiTop()+22+(index/3-savedScroll)*23+8;
+        invokeGui(mc,new String[]{"mouseClicked","func_73864_a"},new Class<?>[]{int.class,int.class,int.class},x,y,button);
+        require(opens ? (button==0?mc.currentScreen instanceof codechicken.nei.recipe.GuiCraftingRecipe:mc.currentScreen instanceof codechicken.nei.recipe.GuiUsageRecipe) : mc.currentScreen==planScreen,"Native plan click opens the requested NEI view only when recipes exist (button="+button+", scroll="+savedScroll+")");
+        require(target.getStackSize()==quantity,"NEI lookup does not mutate the plan's item/fluid quantity");
+        if(opens){require(((codechicken.nei.recipe.GuiRecipe<?>)mc.currentScreen).firstGui==planScreen,"NEI recipe history retains the original factory crafting plan");if(back){key(mc,(char)27,org.lwjgl.input.Keyboard.KEY_ESCAPE);require(mc.currentScreen==planScreen,"NEI Escape returns to the same plan instance");require(((appeng.client.gui.widgets.MEGuiTextField)field(planScreen,"searchField")).getText().equals(savedSearch) && scroll.getCurrentScroll()==savedScroll,"NEI return preserves the plan's filter and scroll position");}}
+    }
+    private void testPlayerPreferences(){
+        com.mojang.authlib.GameProfile firstProfile=new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-000000000074"),"TerminalUserOne");
+        net.minecraftforge.common.util.FakePlayer first=new net.minecraftforge.common.util.FakePlayer(world,firstProfile);
+        net.minecraftforge.common.util.FakePlayer second=new net.minecraftforge.common.util.FakePlayer(world,new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-000000000075"),"TerminalUserTwo"));
+        require(TerminalPreferences.lastMode(first)==TerminalMode.CRAFTING,"A player without a preference defaults to crafting");
+        TerminalPreferences.remember(first,TerminalMode.PATTERN);
+        require(TerminalPreferences.lastMode(second)==TerminalMode.CRAFTING,"Another player does not inherit the first player's terminal page");
+        TerminalPreferences.remember(second,TerminalMode.INTERFACE);
+        require(TerminalPreferences.lastMode(first)==TerminalMode.PATTERN && TerminalPreferences.lastMode(second)==TerminalMode.INTERFACE,"Different players retain independent terminal choices");
+        NBTTagCompound saved=new NBTTagCompound();first.writeToNBT(saved);
+        net.minecraftforge.common.util.FakePlayer reloaded=new net.minecraftforge.common.util.FakePlayer(world,firstProfile);reloaded.readFromNBT(saved);
+        require(TerminalPreferences.lastMode(reloaded)==TerminalMode.PATTERN,"Native player NBT save/load preserves the terminal page across login");
+        net.minecraftforge.common.util.FakePlayer respawned=new net.minecraftforge.common.util.FakePlayer(world,firstProfile);respawned.clonePlayer(reloaded,false);
+        require(TerminalPreferences.lastMode(respawned)==TerminalMode.PATTERN,"Forge death/respawn cloning preserves the player's terminal page");
+        second.getEntityData().getCompoundTag(net.minecraft.entity.player.EntityPlayer.PERSISTED_NBT_TAG).setString("factoryautomation.lastTerminalMode","REMOVED_MODE");
+        require(TerminalPreferences.lastMode(second)==TerminalMode.CRAFTING,"An unknown saved terminal mode safely defaults to crafting");
+        require(TerminalPreferences.lastMode(player)==TerminalMode.CRAFTING,"Other players' saved choices do not change the active player's preference");
+    }
+    private void reopen(TerminalMode mode){
+        require(TerminalPreferences.lastMode(player)==mode,"The real native page switch remembers the player's mode: "+mode);
+        player.closeScreen();tile.onPartActivate(player,net.minecraft.util.Vec3.createVectorHelper(0,.5,.5));
+        require(player.openContainer.getClass()==mode.gui.getContainerClass(),"Native mounted-part activation restores "+mode);
+        player.closeScreen();PartFactoryTerminal other=(PartFactoryTerminal)tile.getHost().getPart(ForgeDirection.UP);other.onPartActivate(player,net.minecraft.util.Vec3.createVectorHelper(.5,1,.5));
+        require(player.openContainer.getClass()==mode.gui.getContainerClass() && TerminalAccess.part(((AEBaseContainer)player.openContainer).getTarget())==other,"Another factory part restores the same player's choice on its own mounted face: "+mode);
+        player.closeScreen();ItemStack stack=player.inventory.getCurrentItem();
+        stack.getTagCompound().setInteger("mode",mode==TerminalMode.INTERFACE?0:3);stack.getTagCompound().setBoolean("faInventory",mode!=TerminalMode.INVENTORY);
+        TerminalContent.wireless.onItemRightClick(stack,world,player);
+        require(player.openContainer.getClass()==mode.gui.getContainerClass() && TerminalAccess.wireless(((AEBaseContainer)player.openContainer).getTarget())==stack,"Wireless right click restores the player's choice despite another mode on the item: "+mode);
+    }
     private void testRemoval(){
         ItemStack blank=IPatternTerminal.createBlankPattern().getItemStack();
         ((IPatternTerminal)tile.terminal(TerminalMode.PATTERN)).getInventoryByName(StorageName.CRAFTING_PATTERN.getName()).setInventorySlotContents(0,blank.copy());
@@ -358,6 +584,33 @@ public final class FactoryTerminalGameProbe {
         require(appeng.parts.PartPlacement.wrenchLogic(player,world,0,80,0,host,selection),"Native wrench removal succeeds");
         require(host.getPart(ForgeDirection.WEST)==null && host.getPart(ForgeDirection.UNKNOWN)!=null && host.getPart(ForgeDirection.UP) instanceof PartFactoryTerminal,"Wrench removes only the selected terminal and preserves cable and other faces");
         require(!tile.available(player),"Removed terminal invalidates its original session");
+    }
+    private void interfaceInput(String count,String finish){
+        NBTTagCompound input=action("interfaceInput");if(count!=null)input.setString("count",count);input.setString("finish",finish);clientRequest=input;
+    }
+    private void selectInterface(Minecraft mc,long id,int slot) throws Exception {
+        Object master=field(mc.currentScreen,"masterList");
+        Object entry=((Map<?,?>)field(master,"list")).get(id);
+        require(entry!=null,"Selected native interface entry exists");
+        int rowSize=(Integer)field(entry,"rowSize"),dy=(Integer)field(entry,"dispY");
+        require(dy>=0 && ((net.minecraft.inventory.IInventory)field(entry,"inv")).getStackInSlot(slot)!=null,"Selected pattern is visible in the native interface list");
+        Object controls=((TerminalScreen)mc.currentScreen).factoryautomation$panel();
+        click(mc,(Integer)field(controls,"left")+10+174-rowSize*18+slot%rowSize*18+2,(Integer)field(controls,"top")+52+dy+slot/rowSize*18+2);
+        require(mc.currentScreen instanceof appeng.client.gui.implementations.GuiInterfaceTerminal,"Selecting a pattern stays on the native interface screen");
+    }
+    private void click(Minecraft mc,int x,int y) throws Exception {
+        invokeGui(mc,new String[]{"mouseClicked","func_73864_a"},new Class<?>[]{int.class,int.class,int.class},x,y,0);
+    }
+    private void key(Minecraft mc,char typed,int key) throws Exception {
+        // Pinned lwjgl3ify redirects normal text insertion to its separate GLFW text callback buffer.
+        if(typed>='0' && typed<='9')((StringBuilder)Class.forName("me.eigenraven.lwjgl3ify.client.TextFieldHandler").getField("textBuffer").get(null)).append(typed);
+        invokeGui(mc,new String[]{"keyTyped","func_73869_a"},new Class<?>[]{char.class,int.class},typed,key);
+    }
+    private void invokeGui(Minecraft mc,String[] names,Class<?>[] types,Object... args) throws Exception {
+        for(Class<?> type=mc.currentScreen.getClass();type!=null;type=type.getSuperclass())for(String name:names){
+            try{java.lang.reflect.Method method=type.getDeclaredMethod(name,types);method.setAccessible(true);method.invoke(mc.currentScreen,args);return;}catch(NoSuchMethodException ignored){}
+        }
+        throw new NoSuchMethodException(names[0]);
     }
     private void mode(TerminalMode mode){NBTTagCompound tag=action("mode");tag.setInteger("mode",mode.ordinal());clientRequest=tag;}
     private void importRecipe(){NBTTagCompound tag=RecipeReference.of(RecipeMaps.maceratorRecipes,recipe);tag.setString("action","import");clientRequest=tag;}
@@ -380,6 +633,14 @@ public final class FactoryTerminalGameProbe {
                 clear&=!overlaps(own,other);
         }
         require(clear,"Native page/send controls do not overlap other buttons");
+        if(mc.currentScreen instanceof appeng.client.gui.implementations.GuiInterfaceTerminal){
+            net.minecraft.client.gui.GuiTextField input=(net.minecraft.client.gui.GuiTextField)field(controls,"interfaceMultiplier");
+            if(input!=null){
+                int left=(Integer)field(controls,"left");
+                require(input.xPosition>=left+129 && input.xPosition+input.width<=left+200 && input.yPosition>=top+12 && input.yPosition+input.height<=top+28,"Inline multiplier fits the unused upper-right header space");
+                require(buttons.stream().allMatch(b->b instanceof dev.gtnh.factoryautomation.client.TerminalModeButton || b instanceof appeng.client.gui.widgets.GuiImgButton || b instanceof appeng.client.gui.widgets.GuiTabButton || b instanceof com.glodblock.github.client.gui.GuiFCImgButton),"Interface editing adds no Apply button");
+            }
+        }
         if(mc.currentScreen instanceof appeng.client.gui.implementations.GuiPatternTerm){
             net.minecraft.client.gui.GuiButton send=(net.minecraft.client.gui.GuiButton)field(controls,"sendButton");
             require(send!=null && send.yPosition>=top && send.yPosition+send.height<=top+height,"Send control is inside the native frame");

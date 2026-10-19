@@ -55,7 +55,8 @@ public abstract class MixinFactoryTerminalGui extends GuiContainer implements Te
     @Inject(method = "handleMouseInput", at = @At("HEAD"), cancellable = true, remap = true)
     private void factoryautomation$mouse(CallbackInfo callback) {
         TerminalPanel panel = factoryautomation$panel();
-        if (panel != null && panel.mouse()) callback.cancel();
+        if (!(inventorySlots instanceof ContainerInterfaceTerminal) && panel != null && panel.mouse())
+            callback.cancel();
     }
 
     @Inject(method = "hideItemPanelSlot", at = @At("HEAD"), cancellable = true)

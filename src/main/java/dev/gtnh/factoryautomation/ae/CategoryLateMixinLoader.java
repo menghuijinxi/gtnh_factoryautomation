@@ -68,7 +68,10 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
                 mixins.add("MixinFactoryTerminalInput");
                 mixins.add("MixinFactoryTerminalInterfaceGui");
                 mixins.add("MixinFactoryTerminalInterfaceEntry");
-                if (loadedMods.contains("NotEnoughItems")) mixins.add("MixinFactoryTerminalNei");
+                if (loadedMods.contains("NotEnoughItems")) {
+                    mixins.add("MixinFactoryTerminalNei");
+                    mixins.add("MixinFactoryCraftConfirmNei");
+                }
             }
             if (loadedMods.contains("structurecompat")) {
                 mixins.add("MixinMEInventoryStackExtractor");

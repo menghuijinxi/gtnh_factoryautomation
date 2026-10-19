@@ -33,6 +33,8 @@ import appeng.container.sync.StreamCodecs;
 import appeng.container.sync.SyncCodecs;
 import appeng.container.sync.SyncRegistrar;
 import appeng.container.sync.handlers.ObjectSyncHandler;
+import appeng.core.sync.network.NetworkHandler;
+import appeng.core.sync.packets.PacketInterfaceTerminalUpdate;
 import appeng.tile.inventory.IAEStackInventory;
 import appeng.util.Platform;
 import dev.gtnh.factoryautomation.FactoryAutomation;
@@ -66,12 +68,14 @@ public final class TerminalSession {
     private ItemStack expected;
     private int slot;
     private long interfaceId;
+    private long interfaceMultiplier = 1;
     private String token = "";
     private long lastActionTick = Long.MIN_VALUE;
     private long reply;
     private ItemStack lastPattern;
     private long observedTick = Long.MIN_VALUE;
     private long reviewAfter = Long.MAX_VALUE;
+    private boolean rememberedMode;
     private final IPatternTerminal.PatternEncodeListener encodeListener;
 
     public TerminalSession(AEBaseContainer container, SyncRegistrar registrar) {
@@ -108,6 +112,15 @@ public final class TerminalSession {
 
     /** Wait until the following game tick: native encoding notifies slots before its encode listeners run. */
     public void tick() {
+        // Only a successfully opened main page changes the preference; settings/crafting dialogs do not.
+        EntityPlayer player = container.getPlayerInv().player;
+        if (!rememberedMode && player.openContainer == container) {
+            for (TerminalMode mode : TerminalMode.values()) if (mode.gui.getContainerClass() == container.getClass()) {
+                TerminalPreferences.remember(player, mode);
+                rememberedMode = true;
+                break;
+            }
+        }
         if (!(container.getTarget() instanceof IPatternTerminal)) return;
         long tick = container.getPlayerInv().player.worldObj.getTotalWorldTime();
         if (observedTick == tick) return;
@@ -356,6 +369,7 @@ public final class TerminalSession {
         slot = index;
         interfaceId = id;
         expected = stack.copy();
+        interfaceMultiplier = 1;
         token = UUID.randomUUID()
             .toString();
         publish("", false);
@@ -370,34 +384,22 @@ public final class TerminalSession {
         ICraftingPatternDetails details = ((ICraftingPatternItem) expected.getItem())
             .getPatternForItem(expected.copy(), container.getPlayerInv().player.worldObj);
         if (details == null || details.isCraftable()) throw new PatternRecipe.Failure("pattern_amount_processing_only");
-        long numerator = 1, denominator = 1;
-        switch (input.getString("operation")) {
-            case "double":
-                numerator = 2;
-                break;
-            case "halve":
-                denominator = 2;
-                break;
-            case "multiply":
-                numerator = positive(input.getString("count"));
-                break;
-            case "set":
-                int index = input.getInteger("output");
-                IAEStack<?>[] outputs = details.getAEOutputs();
-                if (index < 0 || index >= outputs.length || outputs[index] == null)
-                    throw new PatternRecipe.Failure("invalid_pattern_amount");
-                numerator = positive(input.getString("count"));
-                denominator = outputs[index].getStackSize();
-                break;
-            default:
-                throw new PatternRecipe.Failure("invalid_request");
-        }
-        ItemStack resized = PatternEditing.scale(expected, details, numerator, denominator);
+        long multiplier = positive(input.getString("count"));
+        ItemStack resized = PatternEditing.scale(expected, details, multiplier, interfaceMultiplier);
         PatternEditing.replace(selected, slot, expected, resized, container.getPlayerInv().player.worldObj);
         expected = resized.copy();
+        interfaceMultiplier = multiplier;
         token = UUID.randomUUID()
             .toString();
-        ((ContainerInterfaceTerminal) container).scheduleUpdate();
+        // scheduleUpdate refreshes providers and metadata, but does not send changes to an existing pattern slot.
+        NBTTagList changed = new NBTTagList();
+        changed.appendTag(resized.writeToNBT(new NBTTagCompound()));
+        PacketInterfaceTerminalUpdate update = new PacketInterfaceTerminalUpdate();
+        update.addOverwriteEntry(interfaceId)
+            .setItems(new int[] { slot }, changed);
+        update.encode();
+        NetworkHandler.instance
+            .sendTo(update, (net.minecraft.entity.player.EntityPlayerMP) container.getPlayerInv().player);
         publish("terminal_pattern_saved", false);
     }
 
@@ -420,6 +422,7 @@ public final class TerminalSession {
             value.setString("token", token);
             value.setLong("interface", interfaceId);
             value.setInteger("slot", slot);
+            value.setLong("multiplier", interfaceMultiplier);
             value.setTag("pattern", expected.writeToNBT(new NBTTagCompound()));
         }
         try {

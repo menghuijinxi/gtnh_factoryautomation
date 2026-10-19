@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import dev.gtnh.factoryautomation.ae.terminal.TerminalContainer;
+import dev.gtnh.factoryautomation.client.TerminalScreen;
 
 @Mixin(targets = "appeng.client.gui.implementations.GuiInterfaceTerminal$InterfaceTerminalEntry", remap = false)
 public abstract class MixinFactoryTerminalInterfaceEntry {
@@ -40,11 +41,9 @@ public abstract class MixinFactoryTerminalInterfaceEntry {
         int slot = ((mouseY - dispY - 1) / 18) * rowSize + (mouseX - (174 - rowSize * 18) - 1) / 18;
         net.minecraft.item.ItemStack pattern = inv.getStackInSlot(slot);
         if (pattern == null || !(pattern.getItem() instanceof appeng.api.implementations.ICraftingPatternItem)) return;
-        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
-        tag.setString("action", "detail");
-        tag.setLong("interface", id);
-        tag.setInteger("slot", slot);
-        terminal.factoryautomation$terminal().request.send(tag);
+        if (!(mc.currentScreen instanceof TerminalScreen screen) || screen.factoryautomation$panel() == null) return;
+        screen.factoryautomation$panel()
+            .select(id, slot);
         callback.setReturnValue(true);
     }
 }

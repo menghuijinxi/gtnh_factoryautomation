@@ -1,12 +1,9 @@
 package dev.gtnh.factoryautomation.client;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.item.ItemStack;
@@ -26,11 +23,12 @@ import appeng.container.implementations.ContainerCraftingTerm;
 import appeng.container.implementations.ContainerInterfaceTerminal;
 import appeng.container.implementations.ContainerPatternTerm;
 import appeng.container.implementations.ContainerPatternTermEx;
+import dev.gtnh.factoryautomation.ae.pattern.PatternRecipe;
 import dev.gtnh.factoryautomation.ae.terminal.TerminalContainer;
 import dev.gtnh.factoryautomation.ae.terminal.TerminalMode;
 import dev.gtnh.factoryautomation.ae.terminal.TerminalSession;
 
-/** Native terminal controls, with a separate recipe detail dialog only when an interface pattern is selected. */
+/** Controls embedded in the native terminal; interface edits commit on Enter, Tab or focus loss. */
 public final class TerminalPanel {
 
     public static final int RECIPE_HEIGHT = 52;
@@ -38,13 +36,14 @@ public final class TerminalPanel {
     private final Minecraft mc = Minecraft.getMinecraft();
     private final AEBaseContainer container;
     private final TerminalSession session;
-    private final Map<GuiButton, Runnable> buttons = new LinkedHashMap<>();
-    private GuiTextField multiplier, amount, detailMultiplier;
+    private GuiTextField multiplier, interfaceMultiplier;
     private GuiButton sendButton;
     private final List<GuiButton> nativeButtons = new ArrayList<>();
-    private boolean detailsOpen, pending;
-    private String lastToken = "", lastState = "", machineHint = "";
-    private int screenWidth, screenHeight, left, top, nativeWidth, nativeHeight, x, y, w, h, outputIndex, page;
+    private boolean pending;
+    private String lastToken = "", lastState = "", machineHint = "", savedMultiplier = "1", editError = "";
+    private int screenWidth, screenHeight, left, top, nativeWidth, nativeHeight;
+    private Runnable queuedRequest;
+    private long nextRequestTick;
     private ICraftingPatternDetails details;
 
     public TerminalPanel(AEBaseContainer container) {
@@ -95,7 +94,8 @@ public final class TerminalPanel {
 
     public boolean action(GuiButton button) {
         if (button instanceof TerminalModeButton tab) {
-            mode(tab.mode);
+            finishInterfaceEdit();
+            enqueue(() -> mode(tab.mode));
             return true;
         }
         if (button == sendButton) {
@@ -117,117 +117,139 @@ public final class TerminalPanel {
         command("mode", tag -> tag.setInteger("mode", mode.ordinal()));
     }
 
-    private void resize(String operation) {
-        command("resize", tag -> {
-            tag.setString("operation", operation);
-            tag.setString(
-                "token",
-                session.state.get()
-                    .getString("token"));
-            tag.setString("count", operation.equals("set") ? amount.getText() : detailMultiplier.getText());
-            tag.setInteger("output", outputIndex);
-        });
+    private void enqueue(Runnable request) {
+        if (pending || clientTick() < nextRequestTick) queuedRequest = request;
+        else request.run();
     }
 
-    private void field(boolean quantity, int fx, int fy, int fw) {
-        GuiTextField value = quantity ? amount : detailsOpen ? detailMultiplier : multiplier;
-        if (value == null) {
-            value = new GuiTextField(mc.fontRenderer, fx, fy, fw, 16);
-            value.setMaxStringLength(19);
-            value.setText(
-                quantity && details != null && outputIndex < details.getAEOutputs().length
-                    ? Long.toString(details.getAEOutputs()[outputIndex].getStackSize())
-                    : "1");
+    private long clientTick() {
+        return mc.theWorld == null ? 0 : mc.theWorld.getTotalWorldTime();
+    }
+
+    public void select(long id, int slot) {
+        finishInterfaceEdit();
+        enqueue(() -> command("detail", tag -> {
+            tag.setLong("interface", id);
+            tag.setInteger("slot", slot);
+        }));
+    }
+
+    private void syncState() {
+        NBTTagCompound state = session.state.get();
+        String currentState = state.toString();
+        if (!currentState.equals(lastState)) {
+            if (pending) nextRequestTick = clientTick() + 2;
+            pending = false;
+            lastState = currentState;
         }
-        value.xPosition = fx;
-        value.yPosition = fy;
-        value.width = fw;
-        if (quantity) amount = value;
-        else if (detailsOpen) detailMultiplier = value;
-        else multiplier = value;
-    }
-
-    private void button(String label, int bx, int by, int bw, Runnable action) {
-        GuiButton button = new GuiButton(0, bx, by, bw, 18, mc.fontRenderer.trimStringToWidth(text(label), bw - 6));
-        button.enabled = !pending || label.equals("close")
-            || label.equals("next")
-            || label.equals("previous")
-            || label.equals("output");
-        buttons.put(button, action);
+        String token = state.getString("token");
+        if (!token.isEmpty() && !token.equals(lastToken) && state.hasKey("pattern")) {
+            lastToken = token;
+            ItemStack pattern = ItemStack.loadItemStackFromNBT(state.getCompoundTag("pattern"));
+            details = pattern != null && pattern.getItem() instanceof ICraftingPatternItem item
+                ? item.getPatternForItem(pattern.copy(), mc.theWorld)
+                : null;
+            savedMultiplier = Long.toString(Math.max(1, state.getLong("multiplier")));
+            editError = "";
+            if (interfaceMultiplier != null) {
+                interfaceMultiplier.setText(savedMultiplier);
+                interfaceMultiplier.setFocused(false);
+            }
+        }
+        if (!pending && queuedRequest != null && clientTick() >= nextRequestTick) {
+            Runnable request = queuedRequest;
+            queuedRequest = null;
+            request.run();
+        }
     }
 
     public void draw(int mouseX, int mouseY) {
         // Interface terminals finish their native render with item lighting enabled.
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glColor4f(1, 1, 1, 1);
-        NBTTagCompound state = session.state.get();
-        String currentState = state.toString();
-        if (!currentState.equals(lastState)) {
-            pending = false;
-            lastState = currentState;
+        syncState();
+        for (GuiButton button : nativeButtons) button.enabled = !pending && queuedRequest == null;
+        if (container instanceof ContainerPatternTerm) {
+            drawRecipe();
+            multiplier.drawTextBox();
+            if (mouseX >= left + 8 && mouseX < left + 185
+                && mouseY >= recipeTop()
+                && mouseY < recipeTop() + 20
+                && mc.currentScreen instanceof appeng.client.gui.AEBaseGui gui)
+                gui.drawHoveringText(java.util.Arrays.asList(machineHint.split("\n")), mouseX, mouseY);
         }
-        String token = state.getString("token");
-        if (!token.isEmpty() && !token.equals(lastToken) && state.hasKey("pattern")) {
-            boolean first = !detailsOpen;
-            lastToken = token;
-            detailsOpen = true;
-            ItemStack pattern = ItemStack.loadItemStackFromNBT(state.getCompoundTag("pattern"));
-            details = pattern != null && pattern.getItem() instanceof ICraftingPatternItem item
-                ? item.getPatternForItem(pattern.copy(), mc.theWorld)
-                : null;
-            if (first) {
-                outputIndex = 0;
-                page = 0;
-            }
+        if (container instanceof ContainerInterfaceTerminal) drawInterface(mouseX, mouseY);
+    }
+
+    private void drawInterface(int mouseX, int mouseY) {
+        if (interfaceMultiplier == null) {
+            interfaceMultiplier = new GuiTextField(mc.fontRenderer, 0, 0, 44, 12);
+            interfaceMultiplier.setMaxStringLength(19);
+            interfaceMultiplier.setText(savedMultiplier);
+        }
+        interfaceMultiplier.xPosition = left + 154;
+        interfaceMultiplier.yPosition = top + 13;
+        interfaceMultiplier.setEnabled(canEditInterface() && !pending && queuedRequest == null);
+        String message = editError.isEmpty() ? session.state.get()
+            .getString("message") : editError;
+        boolean error = !editError.isEmpty() || session.state.get()
+            .getBoolean("error");
+        int color = error ? 0xFF9A2020 : 0xFF404040;
+        label(text("multiplier_short"), left + 130, top + 16, color, 22);
+        interfaceMultiplier.setTextColor(error ? 0xFFFF7070 : 0xFFE0E0E0);
+        interfaceMultiplier.drawTextBox();
+        if (mouseX >= left + 129 && mouseX < left + 200
+            && mouseY >= top + 12
+            && mouseY < top + 28
+            && mc.currentScreen instanceof appeng.client.gui.AEBaseGui gui) {
+            List<String> hint = new ArrayList<>();
+            hint.add(text("multiplier"));
+            hint.add(
+                text(
+                    details == null ? "interface_hint"
+                        : details.isCraftable() ? "crafting_fixed" : "interface_commit"));
             if (details != null) {
-                IAEStack<?>[] outputs = details.getAEOutputs();
-                if (outputIndex >= outputs.length || outputs[outputIndex] == null) {
-                    outputIndex = 0;
-                    while (outputIndex < outputs.length && outputs[outputIndex] == null) outputIndex++;
-                }
-                if (outputIndex < outputs.length && amount != null && !amount.isFocused())
-                    amount.setText(Long.toString(outputs[outputIndex].getStackSize()));
+                hint.add(text("interface_basis"));
+                resources(hint, "inputs", details.getAEInputs());
+                resources(hint, "outputs", details.getAEOutputs());
             }
+            if (!message.isEmpty()) hint.add((error ? "§c" : "§a") + text(message));
+            gui.drawHoveringText(hint, mouseX, mouseY);
         }
-        buttons.clear();
-        for (GuiButton button : nativeButtons) button.enabled = !pending && !detailsOpen;
-        if (container instanceof ContainerPatternTerm) drawRecipe();
-        if (detailsOpen) {
-            w = Math.min(390, screenWidth - 16);
-            h = Math.min(282, screenHeight - 12);
-            x = (screenWidth - w) / 2;
-            y = (screenHeight - h) / 2;
-            Gui.drawRect(0, 0, screenWidth, screenHeight, 0xA0000000);
-            frame(x, y, w, h);
-            label(text("details"), x + 6, y + 5, 0xFF404040, w - 38);
-            button("close", x + w - 27, y + 2, 24, this::closePanel);
-            drawDetails();
-            String message = state.getString("message");
-            if (!message.isEmpty()) {
-                int color = state.getBoolean("error") ? 0xFF9A2020 : 0xFF206020;
-                String local = text(message);
-                if (local.equals("factoryautomation.terminal." + message))
-                    local = text("operation_failed") + " (" + message + ")";
-                List<String> lines = mc.fontRenderer.listFormattedStringToWidth(local, w - 12);
-                for (int i = 0; i < Math.min(3, lines.size()); i++)
-                    label(lines.get(i), x + 6, y + h - 33 + i * 10, color, w - 12);
+    }
+
+    private void resources(List<String> lines, String title, IAEStack<?>[] stacks) {
+        lines.add(text(title));
+        int count = 0;
+        for (IAEStack<?> stack : stacks) if (stack != null) {
+            if (++count > 6) {
+                lines.add("…");
+                break;
             }
+            lines.add(stack.getStackSize() + " × " + stack.getDisplayName());
         }
-        GL11.glDisable(GL11.GL_LIGHTING);
-        GL11.glColor4f(1, 1, 1, 1);
-        for (GuiButton button : buttons.keySet()) button.drawButton(mc, mouseX, mouseY);
-        if (container instanceof ContainerPatternTerm && !detailsOpen && multiplier != null) multiplier.drawTextBox();
-        if (detailsOpen && details != null && !details.isCraftable()) {
-            detailMultiplier.drawTextBox();
-            amount.drawTextBox();
+    }
+
+    private boolean canEditInterface() {
+        return details != null && !details.isCraftable();
+    }
+
+    private void finishInterfaceEdit() {
+        if (interfaceMultiplier == null || !interfaceMultiplier.isFocused()) return;
+        interfaceMultiplier.setFocused(false);
+        if (!canEditInterface() || pending || queuedRequest != null) return;
+        try {
+            String value = Long.toString(TerminalSession.positive(interfaceMultiplier.getText()));
+            editError = "";
+            if (value.equals(savedMultiplier)) return;
+            String token = lastToken;
+            command("resize", tag -> {
+                tag.setString("token", token);
+                tag.setString("count", value);
+            });
+        } catch (PatternRecipe.Failure failure) {
+            editError = failure.code;
         }
-        if (!detailsOpen && container instanceof ContainerPatternTerm
-            && mouseX >= left + 8
-            && mouseX < left + 185
-            && mouseY >= recipeTop()
-            && mouseY < recipeTop() + 20
-            && mc.currentScreen instanceof appeng.client.gui.AEBaseGui gui)
-            gui.drawHoveringText(java.util.Arrays.asList(machineHint.split("\n")), mouseX, mouseY);
     }
 
     private void drawRecipe() {
@@ -251,10 +273,13 @@ public final class TerminalPanel {
         label(conditions, left + 8, row + 10, 0xFF606060, 177);
         label(text("multiplier_short"), left + 8, row + 27, 0xFF404040, 35);
         // These coordinates are inside the native terminal frame, before the editable recipe slots.
-        boolean detail = detailsOpen;
-        detailsOpen = false;
-        field(false, left + 45, row + 23, 69);
-        detailsOpen = detail;
+        if (multiplier == null) {
+            multiplier = new GuiTextField(mc.fontRenderer, 0, 0, 69, 16);
+            multiplier.setMaxStringLength(19);
+            multiplier.setText("1");
+        }
+        multiplier.xPosition = left + 45;
+        multiplier.yPosition = row + 23;
         String message = session.state.get()
             .getString("message");
         if (!message.isEmpty()) label(
@@ -266,54 +291,6 @@ public final class TerminalPanel {
             177);
     }
 
-    private static void frame(int x, int y, int width, int height) {
-        Gui.drawRect(x - 1, y - 1, x + width + 1, y + height + 1, 0xFF000000);
-        Gui.drawRect(x, y, x + width, y + height, 0xFF555555);
-        Gui.drawRect(x, y, x + width - 2, y + height - 2, 0xFFFFFFFF);
-        Gui.drawRect(x + 2, y + 2, x + width - 2, y + height - 2, 0xFFC6C6C6);
-    }
-
-    private void drawDetails() {
-        if (details == null) {
-            label(text("invalid_pattern"), x + 6, y + 27, 0xFF9A2020, w - 12);
-            return;
-        }
-        IAEStack<?>[] outputs = details.getAEOutputs();
-        if (!details.isCraftable()) {
-            label(text("multiplier"), x + 6, y + 25, 0xFF404040, w - 12);
-            field(false, x + 6, y + 38, 96);
-            button("multiply", x + 108, y + 37, 68, () -> resize("multiply"));
-            button("double", x + 180, y + 37, 46, () -> resize("double"));
-            button("halve", x + 230, y + 37, 46, () -> resize("halve"));
-            label(text("output_amount"), x + 6, y + 61, 0xFF404040, w - 12);
-            field(true, x + 6, y + 74, 150);
-            button("set", x + 162, y + 73, 64, () -> resize("set"));
-            button("output", x + 230, y + 73, Math.max(48, w - 236), () -> {
-                if (outputs.length > 0) {
-                    do {
-                        outputIndex = (outputIndex + 1) % outputs.length;
-                    } while (outputs[outputIndex] == null);
-                    amount.setText(Long.toString(outputs[outputIndex].getStackSize()));
-                }
-            });
-        } else label(text("crafting_fixed"), x + 6, y + 28, 0xFF705020, w - 12);
-        List<String> resources = new ArrayList<>();
-        resources.add(text("inputs"));
-        for (IAEStack<?> stack : details.getAEInputs())
-            if (stack != null) resources.add(stack.getStackSize() + " × " + stack.getDisplayName());
-        resources.add(text("outputs"));
-        for (int i = 0; i < outputs.length; i++) if (outputs[i] != null) resources
-            .add((i == outputIndex ? "> " : "") + outputs[i].getStackSize() + " × " + outputs[i].getDisplayName());
-        int startY = y + 101, perPage = Math.max(2, (h - 157) / 11);
-        int pages = Math.max(1, (resources.size() + perPage - 1) / perPage);
-        page = Math.min(page, pages - 1);
-        for (int i = 0; i < perPage && page * perPage + i < resources.size(); i++)
-            label(resources.get(page * perPage + i), x + 6, startY + i * 11, 0xFF404040, w - 12);
-        button("previous", x + 6, y + h - 54, 44, () -> page = Math.max(0, page - 1));
-        button("next", x + 54, y + h - 54, 44, () -> page = Math.min(pages - 1, page + 1));
-        label((page + 1) + " / " + pages, x + 105, y + h - 49, 0xFF404040, w - 111);
-    }
-
     private void label(String value, int lx, int ly, int color, int maxWidth) {
         mc.fontRenderer.drawString(mc.fontRenderer.trimStringToWidth(value, Math.max(0, maxWidth)), lx, ly, color);
     }
@@ -321,64 +298,56 @@ public final class TerminalPanel {
     public boolean mouse() {
         int mx = Mouse.getEventX() * screenWidth / mc.displayWidth;
         int my = screenHeight - Mouse.getEventY() * screenHeight / mc.displayHeight - 1;
-        if (Mouse.getEventButtonState()) {
-            GuiTextField focusedMultiplier = detailsOpen ? detailMultiplier : multiplier;
-            if (editsAmounts() && focusedMultiplier != null)
-                focusedMultiplier.mouseClicked(mx, my, Mouse.getEventButton());
-            if (detailsOpen && editsAmounts() && amount != null) amount.mouseClicked(mx, my, Mouse.getEventButton());
-            for (var entry : buttons.entrySet()) if (Mouse.getEventButton() == 0 && entry.getKey()
-                .mousePressed(mc, mx, my)) {
-                    entry.getKey()
-                        .func_146113_a(mc.getSoundHandler());
-                    entry.getValue()
-                        .run();
-                    return true;
-                }
+        if (Mouse.getEventButtonState()) return click(mx, my, Mouse.getEventButton());
+        return inside(multiplier, mx, my);
+    }
+
+    public boolean click(int mx, int my, int button) {
+        if (container instanceof ContainerInterfaceTerminal) {
+            boolean inside = inside(interfaceMultiplier, mx, my);
+            if (!inside) finishInterfaceEdit();
+            else if (canEditInterface() && !pending && queuedRequest == null)
+                interfaceMultiplier.mouseClicked(mx, my, button);
+            return inside;
         }
-        return detailsOpen || multiplier != null && multiplier.isFocused()
-            && mx >= multiplier.xPosition
-            && mx < multiplier.xPosition + multiplier.width
-            && my >= multiplier.yPosition
-            && my < multiplier.yPosition + 16;
+        if (multiplier != null) multiplier.mouseClicked(mx, my, button);
+        return inside(multiplier, mx, my);
+    }
+
+    private boolean inside(GuiTextField field, int mx, int my) {
+        return field != null && mx >= field.xPosition
+            && mx < field.xPosition + field.width
+            && my >= field.yPosition
+            && my < field.yPosition + field.height;
     }
 
     public boolean key(char typed, int key) {
-        if (key == Keyboard.KEY_ESCAPE) {
-            if (detailsOpen) {
-                closePanel();
-                return true;
+        if (interfaceMultiplier != null && interfaceMultiplier.isFocused()) {
+            if (key == Keyboard.KEY_ESCAPE) {
+                interfaceMultiplier.setText(savedMultiplier);
+                interfaceMultiplier.setFocused(false);
+                editError = "";
+            } else if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER || key == Keyboard.KEY_TAB)
+                finishInterfaceEdit();
+            else if (!pending && queuedRequest == null) {
+                if (typed >= '0' && typed <= '9' || Character.isISOControl(typed))
+                    interfaceMultiplier.textboxKeyTyped(typed, key);
+                editError = "";
             }
+            return true;
+        }
+        if (key == Keyboard.KEY_ESCAPE) {
             if (multiplier != null) multiplier.setFocused(false);
-            if (detailMultiplier != null) detailMultiplier.setFocused(false);
-            if (amount != null) amount.setFocused(false);
             return false;
         }
-        GuiTextField focusedMultiplier = detailsOpen ? detailMultiplier : multiplier;
-        if (focusedMultiplier != null && focusedMultiplier.isFocused() && editsAmounts()) {
-            if (typed >= '0' && typed <= '9' || Character.isISOControl(typed))
-                focusedMultiplier.textboxKeyTyped(typed, key);
+        if (multiplier != null && multiplier.isFocused()) {
+            if (typed >= '0' && typed <= '9' || Character.isISOControl(typed)) multiplier.textboxKeyTyped(typed, key);
             return true;
         }
-        if (detailsOpen && editsAmounts() && amount != null && amount.isFocused()) {
-            if (typed >= '0' && typed <= '9' || Character.isISOControl(typed)) amount.textboxKeyTyped(typed, key);
-            return true;
-        }
-        return detailsOpen;
-    }
-
-    private boolean editsAmounts() {
-        return detailsOpen ? details != null && !details.isCraftable() : container instanceof ContainerPatternTerm;
-    }
-
-    private void closePanel() {
-        detailsOpen = false;
-        if (multiplier != null) multiplier.setFocused(false);
-        if (detailMultiplier != null) detailMultiplier.setFocused(false);
-        if (amount != null) amount.setFocused(false);
+        return false;
     }
 
     public boolean covers(int bx, int by, int bw, int bh) {
-        if (detailsOpen) return true;
         for (GuiButton button : nativeButtons) if (button.visible && bx < button.xPosition + button.width
             && bx + bw > button.xPosition
             && by < button.yPosition + button.height

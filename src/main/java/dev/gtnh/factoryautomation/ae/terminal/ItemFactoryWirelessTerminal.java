@@ -3,6 +3,7 @@ package dev.gtnh.factoryautomation.ae.terminal;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
@@ -14,7 +15,6 @@ import com.glodblock.github.util.UltraTerminalModes;
 import appeng.api.AEApi;
 import appeng.api.implementations.guiobjects.IGuiItemObject;
 import appeng.container.AEBaseContainer;
-import appeng.core.sync.GuiBridge;
 import appeng.helpers.WirelessTerminalGuiObject;
 import appeng.util.Platform;
 
@@ -53,29 +53,58 @@ public final class ItemFactoryWirelessTerminal extends ItemWirelessUltraTerminal
 
     @Override
     public void openGui(ItemStack stack, World world, EntityPlayer player, Object mode) {
-        if (stack.hasTagCompound() && stack.getTagCompound()
-            .getBoolean(INVENTORY)) {
-            if (player.openContainer instanceof AEBaseContainer container) container.setSwitchAbleGuiNext(5);
-            Platform.openGUI(player, null, null, GuiBridge.GUI_ME);
-        } else super.openGui(stack, world, player, mode);
+        if (!world.isRemote) openTerminal(stack, player, TerminalPreferences.lastMode(player), Integer.MIN_VALUE);
     }
 
     @Override
     public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
-        if (player.isSneaking() && stack.hasTagCompound()) stack.getTagCompound()
-            .removeTag(INVENTORY);
+        if (player.isSneaking()) {
+            if (!world.isRemote) {
+                TerminalMode[] modes = TerminalMode.values();
+                TerminalMode next = modes[(TerminalPreferences.lastMode(player)
+                    .ordinal() + 1) % modes.length];
+                TerminalPreferences.remember(player, next);
+                prepareStack(stack, next);
+                player.inventory.markDirty();
+            }
+            return stack;
+        }
         return super.onItemRightClick(stack, world, player);
     }
 
     @Override
     public void switchTerminal(EntityPlayer player, ImmutablePair<Integer, ItemStack> terminal,
         UltraTerminalModes mode) {
-        if (terminal != null && terminal.getRight() != null
-            && terminal.getRight()
-                .hasTagCompound())
-            terminal.getRight()
-                .getTagCompound()
-                .removeTag(INVENTORY);
-        super.switchTerminal(player, terminal, mode);
+        if (player.worldObj.isRemote || terminal == null || terminal.getRight() == null) return;
+        ItemStack stack = terminal.getRight();
+        if (AEApi.instance()
+            .registries()
+            .wireless()
+            .performCheck(stack, player))
+            openTerminal(
+                stack,
+                player,
+                mode == null ? TerminalPreferences.lastMode(player) : TerminalMode.values()[mode.ordinal()],
+                terminal.getLeft());
+    }
+
+    private static void prepareStack(ItemStack stack, TerminalMode mode) {
+        if (!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
+        // These native item tags select the GUI host, while the preference belongs to the player.
+        stack.getTagCompound()
+            .setBoolean(INVENTORY, mode == TerminalMode.INVENTORY);
+        setMode(
+            stack,
+            mode == TerminalMode.INVENTORY ? UltraTerminalModes.CRAFTING : UltraTerminalModes.VALUES[mode.ordinal()]);
+    }
+
+    private static void openTerminal(ItemStack stack, EntityPlayer player, TerminalMode mode, int slot) {
+        prepareStack(stack, mode);
+        if (player.openContainer instanceof AEBaseContainer container)
+            container.setSwitchAbleGuiNext(mode == TerminalMode.INVENTORY ? 5 : mode.ordinal());
+        player.inventory.markDirty();
+        // A fresh open has no AE container mode parameter; sync its native host tags before the GUI packet.
+        player.inventoryContainer.detectAndSendChanges();
+        Platform.openGUI(player, null, null, mode.gui, slot);
     }
 }

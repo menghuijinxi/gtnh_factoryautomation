@@ -160,6 +160,14 @@ public final class PartFactoryTerminal extends PartCraftingTerminal {
         return this;
     }
 
+    @Override
+    public GuiBridge getGui(EntityPlayer player) {
+        GuiBridge gui = TerminalPreferences.lastMode(player).gui;
+        TileEntity tile = getTile();
+        return gui.hasPermissions(tile, tile.xCoord, tile.yCoord, tile.zCoord, getSide(), player) ? gui
+            : super.getGui(player);
+    }
+
     public boolean owns(Object host) {
         createTerminals();
         for (AEBasePart terminal : terminals) if (host == terminal) return true;
