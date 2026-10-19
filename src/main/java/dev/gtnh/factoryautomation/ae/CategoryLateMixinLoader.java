@@ -39,6 +39,7 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
             mixins.add("MixinFactoryTerminalContainer");
             mixins.add("MixinFactoryTerminalBridge");
             mixins.add("MixinFactoryTerminalPattern");
+            mixins.add("MixinFactoryTerminalStorage");
             mixins.add("AccessorTerminalInterfaces");
             mixins.add("AccessorTerminalTracker");
             mixins.add("MixinBlueprintCraftingMedium");
@@ -70,6 +71,7 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
                 mixins.add("MixinFactoryTerminalInterfaceEntry");
                 if (loadedMods.contains("NotEnoughItems")) {
                     mixins.add("MixinFactoryTerminalNei");
+                    mixins.add("MixinFactoryTerminalRecipeTransfer");
                     mixins.add("MixinFactoryCraftConfirmNei");
                 }
             }

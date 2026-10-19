@@ -24,6 +24,7 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.api.util.IInterfaceViewable;
 import appeng.container.AEBaseContainer;
+import appeng.container.implementations.ContainerCraftConfirm;
 import appeng.container.implementations.ContainerInterfaceTerminal;
 import appeng.container.implementations.ContainerPatternTerm;
 import appeng.container.implementations.ContainerPatternTermEx;
@@ -199,6 +200,23 @@ public final class TerminalSession {
                     switchMode(input.getInteger("mode"));
                     return;
                 case "import":
+                    if (container instanceof ContainerCraftConfirm) {
+                        // A plan is NEI's firstGui when the recipe was opened from its material list.
+                        // Validate before closing it, then use the new native pattern window's action scope.
+                        RecipeReference.resolve(input);
+                        EntityPlayer player = container.getPlayerInv().player;
+                        TerminalMode mode = TerminalPreferences.lastMode(player) == TerminalMode.EXPANDED
+                            ? TerminalMode.EXPANDED
+                            : TerminalMode.PATTERN;
+                        switchMode(mode.ordinal());
+                        if (!(player.openContainer instanceof TerminalContainer next)
+                            || next.factoryautomation$terminal() == null
+                            || next.factoryautomation$terminal() == this)
+                            throw new PatternRecipe.Failure("terminal_unavailable");
+                        next.factoryautomation$terminal()
+                            .handle(input);
+                        return;
+                    }
                     importRecipe(input, grid);
                     break;
                 case "clearReference":

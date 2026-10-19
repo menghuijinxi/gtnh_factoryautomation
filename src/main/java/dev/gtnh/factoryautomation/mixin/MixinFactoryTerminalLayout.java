@@ -5,6 +5,7 @@ import net.minecraft.inventory.Container;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -17,6 +18,7 @@ import appeng.client.gui.widgets.MEGuiTextField;
 import appeng.container.implementations.ContainerPatternTerm;
 import dev.gtnh.factoryautomation.client.TerminalPanel;
 import dev.gtnh.factoryautomation.client.TerminalScreen;
+import dev.gtnh.factoryautomation.client.TerminalViewState;
 
 /** Add a native recipe header before the ghost slots, retaining AE's inventory and resize calculations. */
 @Mixin(value = GuiMEMonitorable.class, remap = false)
@@ -32,6 +34,55 @@ public abstract class MixinFactoryTerminalLayout extends AEBaseGui {
     private GuiImgButton craftingStatusImgBtn;
     @Shadow
     private GuiImgButton pinsStateButton;
+
+    @Unique
+    private TerminalViewState factoryautomation$view;
+    @Unique
+    private int factoryautomation$restoreScroll;
+    @Unique
+    private long factoryautomation$restoreUntil;
+    @Unique
+    private int factoryautomation$lastScroll;
+
+    @Inject(method = { "initGui", "onGuiClosed" }, at = @At("HEAD"), remap = true)
+    private void factoryautomation$saveView(CallbackInfo callback) {
+        if (factoryautomation$view != null) factoryautomation$view.save(
+            searchField,
+            factoryautomation$restoreScroll >= 0 ? factoryautomation$restoreScroll : getScrollBar().getCurrentScroll());
+    }
+
+    @Inject(method = "initGui", at = @At("RETURN"), remap = true)
+    private void factoryautomation$restoreView(CallbackInfo callback) {
+        if (((TerminalScreen) this).factoryautomation$panel() == null) return;
+        factoryautomation$view = TerminalViewState.restore(searchField);
+        factoryautomation$restoreScroll = factoryautomation$view.scroll();
+        factoryautomation$restoreUntil = mc.theWorld.getTotalWorldTime() + 20;
+        factoryautomation$lastScroll = -1;
+    }
+
+    @Inject(method = "drawScreen", at = @At("RETURN"), remap = true)
+    private void factoryautomation$restoreScroll(int mouseX, int mouseY, float partialTicks, CallbackInfo callback) {
+        if (factoryautomation$view == null || factoryautomation$restoreScroll < 0) return;
+        if (factoryautomation$lastScroll >= 0 && getScrollBar().getCurrentScroll() != factoryautomation$lastScroll) {
+            factoryautomation$restoreScroll = -1;
+            return;
+        }
+        // The native inventory arrives after initGui. Restore once its filtered scroll range exists.
+        getScrollBar().setCurrentScroll(factoryautomation$restoreScroll);
+        factoryautomation$lastScroll = getScrollBar().getCurrentScroll();
+        if (getScrollBar().getCurrentScroll() == factoryautomation$restoreScroll
+            || mc.theWorld.getTotalWorldTime() >= factoryautomation$restoreUntil) factoryautomation$restoreScroll = -1;
+    }
+
+    @Inject(method = "keyTyped", at = @At("HEAD"), remap = true)
+    private void factoryautomation$stopScrollRestore(char typed, int key, CallbackInfo callback) {
+        factoryautomation$restoreScroll = -1;
+    }
+
+    @Inject(method = "mouseClicked", at = @At("HEAD"), remap = true)
+    private void factoryautomation$stopScrollRestore(int x, int y, int button, CallbackInfo callback) {
+        factoryautomation$restoreScroll = -1;
+    }
 
     @Shadow
     protected abstract void setReservedSpace(int space);

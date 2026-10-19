@@ -85,6 +85,12 @@ public final class FactoryTerminalGameProbe {
     private net.minecraft.item.Item noRecipeItem;
     private appeng.client.gui.implementations.GuiCraftConfirm planScreen;
     private int planWindow;
+    private codechicken.nei.recipe.GuiCraftingRecipe importScreen;
+    private net.minecraft.client.gui.inventory.GuiContainer importTarget;
+    private int importFrames;
+    private String sharedQuery="终端共享浏览";
+    private boolean checkingSharedView;
+    private int sharedViewFrames;
 
     @Mod.EventHandler public void preInit(cpw.mods.fml.common.event.FMLPreInitializationEvent event) {
         noRecipeItem=new net.minecraft.item.Item().setUnlocalizedName("terminal_probe_no_recipe");
@@ -140,19 +146,32 @@ public final class FactoryTerminalGameProbe {
                 screenshot=TerminalAccess.wireless(((AEBaseContainer)planScreen.inventorySlots).getTarget())==null?"14-block-plan-return":"16-wireless-plan-return";
                 clientRequest=null;
             }
+            if(clientRequest!=null && importScreen!=null){
+                if(++importFrames<20)return;
+                require(mc.currentScreen==importScreen,"Real NEI recipe screen remains open before transfer");
+                codechicken.nei.recipe.GuiOverlayButton button=null;
+                codechicken.nei.recipe.RecipePageManager pages=(codechicken.nei.recipe.RecipePageManager)field(importScreen,"handlerPages");
+                for(codechicken.nei.Widget widget:pages.getCurrentPageWidgets())if(widget instanceof codechicken.nei.recipe.NEIRecipeWidget)
+                    for(codechicken.nei.recipe.GuiRecipeButton candidate:((codechicken.nei.recipe.NEIRecipeWidget)widget).getRecipeButtons())if(candidate instanceof codechicken.nei.recipe.GuiOverlayButton)button=(codechicken.nei.recipe.GuiOverlayButton)candidate;
+                require(button!=null,"Real NEI recipe widget creates its plus button with NEE installed");
+                require(button.firstGui==importTarget,"Actual NEI plus button retains the factory import target");
+                require(button.enabled && button.handlerRef.canFillCraftingGrid(importTarget),"Actual NEI plus-button validation accepts factory machine recipe: "+button.handleTooltip(new ArrayList<>()));
+                require(!button.requireShiftForOverlayRecipe(),"Factory machine import uses a single unmodified plus click");
+                button.mouseReleased(button.xPosition+1,button.yPosition+1);
+                require(mc.currentScreen==importTarget,"NEI plus click returns to its live factory source window");
+                importScreen=null;importTarget=null;clientRequest=null;return;
+            }
+            if(clientRequest!=null && clientRequest.getString("action").equals("importPlan") && mc.currentScreen instanceof appeng.client.gui.implementations.GuiCraftConfirm){
+                openImportScreen(mc);return;
+            }
             if(clientRequest!=null && mc.currentScreen instanceof TerminalScreen && mc.thePlayer.openContainer instanceof TerminalContainer){
                 TerminalSession session=((TerminalContainer)mc.thePlayer.openContainer).factoryautomation$terminal();
                 require(session!=null,"Client container has terminal session");
                 verifyLayout(mc);
                 if(clientRequest.getString("action").equals("import")) {
-                    gregtech.nei.GTNEIDefaultHandler handler=new gregtech.nei.GTNEIDefaultHandler(RecipeMaps.maceratorRecipes.getDefaultRecipeCategory());
-                    handler.arecipes.add(handler.new CachedDefaultRecipe(recipe));
-                    net.minecraft.client.gui.inventory.GuiContainer gui=(net.minecraft.client.gui.inventory.GuiContainer)mc.currentScreen;
-                    require(handler.hasOverlay(gui,gui.inventorySlots,0),"Real GT NEI handler enables machine overlay on factory terminal");
-                    codechicken.nei.api.IOverlayHandler overlay=handler.getOverlayHandler(gui,0);
-                    require(overlay instanceof dev.gtnh.factoryautomation.client.TerminalNei,"GT NEI selects machine-aware factory overlay with NEE installed");
-                    overlay.overlayRecipe(gui,handler,0,false);
+                    openImportScreen(mc);return;
                 } else if(clientRequest.getString("action").equals("mode")) {
+                    if(checkingSharedView)verifySharedView(mc);
                     @SuppressWarnings("unchecked") List<net.minecraft.client.gui.GuiButton> buttons=(List<net.minecraft.client.gui.GuiButton>)field(mc.currentScreen,"buttonList");
                     TerminalMode target=TerminalMode.values()[clientRequest.getInteger("mode")];
                     int tabs=0;net.minecraft.client.gui.GuiButton selected=null;
@@ -198,6 +217,19 @@ public final class FactoryTerminalGameProbe {
                     if(finish.equals("escape"))key(mc,(char)27,org.lwjgl.input.Keyboard.KEY_ESCAPE);
                     if(finish.equals("blur"))click(mc,(Integer)field(controls,"left")+8,(Integer)field(controls,"top")+14);
                     if(clientRequest.hasKey("selectSlot"))selectInterface(mc,session.state.get().getLong("interface"),clientRequest.getInteger("selectSlot"));
+                } else if(clientRequest.getString("action").equals("sharedSearch")) {
+                    appeng.client.gui.widgets.MEGuiTextField search=(appeng.client.gui.widgets.MEGuiTextField)field(mc.currentScreen,"searchField");
+                    search.setText(sharedQuery);
+                    if(((appeng.api.storage.data.IDisplayRepo)field(mc.currentScreen,"repo")).size()<100)return;
+                    appeng.client.gui.widgets.GuiScrollbar bar=(appeng.client.gui.widgets.GuiScrollbar)field(mc.currentScreen,"scrollBar");bar.setCurrentScroll(3);
+                    require(bar.getCurrentScroll()==3,"Shared inventory fixture has enough matching items to scroll");
+                    checkingSharedView=true;
+                } else if(clientRequest.getString("action").equals("verifyShared")) {
+                    if(mc.thePlayer.openContainer.windowId!=player.openContainer.windowId || ((appeng.api.storage.data.IDisplayRepo)field(mc.currentScreen,"repo")).size()!=160)return;
+                    // A fresh window needs inventory synchronization and a rendered frame before scroll restoration.
+                    if(++sharedViewFrames<10)return;
+                    verifySharedView(mc);
+                    sharedViewFrames=0;
                 } else if(clientRequest.getString("action").equals("window")) {
                     int width=clientRequest.getInteger("width"),height=clientRequest.getInteger("height");
                     org.lwjgl.opengl.Display.setDisplayMode(new org.lwjgl.opengl.DisplayMode(width,height));
@@ -238,7 +270,7 @@ public final class FactoryTerminalGameProbe {
             if(world==null||world.playerEntities.isEmpty())return;
             player=(EntityPlayerMP)world.playerEntities.get(0);
             if(!built){build();built=true;return;}
-            if(phase<=54)player.setPositionAndUpdate(.5,82,.5);
+            if(phase<=66)player.setPositionAndUpdate(.5,82,.5);
             else {player.setPositionAndUpdate(-3,80,2.5);player.motionY=0;player.fallDistance=0;}
             if(!clientReady || clientRequest!=null || screenshot!=null)return;
             if(++ticks%50!=0)return;
@@ -441,12 +473,68 @@ public final class FactoryTerminalGameProbe {
                     clientRequest=action("planReturn");break;
                 case 54:
                     require(player.openContainer instanceof appeng.container.implementations.ContainerCraftConfirm && player.openContainer.windowId==planWindow,"Wireless plan remains open on the server after NEI navigation");
-                    player.closeScreen();player.setPositionAndUpdate(-3,80,2.5);clientRequest=action("world");break;
+                    clientRequest=action("importPlan");break;
                 case 55:
+                    require(player.openContainer instanceof ContainerPatternTerm && !session().state.get().getBoolean("error"),"GT plus clicked from plan NEI opens the player's native pattern page and imports successfully");
+                    require(session().state.get().getCompoundTag("reference").getString("map").equals(RecipeMaps.maceratorRecipes.unlocalizedName),"Plan-origin import retains the server-resolved GT machine type");
+                    testSharedStorage();
+                    boolean stocked=true;
+                    for(int i=0;i<160;i++)stocked&=tile.getProxy().getStorage().getItemInventory().injectItems(appeng.util.item.AEItemStack.create(new ItemStack(net.minecraft.init.Items.stick).setStackDisplayName(sharedQuery+" "+i)),Actionable.MODULATE,new appeng.api.networking.security.PlayerSource(player,tile))==null;
+                    require(stocked,"All 160 distinct shared-view entries fit in the fixture's three storage cells");
+                    clientRequest=action("sharedSearch");break;
+                case 56:mode(TerminalMode.CRAFTING);break;
+                case 57:mode(TerminalMode.EXPANDED);break;
+                case 58:mode(TerminalMode.INVENTORY);break;
+                case 59:mode(TerminalMode.INTERFACE);break;
+                case 60:mode(TerminalMode.PATTERN);break;
+                case 61:
+                    clientRequest=action("verifyShared");break;
+                case 62:
+                    player.closeScreen();tile.onPartActivate(player,net.minecraft.util.Vec3.createVectorHelper(0,.5,.5));
+                    clientRequest=action("verifyShared");break;
+                case 63:mode(TerminalMode.CRAFTING);break;
+                case 64:mode(TerminalMode.EXPANDED);break;
+                case 65:mode(TerminalMode.INVENTORY);break;
+                case 66:
+                    clientRequest=action("verifyShared");screenshot="17-shared-inventory";break;
+                case 67:
+                    player.closeScreen();player.setPositionAndUpdate(-3,80,2.5);clientRequest=action("world");break;
+                case 68:
                     testRemoval();finish(null);break;
                 default:throw new AssertionError("Unexpected phase");
             }
         }catch(Throwable failure){finish(failure);}
+    }
+    private void openImportScreen(Minecraft mc) throws Exception {
+        gregtech.nei.GTNEIDefaultHandler handler=new gregtech.nei.GTNEIDefaultHandler(RecipeMaps.maceratorRecipes.getDefaultRecipeCategory());
+        handler.arecipes.add(handler.new CachedDefaultRecipe(recipe));
+        importTarget=(net.minecraft.client.gui.inventory.GuiContainer)mc.currentScreen;
+        ArrayList<codechicken.nei.recipe.ICraftingHandler> handlers=new ArrayList<>();handlers.add(handler);
+        java.lang.reflect.Constructor<codechicken.nei.recipe.GuiCraftingRecipe> constructor=codechicken.nei.recipe.GuiCraftingRecipe.class.getDeclaredConstructor(ArrayList.class);constructor.setAccessible(true);
+        importScreen=constructor.newInstance(handlers);importFrames=0;mc.displayGuiScreen(importScreen);
+    }
+    private void verifySharedView(Minecraft mc) throws Exception {
+        boolean interfaces=mc.currentScreen instanceof appeng.client.gui.implementations.GuiInterfaceTerminal;
+        appeng.client.gui.widgets.MEGuiTextField search=(appeng.client.gui.widgets.MEGuiTextField)field(mc.currentScreen,interfaces?"searchFieldOutputs":"searchField");
+        require(search.getText().equals(sharedQuery),"Factory pages retain one shared query: "+mc.currentScreen.getClass().getSimpleName());
+        if(!interfaces){
+            int scroll=((appeng.client.gui.widgets.GuiScrollbar)field(mc.currentScreen,"scrollBar")).getCurrentScroll();
+            require(scroll==3,"Factory inventory pages retain the shared scroll position after network synchronization (gui="+mc.currentScreen.getClass().getSimpleName()+", scroll="+scroll+", pending="+field(mc.currentScreen,"factoryautomation$restoreScroll")+", saved="+((dev.gtnh.factoryautomation.client.TerminalViewState)field(mc.currentScreen,"factoryautomation$view")).scroll()+", clientWindow="+mc.thePlayer.openContainer.windowId+", serverWindow="+player.openContainer.windowId+")");
+            require(((appeng.api.storage.data.IDisplayRepo)field(mc.currentScreen,"repo")).size()==160,"Shared query filters the same 160 actual network entries on each inventory page");
+        }
+    }
+    private void testSharedStorage() throws Exception {
+        for(TerminalMode mode:new TerminalMode[]{TerminalMode.CRAFTING,TerminalMode.PATTERN,TerminalMode.EXPANDED,TerminalMode.INVENTORY}){
+            appeng.parts.reporting.AbstractPartTerminal view=(appeng.parts.reporting.AbstractPartTerminal)tile.terminal(mode);
+            require(view.getConfigManager()==tile.getConfigManager(),"Mounted factory pages share the inventory sort/view configuration: "+mode);
+            require(view.getTypeFilter(player)==tile.getTypeFilter(player),"Mounted factory pages share the player's item/fluid filters: "+mode);
+            require(field(view.getPinsHandler(player),"pinsInv")==field(tile.getPinsHandler(player),"pinsInv"),"Mounted factory pages share the player's pinned inventory: "+mode);
+            view.saveSearchString(sharedQuery,player);
+            require(sharedQuery.equals(tile.getSearchString(player)),"Native search persistence is shared across factory pages: "+mode);
+        }
+        net.minecraftforge.common.util.FakePlayer second=net.minecraftforge.common.util.FakePlayerFactory.get(world,new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-000000000088"),"OtherSearchPlayer"));
+        ((appeng.parts.reporting.AbstractPartTerminal)tile.terminal(TerminalMode.PATTERN)).saveSearchString("other-player-query",second);
+        require(sharedQuery.equals(tile.getSearchString(player)) && "other-player-query".equals(tile.getSearchString(second)),"Shared factory search persistence remains isolated by player");
     }
     private void build() throws Exception {
         Files.createDirectories(output);
@@ -465,7 +553,8 @@ public final class FactoryTerminalGameProbe {
         }
         require(host.addPart(AEApi.instance().definitions().parts().terminal().maybeStack(1).get(),ForgeDirection.NORTH,player)==ForgeDirection.NORTH,"Factory terminal coexists with a normal AE terminal");
         ae(AEApi.instance().definitions().blocks().creativeEnergyController(),1,80,0);
-        TileDrive drive=(TileDrive)ae(AEApi.instance().definitions().blocks().drive(),2,80,0);drive.setInventorySlotContents(0,AEApi.instance().definitions().items().cell64k().maybeStack(1).get());
+        TileDrive drive=(TileDrive)ae(AEApi.instance().definitions().blocks().drive(),2,80,0);
+        for(int i=0;i<3;i++)drive.setInventorySlotContents(i,AEApi.instance().definitions().items().cell64k().maybeStack(1).get());
         provider=(IInterfaceViewable)ae(AEApi.instance().definitions().blocks().iface(),0,80,1);
         security=(TileSecurity)ae(AEApi.instance().definitions().blocks().security(),1,80,1);
         ((appeng.tile.networking.TileWireless)ae(AEApi.instance().definitions().blocks().wireless(),2,80,1)).setOrientation(ForgeDirection.SOUTH,ForgeDirection.UP);
