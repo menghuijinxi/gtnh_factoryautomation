@@ -1,6 +1,6 @@
 # 网页请求终端
 
-2026-10-20：Factory Automation `0.9.58-request-terminal.1`、SinglePort HTTP Probe `0.7.35`。
+2026-10-20：Factory Automation `0.9.58-request-terminal.1`、SinglePort HTTP Probe `0.7.36`。
 
 网页侧栏新增“请求终端”（`#requesters`），管理当前所选 ME 网络中已经加载的 ME 请求器，对应 AE2 Fluid Craft 游戏内的请求终端。基线为 GTNH 2.9.0-RC-1、AE2 rv3-beta-1073-GTNH、AE2 Fluid Craft 1.5.110-gtnh。
 
@@ -14,7 +14,7 @@
 
 库存不足时，原生 `TileLevelMaintainer` 按单次请求量计算和提交补货，产物仍由原生请求器存入 ME 网络。网页不另建补货定时器，也不直接提取材料。
 
-列表可按请求器名称、坐标或配置材料搜索，支持既有中文／拼音资料与统一分页。页面可见且没有打开弹窗时每 4 秒更新状态；普通无搜索轮询只为当前页生成材料描述。编辑弹窗保留尚未保存的数量，选择材料不会写入游戏。
+页面顶部的白底搜索框可按请求器名称、坐标或配置材料搜索，支持既有中文／拼音资料与统一分页。手机上搜索框在标题下独占一行，无匹配结果时也可继续搜索。页面可见且没有打开弹窗时每 4 秒更新状态；普通无搜索轮询只为当前页生成材料描述。编辑弹窗保留尚未保存的数量，选择材料不会写入游戏。
 
 ## 权限与并发编辑
 
@@ -29,10 +29,12 @@
 服务端更新两个正式 JAR，客户端按共用 mod 更新流程使用同版 Factory Automation；Probe 只装服务器。停止相应游戏进程后替换同 mod 的旧 JAR，服务器重启后重新加载网页。保留账号、TLS、资料缓存和存档。
 
 - `build/libs/factoryautomation-0.9.58-request-terminal.1.jar`
-- `build/libs/singleport-http-probe-0.7.35.jar`
+- `build/libs/singleport-http-probe-0.7.36.jar`
 
 Java 回归使用固定版本的真实请求器类，检查 NBT、整数精度、流体身份、配置冲突、任务关联、网络／实体身份及权限拒绝。浏览器夹具脚本为 `scripts/test-web-requesters.cjs`，覆盖五槽位、材料选择、重复提交、冲突与忙碌拒绝、清空、搜索、分页、轮询、权限撤销及桌面／4K／手机布局。
 
 构建及包内核对记录：`build/verification/web-requesters/final-verification.json`。浏览器截图和行为来自本地独立 API 夹具；本轮未部署线上、启动完整 GTNH 游戏或修改日常实例／存档。
 
 中文数量预览补丁仅更新服务端 Probe `0.7.35`，重启后重新加载网页；补丁验证与截图见 `build/verification/web-requester-amounts/`。
+
+搜索框显示修正使用服务端 Probe `0.7.36`：旧版列表搜索容器漏了边框和背景，改用网络库存共用的顶部搜索栏。重启后重新加载网页；验证与截图见 `build/verification/web-requester-search/`。

@@ -1,7 +1,7 @@
 "use strict";
 const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http');
 const {chromium}=require('playwright');
-const root='port-probe/src/main/resources/webaccount/',output='build/verification/web-requester-amounts';
+const root='port-probe/src/main/resources/webaccount/',output='build/verification/web-requester-search';
 const item=(key,name,extra={})=>({key,name,count:'1',registry:'test:'+key,meta:0,...extra});
 const materials=[item('dust','铟合金粉'),item('water','水',{fluid:true}),item('air','风之源质',{resourceType:'essentia',unit:'源质'})];
 let canEdit=true,canCraft=true,denied=false,forcedError='',writes=[],revision=1,reads=0;
@@ -91,11 +91,18 @@ const server=http.createServer(async(req,res)=>{
     await page.locator('[data-pagination="requesters"] [data-do="next"]').click();await page.waitForFunction(()=>document.querySelectorAll('.requester-card').length===4);
     await page.locator('[data-pagination="requesters"] [data-do="next"]').click();await page.waitForFunction(()=>document.querySelectorAll('.requester-card').length===20);
     await page.locator('#search-requesters').fill('原料补货');await page.waitForFunction(()=>document.querySelectorAll('.requester-card').length===1);
+    await page.locator('#search-requesters').fill('没有这台请求器');await page.waitForFunction(()=>document.querySelectorAll('.requester-card').length===0);
+    assert.ok(await page.locator('#search-requesters').isVisible(),'Keep search visible with no matches');
     await page.locator('#search-requesters').fill('');await page.waitForFunction(()=>document.querySelectorAll('.requester-card').length===20);
     const before=reads;slots[0].state='Craft';slots[0].enabled=true;
     await page.waitForFunction(()=>document.querySelector('#requester-r0').textContent.includes('计算 / 合成中'),{},{timeout:10000});assert.ok(reads>before,'Status polling must refresh native state');
     for(const [width,height] of [[1920,1080],[3840,2160],[390,844]]){
-      await page.setViewportSize({width,height});await page.screenshot({path:output+'/requesters-'+width+'.png'});
+      await page.setViewportSize({width,height});await page.evaluate(()=>scrollTo(0,0));
+      assert.ok(await page.locator('#search-requesters').evaluate(el=>{
+        const frame=el.closest('.search-field'),style=getComputedStyle(frame),box=el.getBoundingClientRect();
+        return parseFloat(style.borderTopWidth)>=1 && style.backgroundColor==='rgb(255, 255, 255)' && box.width>=180 && box.height>=40 && box.top>=0 && box.bottom<=innerHeight;
+      }),'Search needs a visible border, background and usable size at '+width);
+      await page.screenshot({path:output+'/requesters-'+width+'.png'});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'List overflow at '+width);
       await edit(0).click();await page.screenshot({path:output+'/editor-'+width+'.png'});
       assert.ok(await page.evaluate(()=>document.getElementById('modal').scrollWidth<=document.getElementById('modal').clientWidth),'Editor overflow at '+width);

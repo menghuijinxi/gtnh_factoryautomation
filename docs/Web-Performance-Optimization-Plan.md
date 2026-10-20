@@ -71,7 +71,7 @@
 - 已完成：源码调查、公开 HTTP 测量、生产客户端调度延迟探针、AE 原生缓存/增量/客户端排序源码核对。
 - 已完成：本执行文档，用户确认范围持久化。
 - 当前步骤：已完成实现、回归和发行构建，可交付安装；尚未部署线上或执行完整游戏验收。
-- 2026-10-20 新增网页“请求终端”：Factory Automation `0.9.58-request-terminal.1` / HTTP `0.7.35`，当前网络 ME 请求器的 5 槽配置、材料选择、数量／启停／清空、分页和轮询已完成；数量输入框带实时中文单位确认。安装及验证见 [网页请求终端](AE-Web-Request-Terminal.md)。
+- 2026-10-20 新增网页“请求终端”：Factory Automation `0.9.58-request-terminal.1` / HTTP `0.7.36`，当前网络 ME 请求器的 5 槽配置、材料选择、数量／启停／清空、分页和轮询已完成；数量输入框带实时中文单位确认，列表搜索改用明确可见的顶部搜索栏。安装及验证见 [网页请求终端](AE-Web-Request-Terminal.md)。
 - 首次性能版为 Factory Automation `0.9.40-web-performance.1` 与 HTTP Probe `0.7.27`；2026-10-17 库存加载修复版为 `0.9.43-web-inventory.1` / `0.7.28`。后续统一发行版 `0.9.44-auto-pattern.1` 保留该库存修复并加入共享输入仓修复，HTTP 继续使用 `0.7.28`；验证见 `build/verification/auto-pattern-0.9.44/final-verification.json` 和[自动样板说明](AE-Auto-Pattern.md)。调查脚本位于 `scripts/diagnostics/web-performance/`。
 
 ## 验收重点
@@ -234,3 +234,10 @@ node scripts/test-web-inventory-browser.cjs
 - [x] 请求终端浏览器回归与桌面／4K／手机布局通过，覆盖初始预览、输入更新、更换流体后保留草稿和单位、大整数、零值与无效输入；既有 21 项数字格式用例通过。
 - [x] Java 25 执行 `spotlessCheck testPortProbe portProbeJar --offline` 通过；网页服务 110 项（5 项外部夹具跳过）无失败／错误。91 个 class 均为 Java 8 字节码，27 个网页资源与源码一致。
 - [x] 发行 `build/libs/singleport-http-probe-0.7.35.jar`，967,187 B，SHA-256 `b306fc578f628ed028bd254774567a37e49836ee549cbf7021ef8c80c3a136fe`；记录在 `build/verification/web-requester-amounts/final-verification.json`。此补丁仅需更新服务器 Probe、重启并刷新网页，未部署线上。
+
+### 同日搜索框显示修正
+
+- [x] 确认请求终端列表已接入搜索，但搜索容器没有边框和背景，输入框又继承了透明无边框样式，导致看起来像一行提示文字。改为共用网络库存的顶部搜索栏，显示白底、边框和搜索图标；手机上在标题下单独显示。
+- [x] `test-web-requesters.cjs` 通过；补充核对桌面／4K／手机搜索框的实际边框、白底、尺寸及首屏位置，并验证无结果时搜索仍可见且可清空恢复列表。既有数量预览、材料编辑、分页、权限等浏览器回归通过。
+- [x] Java 25 执行 `spotlessCheck testPortProbe portProbeJar --offline` 通过；网页服务 110 项（5 项外部夹具跳过）无失败／错误。包内 91 个 class 均为 Java 8 字节码，27 个网页资源与源码一致。
+- [x] 发行 `build/libs/singleport-http-probe-0.7.36.jar`，967,157 B，SHA-256 `2f88524b9144f2f220e719cc1ca93fcb5ac05f67aaf7ac781cdac7609a304cbf`；核对及截图见 `build/verification/web-requester-search/`。仅需更新服务端 Probe，重启后重新加载网页；未部署线上或启动完整游戏。
