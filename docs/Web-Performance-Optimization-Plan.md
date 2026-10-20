@@ -71,6 +71,7 @@
 - 已完成：源码调查、公开 HTTP 测量、生产客户端调度延迟探针、AE 原生缓存/增量/客户端排序源码核对。
 - 已完成：本执行文档，用户确认范围持久化。
 - 当前步骤：已完成实现、回归和发行构建，可交付安装；尚未部署线上或执行完整游戏验收。
+- 2026-10-20 新增网页“请求终端”：Factory Automation `0.9.58-request-terminal.1` / HTTP `0.7.35`，当前网络 ME 请求器的 5 槽配置、材料选择、数量／启停／清空、分页和轮询已完成；数量输入框带实时中文单位确认。安装及验证见 [网页请求终端](AE-Web-Request-Terminal.md)。
 - 首次性能版为 Factory Automation `0.9.40-web-performance.1` 与 HTTP Probe `0.7.27`；2026-10-17 库存加载修复版为 `0.9.43-web-inventory.1` / `0.7.28`。后续统一发行版 `0.9.44-auto-pattern.1` 保留该库存修复并加入共享输入仓修复，HTTP 继续使用 `0.7.28`；验证见 `build/verification/auto-pattern-0.9.44/final-verification.json` 和[自动样板说明](AE-Auto-Pattern.md)。调查脚本位于 `scripts/diagnostics/web-performance/`。
 
 ## 验收重点
@@ -209,3 +210,27 @@ node scripts/test-web-inventory-browser.cjs
 - [x] 主 mod `0.9.51-native-terminal-ui.1` 按通用无线终端方式使用原生左侧图标切页，机器条件、倍率和发送嵌入样板主框；接口详情使用灰色对话框。网页资源及 HTTP `0.7.33` 发行包未变化。
 - [x] Java 25 完整构建、Spotless、Checkstyle、主 mod 850 项（1 跳过）与网页服务 110 项（5 跳过）均无失败；独立 GTNH 客户端／集成服务器 195 项检查通过，包含真实图标按钮、NEI、倍率发送、接口编辑及窗口缩放布局。
 - [x] 实机包与发行包一致，425 个 class 均为 major 52，临时测试 JAR 和配置已恢复。记录与截图见 `build/verification/native-terminal-ui/final-verification.json` 及[工厂终端说明](AE-Factory-Terminal.md)。
+
+## 2026-10-20 网页请求终端
+
+- [x] 侧栏新增“请求终端”，按所选物理 ME 网络发现已加载的原生 ME 请求器及其子类；显示名称、维度、坐标、活动状态和 5 个原生槽位。
+- [x] 新增／更换材料、目标库存量、单次请求量、启停及清空直接使用 AE2FC 1.5.110-gtnh 原生 API；保留原生调度、NBT 和既有合成链接，正在计算／合成时拒绝更换材料及清空。数量保持 long 精度，流体使用 mB，目录可选择原生扩展资源。
+- [x] 写入重新校验账号／团队／网页接口及 AE EXTRACT、BUILD、CRAFT；重新核对网络与方块实体身份，使用配置版本拒绝并发覆盖，拒绝权限后清除旧列表。未把浏览器列表当作授权依据。
+- [x] 搜索复用既有文字／拼音和资源资料，接入统一分页；每 4 秒轮询，仅可见页面且无弹窗时更新。无搜索轮询只描述当前页资源，不对整个网络生成材料描述。
+- [x] Java 25 执行 `spotlessApply test testPortProbe build portProbeJar --offline`，Spotless／Checkstyle／发行构建通过。主 mod 860 项（1 跳过）、网页服务 110 项（5 项外部夹具跳过），执行项均无失败／错误。
+- [x] `test-web-requesters.cjs` 通过五槽、精确大整数、流体选择、草稿保持、重复点击、校验、配置冲突／忙碌、清空、搜索、分页、轮询、权限撤销及桌面／4K／手机布局。接口样板、库存浏览器和统一分页／搜索回归通过。真实 Java 请求器测试覆盖原生 NBT、链接保持、网络及实体身份；浏览器使用独立 API 夹具。
+- [x] 两个发行包版本与 Java 8 字节码（major 52）核对通过，Probe 内 27 个网页资源与源码一致。记录在 `build/verification/web-requesters/final-verification.json`。
+
+| 制品 | 安装位置 | 大小 | SHA-256 |
+| --- | --- | ---: | --- |
+| `build/libs/factoryautomation-0.9.58-request-terminal.1.jar` | 服务端及客户端 | 1,327,239 B | `b08dae958668a938c51876faed8845c724b74d304fde913c36c7429e7634f794` |
+| `build/libs/singleport-http-probe-0.7.34.jar` | 仅服务端 | 966,707 B | `303e5003a41bea2a8470737e99d742925be95014684e3459f71cdaaacfede6ff` |
+
+服务器需同时更新两个正式 JAR、重启后重新加载网页；客户端按共用 mod 更新流程使用同版 Factory Automation。未部署线上、运行完整 GTNH 游戏或修改日常实例／存档；尚无实际网络补货或公网轮询测量。详情见 [网页请求终端](AE-Web-Request-Terminal.md)。
+
+### 同日数量输入确认补丁
+
+- [x] 请求器“目标库存量”和“单次请求量”输入框下即时显示完整中文单位，例如 `123456789` → “1亿 2345万 6789”；使用 BigInt 按四位拆分，不四舍五入。流体附带 mB，扩展资源带原生单位；0、空值、越界均有对应提示。
+- [x] 请求终端浏览器回归与桌面／4K／手机布局通过，覆盖初始预览、输入更新、更换流体后保留草稿和单位、大整数、零值与无效输入；既有 21 项数字格式用例通过。
+- [x] Java 25 执行 `spotlessCheck testPortProbe portProbeJar --offline` 通过；网页服务 110 项（5 项外部夹具跳过）无失败／错误。91 个 class 均为 Java 8 字节码，27 个网页资源与源码一致。
+- [x] 发行 `build/libs/singleport-http-probe-0.7.35.jar`，967,187 B，SHA-256 `b306fc578f628ed028bd254774567a37e49836ee549cbf7021ef8c80c3a136fe`；记录在 `build/verification/web-requester-amounts/final-verification.json`。此补丁仅需更新服务器 Probe、重启并刷新网页，未部署线上。

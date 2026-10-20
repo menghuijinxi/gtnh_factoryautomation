@@ -34,5 +34,17 @@ window.webNumbers = (() => {
     if (tenths >= 100000n && index < units.length - 1) tenths = rounded(++index);
     return parsed.sign + full(tenths / 10n) + "." + tenths % 10n + units[index].name;
   }
-  return {full, quantity};
+  function chinese(value) {
+    const parsed = parse(value);
+    if (parsed.whole === undefined || parsed.fraction || parsed.whole.length > 20) return full(value);
+    let remaining = BigInt(parsed.whole), index = 0;
+    const parts = [], labels = ["", "万", "亿", "万亿", "亿亿"];
+    while (remaining) {
+      const group = remaining % 10000n;
+      if (group) parts.unshift(String(group) + labels[index]);
+      remaining /= 10000n;index++;
+    }
+    return parsed.sign + (parts.join(" ") || "0");
+  }
+  return {full, quantity, chinese};
 })();

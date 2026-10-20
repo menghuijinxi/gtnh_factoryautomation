@@ -15,6 +15,9 @@
   let patternAmountBusy=false, patternAmountSelection={key:"",index:0};
   const autoPatterns=new Map(), autoPatternMultipliers=new Map();
   names.transfers="网络诊断";
+  names.requesters="请求终端";
+  Object.assign(errors,{requester_unavailable:"请求器已卸载、被替换或离开当前网络，请刷新。",requester_changed:"请求器配置已在其他地方修改，请重新打开后编辑。",requester_busy:"该槽位正在计算或合成，请停用并等待当前任务结束后再更换材料或清空。",requester_unsupported:"服务器尚未安装支持 ME 请求器的 AE2 Fluid Craft。",requester_scan_limit:"请求器数量超出扫描上限，请缩小网络后重试。",invalid_requester_amount:"请输入 0 到 9223372036854775807 之间的整数；0 表示不请求。"});
+  let requesters=[], requesterDraft=null, requesterSaving=false, requesterPickerTimer, requesterPickerEpoch=0;
   errors.unsupported_transfer_resource="网络诊断目前支持物品和流体，请选择相应材料。";
   Object.assign(errors,{
     pattern_target_unformed:"发现了对应机器，但多方块结构尚未成型，请检查结构后重试。",
@@ -37,8 +40,8 @@
   let session, devices = [], diagnostics = [], device = "", page = "inventory", busy = false, renderNeeded = false, epoch = 0, debounce, timer;
   let items = new Map(), selectedItem = "", selectedTask = "", materialKey = "", interfaces = [], tasks = [];
   let chain = {key:"",task:"",mode:"actual"}, recipeItem = "", recipePage = 0, recipeMode = "recipes", recipeData = null, planId = "", submitting = false, requestId = "";
-  const search = {inventory:"",crafting:"",interfaces:"",picker:"",material:"",recipes:"",recipeOutput:"",recipeInput:"",chain:"",machines:""};
-  const offsets = {inventory:0,interfaces:0,crafting:0,picker:0,machines:0};
+  const search = {inventory:"",crafting:"",interfaces:"",requesters:"",picker:"",material:"",recipes:"",recipeOutput:"",recipeInput:"",chain:"",machines:""};
+  const offsets = {inventory:0,interfaces:0,requesters:0,crafting:0,picker:0,machines:0};
   let sort = "name", inventoryFilter = "all", editor = null, selection = {side:"inputs",index:0}, pendingPattern = null;
   let inspectedPattern = null, taskFilter="active", materialFilter="all";
   const pickerSizes={patterns:16,expanded:14};
@@ -80,7 +83,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   function reportError(error){if(error.name!=='AbortError')toast(error.message);}
   async function api(path, params, action=false, signal) {
     if(!action && params) path += "?" + new URLSearchParams(params);
-    const cached=responses.get(path), ttl=path.includes('/views/tasks')||path.includes('/views/inventory')||path.includes('/views/state')||path.includes('/views/transfers')||path.startsWith('devices/overview')?1200:path.includes('/views/plan')?0:10000;
+    const cached=responses.get(path), ttl=path.includes('/views/tasks')||path.includes('/views/requesters')||path.includes('/views/inventory')||path.includes('/views/state')||path.includes('/views/transfers')||path.startsWith('devices/overview')?1200:path.includes('/views/plan')?0:10000;
     if(!action && !path.includes("sync=1") && cached && Date.now()-cached.at<ttl)return cached.data;
     const existing=requests.get(path);
     if(!action && existing && !existing.signal?.aborted)return existing.promise;
@@ -92,6 +95,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
       if(opts.signal?.aborted)throw new DOMException('Inventory view changed','AbortError');
       const result=window.webPresentations.accept(json);
       if(!response.ok) {if(response.status===401) window.webAccountRefresh();
+        if([401,403,404].includes(response.status)&&path.includes('/views/requesters')){requesters=[];pageSnapshots.clear();if(page==='requesters')replaceContent(heading()+`<div class="empty">${esc(errors[result.error] || result.error)}</div>`);}
         if([401,403,404].includes(response.status)&&path.includes('/views/inventory')){const id=path.split('/')[1];window.webInventory?.drop(id);if(id===device){invalidateReads();items.clear();stockCounts.clear();pageSnapshots.clear();selectedItem='';replaceContent(`<div class="empty">${esc(errors[result.error] || result.error)}</div>`);}}
         const error=new Error(errors[result.error] || result.error || "请求失败");error.status=response.status;throw error;}
       if(action){responses.clear();pageSnapshots.clear();}
@@ -217,6 +221,8 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         replaceContent(headingSearch("inventory","搜索名称、描述或注册名 · 支持拼音")+`<div class="layout inventory-layout"><section class="inventory-workspace"><div class="inventory-toolbar"><div class="tabs">${[["all","全部"],["stored","有库存"],["craftable","可合成"]].map(([key,title])=>`<button class="${inventoryFilter===key?"selected":""}" data-do="filter" data-filter="${key}">${title}</button>`).join("")}</div><label class="sort-control">排序：<select id="sort" aria-label="库存排序"><option value="name" ${sort==="name"?"selected":""}>名称</option><option value="count" ${sort==="count"?"selected":""}>库存数量</option></select></label>${pagination(data.total,"inventory",60)}</div><div class="inventory">${data.items.map(i=>itemCard(i)).join("") || `<div class="empty">${data.syncing?'库存仍在同步，请稍候…':'未找到匹配物品'}</div>`}</div><p class="muted small" data-inventory-sync="${data.syncing?'pending':'complete'}">${data.syncError?'同步暂时中断，已显示收到的库存，将自动重试。':data.syncing?`正在同步库存：已收到 ${data.received} / ${data.types} 种，搜索结果会继续更新。`:'已开启同步的游戏客户端会同步名称与描述，并按需提供图标。'}</p></section>${details(chosen)}</div>`);
       } else if(page==="interfaces") {
         await renderInterfaces(stamp);
+      } else if(page==="requesters") {
+        await renderRequesters(stamp);
       } else if(page==="patterns" || page==="expanded") await renderEditor(stamp);
       else if(page==="crafting") await renderTasks(stamp);
       else if(page==="chain") await renderChain(stamp);
@@ -227,8 +233,53 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
       else if(page==="recipes") await renderRecipes(stamp);
       else if(page==="device") await renderDevice(stamp);
       else if(page==="machines") await renderMachines(stamp);
-    } catch(error) {if(stamp===epoch && error.name!=="AbortError"){reportError(error);if(!$('content').textContent.trim()) replaceContent(`<div class="empty">${esc(error.message)}</div>`);}}
+    } catch(error) {if(stamp===epoch && error.name!=="AbortError"){reportError(error);if(page==='requesters'||!$('content').textContent.trim()) replaceContent(heading()+`<div class="empty">${esc(error.message)}</div>`);}}
     finally {if(stamp===epoch){busy=false;$('content').setAttribute('aria-busy','false');if(renderNeeded && session?.authenticated){renderNeeded=false;queueMicrotask(render);}}}
+  }
+  const canManageRequesters=()=>currentDevice()?.canEdit && currentDevice()?.canCraft;
+  const requesterStates={None:'未启用',Idle:'待机',Craft:'计算 / 合成中',Export:'等待存入网络',Error:'计算失败',NotFound:'没有可用样板',CantCraft:'无法提交合成'};
+  async function renderRequesters(stamp) {
+    const data=await pagedRead('requesters',20,()=>view('requesters',{q:search.requesters,offset:offsets.requesters,limit:20}),stamp);if(stamp!==epoch)return;
+    requesters=data.requesters || [];
+    replaceContent(heading('管理当前 ME 网络中的请求器；库存低于目标时，由游戏内请求器自动补货。')+`<section class="requester-workspace"><div class="toolbar"><div class="search-field">${searchBox('requesters','搜索请求器、位置或请求材料 · 支持拼音…')}</div><span class="muted">${number(data.total)} 台请求器</span></div>${!canManageRequesters()?'<div class="notice">当前为只读模式。编辑请求器需要 AE 建造和合成权限。</div>':''}<div class="requester-list">${requesters.map(r=>`<article class="panel requester-card" id="requester-${esc(r.id)}"><div class="requester-title"><div><h2>${esc(r.name)}</h2><small class="muted">维度 ${esc(r.dimension)} · ${esc(r.location)}</small></div><span class="badge ${r.active?'':'gray'}">${r.active?'在线':'未激活'}</span></div><div class="requester-slots">${r.slots.map(s=>{remember([s.item]);return `<button class="requester-slot ${s.item?'':'requester-empty'}" data-do="requester-edit" data-requester="${esc(r.id)}" data-slot="${s.slot}" aria-label="${esc(r.name)} 槽位 ${s.slot+1}" ${!canManageRequesters()?'disabled':''}><small>槽位 ${s.slot+1}</small><div class="requester-resource">${s.item?icon(s.item):'<span class="item-icon">＋</span>'}<strong>${presentationName(s.item,'配置请求材料')}</strong></div>${s.item?`<dl><div><dt>目标库存${s.item.fluid?' (mB)':s.item.unit?' ('+esc(s.item.unit)+')':''}</dt><dd>${number(s.quantity)}</dd></div><div><dt>单次请求</dt><dd>${number(s.batch)}</dd></div></dl><span class="badge ${s.enabled?'':'gray'}">${s.enabled?(requesterStates[s.state]||esc(s.state)):'已停用'}</span>`:'<span class="muted">空槽</span>'}</button>`;}).join('')}</div></article>`).join('')||'<div class="empty">未找到匹配的已加载 ME 请求器。请确认请求器连接到当前网络，且所在区块保持加载。</div>'}</div>${pagination(data.total,'requesters',20)}</section>`);
+  }
+  function showRequesterDraft() {
+    const draft=requesterDraft;if(!draft)return;
+    const item=draft.item, unit=item?.fluid?'（mB）':item?.unit?'（'+esc(item.unit)+'）':'';
+    $('modal-title').textContent=draft.name+' · 槽位 '+(draft.slot+1);
+    $('modal-body').innerHTML=`<div class="requester-editor"><div class="requester-resource">${item?icon(item):''}<strong>${presentationName(item,'请选择请求材料')}</strong></div><div class="requester-fields"><label>目标库存量${unit}<input id="requester-quantity" type="text" inputmode="numeric" maxlength="19" aria-describedby="requester-quantity-preview" value="${esc(draft.quantity)}"><output id="requester-quantity-preview" class="requester-amount-preview" for="requester-quantity" aria-live="polite"></output></label><label>单次请求量${unit}<input id="requester-batch" type="text" inputmode="numeric" maxlength="19" aria-describedby="requester-batch-preview" value="${esc(draft.batch)}"><output id="requester-batch-preview" class="requester-amount-preview" for="requester-batch" aria-live="polite"></output></label></div><label class="requester-enable"><input id="requester-enabled" type="checkbox" ${draft.enabled?'checked':''}>启用自动请求</label><p class="muted small">库存低于目标时，每次按“单次请求量”补货。任一数量为 0 时不发起请求；停用后已提交的任务继续完成。</p><div class="requester-actions"><button class="primary" data-do="requester-save" ${!item?'disabled':''}>保存配置</button><button data-do="requester-clear" ${!draft.originalItem?'disabled':''}>清空槽位</button><button data-do="close">取消</button></div><details class="requester-picker" ${item?'':'open'}><summary>选择或更换材料</summary><input id="requester-item-search" type="search" placeholder="搜索物品、流体或拼音…" aria-label="搜索请求材料" maxlength="200"><div id="requester-picker-results"></div></details></div>`;
+    updateRequesterAmountPreviews();
+    if(!$('modal').open)$('modal').showModal();window.webPresentations.scan();
+    loadRequesterPicker().catch(reportError);
+  }
+  function updateRequesterAmountPreviews() {
+    for(const field of ['quantity','batch']) {
+      const input=$('requester-'+field), output=$('requester-'+field+'-preview');if(!input || !output)continue;
+      const value=input.value;
+      output.textContent=!/^(0|[1-9][0-9]{0,18})$/.test(value)?'请输入非负整数':BigInt(value)>9223372036854775807n?'数量超出上限':value==='0'?'0（不发起请求）':window.webNumbers.chinese(value)+(requesterDraft?.item?.fluid?' mB':requesterDraft?.item?.unit?' '+requesterDraft.item.unit:'');
+    }
+  }
+  async function loadRequesterPicker(targetPage=0) {
+    const draft=requesterDraft, stamp=++requesterPickerEpoch;if(!draft||!$('modal').open)return;
+    const q=$('requester-item-search')?.value || '';
+    const data=await api('catalog/items',{q,page:targetPage,limit:12,type:'all',groups:'0'});
+    if(stamp!==requesterPickerEpoch || requesterDraft!==draft || !$('modal').open || device!==draft.device)return;
+    remember(data.items);const root=$('requester-picker-results');if(!root)return;
+    root.innerHTML=`<div class="requester-picker-items">${(data.items || []).map(i=>`<button data-do="requester-pick" data-key="${esc(i.key)}">${icon(i)}<span>${presentationName(i)}</span>${i.fluid?'<small>流体</small>':''}</button>`).join('') || '<p class="muted">未找到材料</p>'}</div>`+window.webPagination.render({key:'requester-picker',total:data.total,size:12,page:targetPage,current:()=>requesterDraft===draft&&$('modal').open&&device===draft.device,change:target=>loadRequesterPicker(target)});
+    window.webPresentations.scan();
+  }
+  async function saveRequester(operation) {
+    const draft=requesterDraft;if(!draft || requesterSaving || !canManageRequesters() || draft.device!==device)return;
+    const quantity=$('requester-quantity').value,batch=$('requester-batch').value;
+    if(operation==='save' && [quantity,batch].some(value=>!/^(0|[1-9][0-9]{0,18})$/.test(value)||BigInt(value)>9223372036854775807n))throw new Error(errors.invalid_requester_amount);
+    requesterSaving=true;document.querySelectorAll('.requester-editor button,.requester-editor input').forEach(el=>el.disabled=true);
+    try {
+      await api(`devices/${draft.device}/actions/requester-update`,{requester:draft.requester,slot:draft.slot,revision:draft.revision,operation,key:draft.item?.key || '',quantity,batch,enabled:$('requester-enabled').checked},true);
+      if(requesterDraft===draft && device===draft.device && session?.authenticated){$('modal').close();requesterDraft=null;toast(operation==='clear'?'请求槽位已清空。':'请求器配置已保存。');await render();}
+    } catch(error) {
+      if(requesterDraft===draft && [401,403,409].includes(error.status)){$('modal').close();requesterDraft=null;responses.clear();if(page==='requesters')await render();}
+      throw error;
+    } finally {requesterSaving=false;document.querySelectorAll('.requester-editor button,.requester-editor input').forEach(el=>el.disabled=false);}
   }
   function patternAmountTools(draft,provider) {
     const outputs=(draft.outputs||[]).map((item,index)=>({item,index})).filter(row=>row.item);
@@ -466,6 +517,13 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     try {
       switch(command) {
         case 'close':$('modal').close();planId="";return;
+        case 'requester-edit': {
+          if(!canManageRequesters())return;const r=requesters.find(r=>r.id===button.dataset.requester),s=r?.slots.find(s=>s.slot===Number(button.dataset.slot));if(!s)return;
+          requesterDraft={...s,device,requester:r.id,name:r.name,originalItem:s.item,quantity:s.quantity || '0',batch:s.batch || '0'};showRequesterDraft();return;
+        }
+        case 'requester-pick':if(requesterDraft && !requesterSaving){requesterDraft.item=items.get(button.dataset.key);showRequesterDraft();}return;
+        case 'requester-save':await saveRequester('save');return;
+        case 'requester-clear':await saveRequester('clear');return;
         case 'refresh':responses.clear();await directory();if(page==='inventory')await window.webInventory?.refresh(device,inventoryFetch(device));await render();return;
         case 'machine':selectedMachine=button.dataset.id;await render();if(matchMedia('(max-width:1100px)').matches)document.querySelector('.machine-inspector')?.scrollIntoView({behavior:'smooth',block:'start'});return;
         case 'machine-filter':machineFilter=button.dataset.filter;offsets.machines=0;await render();return;
@@ -558,6 +616,11 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   });
   document.addEventListener('compositionend',event=>{if(event.target.id==='plan-search'){planQuery=event.target.value;schedulePlanSearch();}});
   document.addEventListener('input',event=>{
+    if(event.target.id==='requester-item-search'){clearTimeout(requesterPickerTimer);requesterPickerEpoch++;requesterPickerTimer=setTimeout(()=>loadRequesterPicker().catch(reportError),280);return;}
+    if(requesterDraft && event.target.id==='requester-quantity')requesterDraft.quantity=event.target.value;
+    if(requesterDraft && event.target.id==='requester-batch')requesterDraft.batch=event.target.value;
+    if(requesterDraft && ['requester-quantity','requester-batch'].includes(event.target.id))updateRequesterAmountPreviews();
+    if(requesterDraft && event.target.id==='requester-enabled')requesterDraft.enabled=event.target.checked;
     if(event.target.id==='plan-search'){planQuery=event.target.value;if(event.isComposing){clearTimeout(planSearchTimer);planSearchEpoch++;}else schedulePlanSearch();return;}
     if(event.target.matches('.auto-pattern-multiplier'))autoPatternMultipliers.set(device+':'+event.target.dataset.recipeId,event.target.value);
     if(event.target.id==='craft-amount')amounts.set(selectedItem,event.target.value);
@@ -586,7 +649,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   async function acceptSession(event) {
     const previous=session;session=event.detail;window.webPresentations.reset(session);
     if(previous?.uuid===session.uuid&&previous?.authenticated===session.authenticated)return;
-    invalidateReads();window.webInventory?.reset(session);planId="";clearTimeout(planSearchTimer);planSearchEpoch++;responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem='';$('content').replaceChildren();
+    invalidateReads();window.webInventory?.reset(session);planId="";clearTimeout(planSearchTimer);planSearchEpoch++;requesterDraft=null;requesters=[];requesterPickerEpoch++;clearTimeout(requesterPickerTimer);responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem='';$('content').replaceChildren();
     if(!session.authenticated){amounts.clear();device="";devices=[];diagnostics=[];selectedMachine="";search.machines="";offsets.machines=0;machineFilter="all";schemas.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
     const initial=location.hash.slice(1);page=names[initial]?initial:'inventory';document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
     try{await directory();await render();}catch(error){reportError(error);}
@@ -595,6 +658,6 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   window.addEventListener('web-inventory-updated',event=>{if(event.detail?.device===device&&page==='inventory'&&session?.authenticated){if(event.detail.error)reportError(event.detail.error);render();}});
   window.addEventListener('web-session',acceptSession);
   if(window.webSession)acceptSession({detail:window.webSession});
-  setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting','machines','transfers'].includes(page)&&!busy){if(page==='inventory')window.webInventory.refresh(device,inventoryFetch(device)).then(()=>render()).catch(error=>reportError(error));else render();}},4000);
+  setInterval(()=>{if(!document.hidden&&session?.authenticated&&!$('modal').open&&['inventory','crafting','machines','transfers','requesters'].includes(page)&&!busy){if(page==='inventory')window.webInventory.refresh(device,inventoryFetch(device)).then(()=>render()).catch(error=>reportError(error));else render();}},4000);
   setInterval(()=>{if(!document.hidden&&session?.authenticated&&!busy)directory().catch(error=>reportError(error));},15000);
 })();

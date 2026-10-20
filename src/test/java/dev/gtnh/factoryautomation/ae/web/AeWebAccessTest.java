@@ -269,6 +269,26 @@ public class AeWebAccessTest {
     }
 
     @Test
+    public void requesterConfigurationRequiresBuildAndCraftAndReadPermissions() throws Exception {
+        secure();
+        for (EnumSet<SecurityPermissions> allowed : java.util.Arrays.asList(
+            EnumSet.of(SecurityPermissions.EXTRACT),
+            EnumSet.of(SecurityPermissions.EXTRACT, SecurityPermissions.CRAFT),
+            EnumSet.of(SecurityPermissions.EXTRACT, SecurityPermissions.BUILD),
+            EnumSet.of(SecurityPermissions.BUILD, SecurityPermissions.CRAFT))) {
+            permissions.put(id(user), allowed);
+            assertRejected(new JsonObject(), "requester-update", "forbidden");
+        }
+        permissions.clear();
+        try {
+            web.view(user, tile.id.toString(), "requesters", new JsonObject());
+            fail("A revoked account must not read requester configuration");
+        } catch (WebFailure expected) {
+            assertEquals("forbidden", expected.getMessage());
+        }
+    }
+
+    @Test
     public void patternAmountEditsRequireBuildAndInjectBeforeAccessingAnyProvider() throws Exception {
         secure();
         permissions.put(id(user), EnumSet.of(SecurityPermissions.EXTRACT, SecurityPermissions.CRAFT));

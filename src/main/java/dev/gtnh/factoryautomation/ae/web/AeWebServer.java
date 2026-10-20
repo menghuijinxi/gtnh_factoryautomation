@@ -92,6 +92,7 @@ public final class AeWebServer implements WebDeviceProvider {
                 cpuIds.clear();
                 AeWebInventory.clear();
                 AeWebPatterns.clear();
+                if (cpw.mods.fml.common.Loader.isModLoaded("ae2fc")) AeWebRequesters.clear();
                 AeWebOrders.start();
                 return null;
             case "stop":
@@ -101,6 +102,7 @@ public final class AeWebServer implements WebDeviceProvider {
                 cpuIds.clear();
                 AeWebInventory.clear();
                 AeWebPatterns.clear();
+                if (cpw.mods.fml.common.Loader.isModLoaded("ae2fc")) AeWebRequesters.clear();
                 AeWebOrders.clear();
                 return null;
             default:
@@ -322,6 +324,10 @@ public final class AeWebServer implements WebDeviceProvider {
                 return AeWebTransfers.view(user, tile, parameters);
             case "interfaces":
                 return AeWebPatterns.interfaces(tile, parameters);
+            case "requesters":
+                if (!cpw.mods.fml.common.Loader.isModLoaded("ae2fc"))
+                    throw new WebFailure(409, "requester_unsupported");
+                return AeWebRequesters.view(tile, parameters);
             case "pattern":
                 return AeWebPatterns.pattern(tile, parameters);
             default:
@@ -336,6 +342,7 @@ public final class AeWebServer implements WebDeviceProvider {
             device,
             action.equals("encode") || action.equals("pattern-preview")
                 || action.equals("recipe-encode")
+                || action.equals("requester-update")
                 || action.equals("pattern-amount") ? SecurityPermissions.BUILD : SecurityPermissions.CRAFT);
         switch (action) {
             case "plan":
@@ -349,6 +356,11 @@ public final class AeWebServer implements WebDeviceProvider {
                 return AeWebPatterns.encode(user, tile, input);
             case "pattern-amount":
                 return AeWebPatterns.resize(user, tile, input);
+            case "requester-update":
+                require(user, device, SecurityPermissions.CRAFT);
+                if (!cpw.mods.fml.common.Loader.isModLoaded("ae2fc"))
+                    throw new WebFailure(409, "requester_unsupported");
+                return AeWebRequesters.update(tile, input);
             case "recipe-encode":
                 return AeWebAutoPattern.install(user, tile, input);
             case "pattern-preview":
