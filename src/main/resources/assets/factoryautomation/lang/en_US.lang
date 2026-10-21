@@ -558,6 +558,7 @@ factoryautomation.terminal.machine_scan_limit=Network scan limit reached. Use a 
 factoryautomation.terminal.pattern_target_unformed=Matching machine structure is incomplete.
 factoryautomation.terminal.pattern_target_mode_mismatch=Machine mode does not match the recipe map.
 factoryautomation.terminal.pattern_target_conditions_unsupported=Recipe conditions are not supported by this machine adapter.
+factoryautomation.terminal.pattern_target_compressor_required=This recipe requires a basic or industrial compressor.
 factoryautomation.terminal.pattern_target_hip_required=This recipe requires a hot isostatic press.
 factoryautomation.terminal.pattern_target_black_hole_required=This recipe requires a black hole compressor.
 factoryautomation.terminal.pattern_target_power_insufficient=Matching machine voltage is too low.

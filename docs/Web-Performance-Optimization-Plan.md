@@ -72,6 +72,7 @@
 - 已完成：本执行文档，用户确认范围持久化。
 - 当前步骤：已完成实现、回归和发行构建，可交付安装；尚未部署线上或执行完整游戏验收。
 - 2026-10-20 新增网页“请求终端”：Factory Automation `0.9.58-request-terminal.1` / HTTP `0.7.36`，当前网络 ME 请求器的 5 槽配置、材料选择、数量／启停／清空、分页和轮询已完成；数量输入框带实时中文单位确认，列表搜索改用明确可见的顶部搜索栏。安装及验证见 [网页请求终端](AE-Web-Request-Terminal.md)。
+- 2026-10-21 自动样板压缩配方分流补丁：Factory Automation `0.9.60-compressor-routing.1` / HTTP `0.7.37`。普通配方排除热等静压装置，网页和游戏内共用规则并显示具体原因；31 项机器匹配回归、主 mod 864 项／HTTP 110 项测试（合计 6 项夹具跳过）、浏览器自动样板回归和两个发行构建通过。交付及验证局限见 [自动样板说明](AE-Auto-Pattern.md) 和 `build/verification/compressor-routing/final-verification.json`。
 - 首次性能版为 Factory Automation `0.9.40-web-performance.1` 与 HTTP Probe `0.7.27`；2026-10-17 库存加载修复版为 `0.9.43-web-inventory.1` / `0.7.28`。后续统一发行版 `0.9.44-auto-pattern.1` 保留该库存修复并加入共享输入仓修复，HTTP 继续使用 `0.7.28`；验证见 `build/verification/auto-pattern-0.9.44/final-verification.json` 和[自动样板说明](AE-Auto-Pattern.md)。调查脚本位于 `scripts/diagnostics/web-performance/`。
 
 ## 验收重点

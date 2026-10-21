@@ -1,5 +1,7 @@
 # 配方自动创建与投放样板
 
+2026-10-21 压缩配方分流修复：Factory Automation `0.9.60-compressor-routing.1` / HTTP `0.7.37`，普通压缩配方自动投放时排除热等静压装置；与原有的致密配方限制组成双向隔离。验证与制品见文末。
+
 2026-10-19 补充：Factory Automation `0.9.50-factory-terminal.1` 新增[工厂终端方块及无线版](AE-Factory-Terminal.md)，游戏内的自动发送复用本文的机器匹配、空白样板付款、扩容和去重服务。接口数量编辑也与网页共用 `PatternEditing` 的精确缩放及原槽比较回写；HTTP 保持 `0.7.33`。
 
 实现日期：2026-10-15；修复更新：2026-10-17。当前 Factory Automation `0.9.48-wireless-gui.1`，更新服务 `singleport-http-probe-0.7.31.jar`。目标基线保持 GTNH `2.9.0-RC-1`、GregTech `5.09.54.183`、AE2 `rv3-beta-1073-GTNH`、神秘能源 `1.7.60-GTNH`。
@@ -28,7 +30,7 @@ GT 配方中数量为零的电路、模具等不消耗物品只用于匹配配�
 | --- | --- |
 | 精密组装机的普通组装模式 | 当前为组装模式，配方属于普通组装机配方表，机器等级和能源仓共同限制的有效电压足够。 |
 | 精密组装机的精密模式 | 当前为精密模式，精密配方表一致，有效电压足够；配方特殊值不得超过外壳等级 + 1。 |
-| 普通压缩配方 | `COMPRESSION_TIER` 为 0 或未设置，保持普通压缩机／大型电动压缩机／热等静压装置的正常候选选择。 |
+| 普通压缩配方 | `COMPRESSION_TIER` 为 0 或未设置，选择普通压缩机／大型电动压缩机，排除热等静压装置。 |
 | 热等静压配方 | `COMPRESSION_TIER` 为 1，仅选择已成型、供电足够且未过热的热等静压装置；不能送进普通压缩机或大型电动压缩机。 |
 | 稳定黑洞压缩配方 | `COMPRESSION_TIER` 为 2，首版拒绝自动投放并提示手动配置；尚未实现其独立的电路选择及催化物规则。未知压缩等级同样拒绝。 |
 
@@ -166,3 +168,24 @@ Factory Automation 制品 1,231,578 B，SHA-256 `d1171266304c6e3112247ae5ec79c8c
 | `build/libs/factoryautomation-0.9.49-pattern-inputs.1.jar` | 服务端及客户端 | 1,239,082 B | `e39f7132cec6a2e72a67fe248243655e99a32d1785276313be4185d2af36741a` |
 
 服务器与客户端停止后替换 Factory Automation 并重启。此修复约束后续自动投放，不扫描或移除旧样板；此前误放的样板需手动移除。详细日志、原生探针和制品校验在 `build/verification/auto-pattern-input-paths/`。本轮未部署生产服务器、运行完整 GTNH 加工或修改日常实例／存档。
+
+## 2026-10-21：普通压缩配方排除致密设备（0.9.60-compressor-routing.1）
+
+此前普通压缩机、大型电动压缩机和热等静压装置共用 `compressorRecipes`，只对非零 `COMPRESSION_TIER` 实施目标限制，导致普通压缩配方也会被自动投放到热等静压装置。现在未设置压缩等级或等级为 0 的配方均排除该设备；等级为 1 的配方继续只选已成型、供电足够且未过热的热等静压装置，等级为 2 或未知等级继续拒绝。此规则由网页和工厂终端共用，只有致密设备可用时返回 `pattern_target_compressor_required`，显示需要普通压缩机或大型电动压缩机。
+
+共享输入总线仍允许任一控制器满足条件：普通配方选择普通压缩机控制器，致密配方选择热等静压控制器。投放前再次检查时，普通压缩机失效不能退回选择热等静压控制器；致密配方仍可使用符合要求的控制器。匹配过程不启动机器、不更换配置或搬动物品。
+
+验证结果：
+
+- 修复前，更新后的 `PatternTargetsTest` 有 4 项失败，复现普通配方被接受、单一致密目标误选、过热时仍接受普通配方和共享总线选错控制器；原始报告保存在 `build/verification/compressor-routing/before-fix-PatternTargetsTest.xml`。
+- 修复后 31 项机器匹配测试全部通过，覆盖未设置／显式为 0 的压缩等级、双向分流、共享控制器及写入前复查；原有黑洞配方拒绝、过热保护和多面输入路径回归通过。
+- Java 25 执行 `./scripts/build.ps1 -Tasks @('spotlessApply','test','testPortProbe','build','portProbeJar','--offline')` 通过；主 mod 864 项测试（1 项跳过）、HTTP 服务 110 项（5 项外部夹具跳过）均无失败／错误，Spotless、Checkstyle 和两个发行构建通过。
+- `node scripts/test-web-auto-pattern.cjs` 浏览器回归通过，包括新错误码的中文提示、重试、倍数、权限和桌面／4K／手机布局。使用随 Codex 提供的 Node 包目录配置当前进程 `NODE_PATH`，未安装额外依赖。
+- 包内版本、两种语言提示和网页 `app.js` 与源码核对一致；主 mod 432 个 class、HTTP 91 个 class 均为 Java 8 字节码（major 52），未打入测试类或游戏探针。完整核对见 `build/verification/compressor-routing/final-verification.json`。
+
+| 制品 | 安装位置 | 大小 | SHA-256 |
+| --- | --- | ---: | --- |
+| `build/libs/factoryautomation-0.9.60-compressor-routing.1.jar` | 服务端及客户端 | 1,329,169 B | `323af582b3b9fe531caafcaddc8b4012f816806726bdc9355549eaaac0a04b36` |
+| `build/libs/singleport-http-probe-0.7.37.jar` | 仅服务端 | 967,195 B | `22573561243ffe9e62437b871d2c137d6f265707a1c52ff91c3a961a8d06f37d` |
+
+服务器和客户端更新主 mod 后重启；使用网页时，服务端同时更新 HTTP Probe 并重新加载网页以取得新提示。已经误放的样板需手动移回合适的压缩机接口。发行包基于当前工作区，包含既有的工厂终端玩家背包修改；本轮未运行完整 GTNH 游戏验收、部署生产服务器或修改日常实例／存档。

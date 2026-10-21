@@ -39,6 +39,8 @@ final class MachineRecipeChecks {
         if (workable.getRecipeMap() != recipe.map) return PatternTargetFailure.MODE;
         GTRecipe nativeRecipe = (GTRecipe) recipe.nativeRecipe;
         int compression = nativeRecipe.getMetadataOrDefault(COMPRESSION_TIER, 0);
+        // The shared compressor map does not make HIP a destination for ordinary compression patterns.
+        if (compression == 0 && machine instanceof MTEHIPCompressor) return PatternTargetFailure.COMPRESSOR_REQUIRED;
         // Basic GT machines reject advanced compression. Only the audited HIP rule is enabled for tier 1.
         if (compression != 0 && !(machine instanceof MTEHIPCompressor && compression == 1)) {
             if (compression == 1) return PatternTargetFailure.HIP_REQUIRED;

@@ -305,15 +305,39 @@ public class PatternTargetsTest {
             "pattern_target_hip_required",
             PatternTargets.search(recipe, Arrays.asList(basic, industrial))
                 .failureCode());
-        assertEquals(
-            3,
-            PatternTargets.find(compressed(circuit, 0), Arrays.asList(basic, industrial, hip))
-                .size());
+        List<PatternTargets.Target> ordinaryTargets = PatternTargets
+            .find(compressed(circuit, 0), Arrays.asList(basic, industrial, hip));
+        assertEquals(2, ordinaryTargets.size());
+        assertSame(basic, ordinaryTargets.get(0).provider);
+        assertSame(industrial, ordinaryTargets.get(1).provider);
         assertSame(
             circuit,
             ((ReadOnlyHipCompressor) ((BaseMetaTileEntity) targets.get(0).machine).getMetaTileEntity()).mInputBusses
                 .get(0)
                 .getStackInSlot(0));
+    }
+
+    @Test
+    public void ordinaryCompressorRecipesWithMissingOrZeroTierRejectHipOnlyDestinations() throws Exception {
+        TestWorld world = world();
+        ItemStack circuit = ToolBagTestItems.ordinary(0);
+        ReadOnlyHipCompressor hip = allocate(ReadOnlyHipCompressor.class);
+        IInterfaceViewable provider = multiblock(world, hip, circuit, 10);
+        for (PatternRecipe recipe : Arrays
+            .asList(recipe(RecipeMaps.compressorRecipes, circuit), compressed(circuit, 0))) {
+            PatternTargets.Search search = PatternTargets.search(recipe, Collections.singletonList(provider));
+            assertTrue(search.targets.isEmpty());
+            assertEquals("pattern_target_compressor_required", search.failureCode());
+        }
+        assertSame(
+            circuit,
+            hip.mInputBusses.get(0)
+                .getStackInSlot(0));
+        assertNull(
+            provider.getPatterns()
+                .getStackInSlot(0));
+        assertEquals(0, hip.getUpdateData());
+        assertEquals(0, hip.mMaxProgresstime);
     }
 
     @Test
@@ -331,10 +355,10 @@ public class PatternTargetsTest {
             "pattern_target_overheated",
             PatternTargets.search(compressed(circuit, 1), Collections.singletonList(provider))
                 .failureCode());
-        assertEquals(
-            1,
-            PatternTargets.find(compressed(circuit, 0), Collections.singletonList(provider))
-                .size());
+        PatternTargets.Search ordinary = PatternTargets
+            .search(compressed(circuit, 0), Collections.singletonList(provider));
+        assertTrue(ordinary.targets.isEmpty());
+        assertEquals("pattern_target_compressor_required", ordinary.failureCode());
         assertEquals(1, hip.getUpdateData());
         assertEquals(0, hip.mMaxProgresstime);
     }
@@ -418,15 +442,29 @@ public class PatternTargetsTest {
         multiblock(world, second, circuit, 20);
         second.mInputBusses.clear();
         second.mInputBusses.add(first.mInputBusses.get(0));
-        assertEquals(
-            1,
-            PatternTargets.find(compressed(circuit, 0), Collections.singletonList(provider))
-                .size());
+        List<PatternTargets.Target> ordinary = PatternTargets
+            .find(compressed(circuit, 0), Collections.singletonList(provider));
+        assertEquals(1, ordinary.size());
+        assertSame(second.getBaseMetaTileEntity(), ordinary.get(0).machine);
         // A HIP-only recipe can still use the shared bus even though the ordinary compressor cannot run it.
-        assertEquals(
-            1,
-            PatternTargets.find(compressed(circuit, 1), Collections.singletonList(provider))
-                .size());
+        List<PatternTargets.Target> hip = PatternTargets
+            .find(compressed(circuit, 1), Collections.singletonList(provider));
+        assertEquals(1, hip.size());
+        assertSame(first.getBaseMetaTileEntity(), hip.get(0).machine);
+        ordinary.get(0)
+            .validate();
+        hip.get(0)
+            .validate();
+        second.mMachine = false;
+        try {
+            ordinary.get(0)
+                .validate();
+            fail("An ordinary recipe must not fall back to HIP when the shared industrial compressor stops working");
+        } catch (PatternRecipe.Failure failure) {
+            assertEquals("pattern_target_compressor_required", failure.code);
+        }
+        hip.get(0)
+            .validate();
     }
 
     @Test

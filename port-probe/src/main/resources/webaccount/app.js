@@ -23,6 +23,7 @@
     pattern_target_unformed:"发现了对应机器，但多方块结构尚未成型，请检查结构后重试。",
     pattern_target_mode_mismatch:"对应机器当前模式不匹配。精密配方需要精密模式，普通组装配方需要组装模式；请在游戏内切换模式后重试。",
     pattern_target_conditions_unsupported:"该配方有尚未支持的机器条件，无法安全选择投放目标，请在游戏内手动配置样板。",
+    pattern_target_compressor_required:"此配方需要普通压缩机或大型电动压缩机，请检查对应机器及输入总线连接。",
     pattern_target_hip_required:"该压缩配方需要热等静压装置。未找到连接可用热等静压装置的接口，请检查机器及输入总线连接。",
     pattern_target_black_hole_required:"该配方需要稳定黑洞压缩能力，不能投放到普通压缩机或热等静压装置。首版暂不自动投放到黑洞压缩机，请手动配置。",
     pattern_target_power_insufficient:"已连接的对应机器无法提供该配方所需电压；精密组装机还受到机器方块等级限制。",

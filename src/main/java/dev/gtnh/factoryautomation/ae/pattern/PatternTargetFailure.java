@@ -6,6 +6,7 @@ enum PatternTargetFailure {
     UNFORMED("pattern_target_unformed", 10),
     MODE("pattern_target_mode_mismatch", 20),
     UNSUPPORTED("pattern_target_conditions_unsupported", 25),
+    COMPRESSOR_REQUIRED("pattern_target_compressor_required", 30),
     HIP_REQUIRED("pattern_target_hip_required", 30),
     BLACK_HOLE_REQUIRED("pattern_target_black_hole_required", 30),
     POWER("pattern_target_power_insufficient", 40),

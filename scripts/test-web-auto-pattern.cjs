@@ -70,7 +70,7 @@ const server=http.createServer(async(req,res)=>{
     assert.deepEqual(requests.at(-1),{recipe:'registered-1',multiplier:'64'});
     assert.ok(await machine.isEnabled());assert.ok(await multiplier.isEnabled());assert.equal(await multiplier.inputValue(),'64');
     assert.match(await page.locator('.recipe-auto-error').textContent(),/接口/);
-    for(const [code,message] of [['pattern_capacity_card_missing','样板容量卡不足'],['pattern_interfaces_full','已达上限'],['pattern_capacity_install_failed','接口未能启用']]){
+    for(const [code,message] of [['pattern_capacity_card_missing','样板容量卡不足'],['pattern_interfaces_full','已达上限'],['pattern_capacity_install_failed','接口未能启用'],['pattern_target_compressor_required','普通压缩机']]){
       fail=code;await page.locator('[data-do="auto-pattern"]').nth(1).click();
       await page.waitForFunction(message=>!document.querySelectorAll('[data-do="auto-pattern"]')[1]?.disabled&&document.querySelector('.recipe-auto-error')?.textContent.includes(message),message);
       assert.ok(await page.locator('[data-do="auto-pattern"]').nth(1).isEnabled());
