@@ -1,0 +1,30 @@
+// Native classes in a headless fixture; reads Galacticraft only to load the elevator cable hierarchy.
+allprojects {
+    afterEvaluate {
+        def galacticraft = providers.gradleProperty('elevatorAuditGalacticraft').getOrElse(
+            'D:/Game/PrismLauncher/instances/GT_New_Horizons_2.9.0-RC-1_Java_17-26/.minecraft/mods/Galacticraft-3.4.34-GTNH.jar')
+        def galacticraftJar = file(galacticraft)
+        def audit = sourceSets.create('elevatorBlueprintProbe') {
+            java.srcDir('scripts/research/space-elevator-blueprint')
+            compileClasspath += sourceSets.test.runtimeClasspath
+            runtimeClasspath += sourceSets.test.runtimeClasspath + files(galacticraft)
+        }
+        tasks.named(audit.compileJavaTaskName, JavaCompile) {
+            dependsOn(tasks.named('testClasses'))
+            javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of(17)) })
+            options.release.set(8)
+            options.encoding = 'UTF-8'
+        }
+        tasks.register('elevatorBlueprintAudit', JavaExec) {
+            dependsOn(tasks.named(audit.classesTaskName))
+            classpath = audit.runtimeClasspath
+            mainClass.set('dev.gtnh.research.ElevatorBlueprintAudit')
+            javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+            doFirst {
+                if (!galacticraftJar.isFile()) {
+                    throw new GradleException('Provide the pinned Galacticraft jar with -PelevatorAuditGalacticraft=<path>')
+                }
+            }
+        }
+    }
+}

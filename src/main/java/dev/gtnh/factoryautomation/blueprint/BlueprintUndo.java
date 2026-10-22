@@ -300,6 +300,7 @@ public final class BlueprintUndo {
                 } catch (RuntimeException notificationFailure) {
                     FactoryAutomation.LOG.error("Blueprint undo notification failed at {}", p, notificationFailure);
                 }
+                BlueprintElevatorModules.refresh(world, touched);
             }
             forget(player);
             if (!creative) for (BlueprintBill.Entry entry : refund.entries) {

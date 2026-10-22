@@ -7,13 +7,18 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gtnhintergalactic.tile.multi.elevatormodules.TileEntityModuleMiner;
 import tectech.thing.metaTileEntity.hatch.MTEHatchRack;
 import tectech.thing.metaTileEntity.multi.base.TTMultiblockBase;
+import tectech.thing.metaTileEntity.multi.base.parameter.CompositeParameter;
+import tectech.thing.metaTileEntity.multi.base.parameter.IParametrized;
+import tectech.thing.metaTileEntity.multi.base.parameter.Parameter;
 
 /** Native TecTech input settings and rack contents, independent of the rack's transient automation lock. */
 final class BlueprintTecTech {
 
     private static final String[] INPUT_CONFIG = { "eParamsInD", "ePass", "eVoid" };
+    private static final String[] MINER_CONFIG = { "isWhitelisted", "whitelist", "filter" };
 
     private BlueprintTecTech() {}
 
@@ -24,11 +29,39 @@ final class BlueprintTecTech {
             key,
             saved.getTag(key)
                 .copy());
+        if (machine instanceof IParametrized parametrized && saved.hasKey("parameters", 10))
+            config.setTag("parameters", parameters(parametrized.getParameters(), saved.getCompoundTag("parameters")));
+        // These are ghost filter settings, independent of the module's paid physical inventories.
+        if (machine instanceof TileEntityModuleMiner)
+            for (String key : MINER_CONFIG) if (saved.hasKey(key)) config.setTag(
+                key,
+                saved.getTag(key)
+                    .copy());
+    }
+
+    private static NBTTagCompound parameters(Iterable<Parameter<?, ?>> parameters, NBTTagCompound saved) {
+        NBTTagCompound result = new NBTTagCompound();
+        for (Parameter<?, ?> parameter : parameters) {
+            String key = parameter.getNbtKey();
+            // Native GUI visibility distinguishes player inputs from readings such as the miner's scan cursor.
+            if (!parameter.shouldShowInGui() || !saved.hasKey(key)) continue;
+            if (parameter instanceof CompositeParameter composite)
+                result.setTag(key, parameters(composite.getValue(), saved.getCompoundTag(key)));
+            else result.setTag(
+                key,
+                saved.getTag(key)
+                    .copy());
+        }
+        return result;
     }
 
     static boolean restored(NBTTagCompound expected, NBTTagCompound actual) {
         NBTTagCompound wanted = expected.getCompoundTag("config"), current = actual.getCompoundTag("config");
         for (String key : INPUT_CONFIG) if (wanted.hasKey(key) && !wanted.getTag(key)
+            .equals(current.getTag(key))) return false;
+        if (wanted.hasKey("parameters") && !wanted.getTag("parameters")
+            .equals(current.getTag("parameters"))) return false;
+        for (String key : MINER_CONFIG) if (wanted.hasKey(key) && !wanted.getTag(key)
             .equals(current.getTag(key))) return false;
         return true;
     }

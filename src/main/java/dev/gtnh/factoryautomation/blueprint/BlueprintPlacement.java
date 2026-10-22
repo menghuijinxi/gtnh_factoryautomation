@@ -302,6 +302,7 @@ public final class BlueprintPlacement {
                             .error("Blueprint neighbor notification failed at {}", p, notificationFailure);
                     }
                 }
+                BlueprintElevatorModules.refresh(world, touched);
             } finally {
                 ACTIVE.remove();
                 BUILD.remove();
