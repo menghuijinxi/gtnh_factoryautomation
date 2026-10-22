@@ -61,6 +61,8 @@ public final class BlueprintPreview {
                 "mFacing",
                 (byte) base.getFrontFacing()
                     .ordinal());
+            if (base.getMetaTileEntity() instanceof gtnhintergalactic.tile.multi.elevator.TileEntitySpaceElevator)
+                BlueprintTecTech.captureElevator(base.getMetaTileEntity(), BlueprintState.full(base), config);
             settings.setTag("config", config);
         } else if (!world.isAirBlock(p.x, p.y, p.z)) {
             material = new ItemStack(block, 1, block.getDamageValue(world, p.x, p.y, p.z));

@@ -44,6 +44,8 @@ import dev.gtnh.factoryautomation.blueprint.BlueprintCapture;
 import dev.gtnh.factoryautomation.blueprint.BlueprintData;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlacement;
 import dev.gtnh.factoryautomation.blueprint.BlueprintPlan;
+import dev.gtnh.factoryautomation.blueprint.BlueprintImport;
+import dev.gtnh.factoryautomation.blueprint.BlueprintPreview;
 import dev.gtnh.factoryautomation.blueprint.BlueprintState;
 import dev.gtnh.factoryautomation.blueprint.BlueprintUndo;
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
@@ -80,6 +82,11 @@ public final class ElevatorBlueprintGameProbe {
     private int ticks, phase, since, checks;
     private BlockPos cancelAt;
     private ForgeChunkManager.Ticket chunks;
+    private BlueprintData wholeBlueprint;
+    private TileEntitySpaceElevator copiedHost;
+    private TileEntity copiedCable;
+    private int wholeCase;
+    private final BlockPos wholeTarget = new BlockPos(128, 100, 272);
 
     @Mod.EventHandler public void constructed(FMLConstructionEvent event) throws Exception {
         Class<?> helper = Class.forName("makamys.mclib.core.sharedstate.SharedLibHelper");
@@ -195,7 +202,27 @@ public final class ElevatorBlueprintGameProbe {
                 next();
             } else if (phase == 9 && current.isConnected()) {
                 require(current.getEUVar() > 0 && parallel(current) == 2, "Final undo reconnects original tier and restores settings");
-                finish(null);
+                prepareWhole(false);
+                placeWhole(); next();
+            } else if (phase == 10) {
+                copiedHost.setEUVar(100_000_000_000_000L);
+                boolean powered = !copiedHost.mProjectModuleHatches.isEmpty();
+                for (TileEntityModuleBase module : copiedHost.mProjectModuleHatches) powered &= module.isConnected() && module.getEUVar() > 0;
+                if (powered) {
+                    require(true, "Whole elevator native ticks connect and power all modules case=" + wholeCase);
+                    for (TileEntityModuleBase module : copiedHost.mProjectModuleHatches)
+                        require(module.checkStructure(true, module.getBaseMetaTileEntity()), "Powered module retains native structure and data hatch requirements");
+                    copiedHost.getBaseMetaTileEntity().disableWorking(); next();
+                }
+            } else if (phase == 11 && ticks - since > 40) {
+                List<TileEntityModuleBase> detached = new ArrayList<>(copiedHost.mProjectModuleHatches);
+                require(BlueprintUndo.execute(player), "Whole elevator undo after stopping succeeds case=" + wholeCase);
+                require(world.isAirBlock(copiedCable.xCoord, copiedCable.yCoord, copiedCable.zCoord), "Whole undo removes native cable");
+                for (TileEntityModuleBase module : detached) require(!module.isConnected(), "Whole undo disconnects retired module");
+                wholeCase++;
+                if (wholeCase == 4) prepareWhole(true);
+                if (wholeCase < 8) { placeWhole(); phase = 10; since = ticks; }
+                else { wholeFailuresAndPreview(); finish(null); }
             }
         } catch (Throwable failure) { finish(failure); }
     }
@@ -250,19 +277,28 @@ public final class ElevatorBlueprintGameProbe {
         hostTile = placeMachine(origin, id(TileEntitySpaceElevator.class), ForgeDirection.NORTH);
         host = (TileEntitySpaceElevator) hostTile.getMetaTileEntity();
         host.construct(new ItemStack(Items.stick), false);
+        modulePosition = installModule(host, "main", 17, 39, 14, id(TileEntityModuleAssembler.TileEntityModuleAssemblerT1.class));
+        require(modulePosition != null, "Found a native elevator module slot and orientation without changing the host geometry");
+        require(host.checkStructure(true, hostTile), "Native space elevator forms with copied-module test slot");
+        require(module().checkStructure(true, module().getBaseMetaTileEntity()), "Native host module forms");
+        hostTile.enableWorking();
+        host.setEUVar(1_000_000_000L);
+    }
+
+    private BlockPos installModule(TileEntitySpaceElevator elevator, String piece, int horizontal, int vertical, int depth, int moduleId) {
+        BaseMetaTileEntity base = (BaseMetaTileEntity) elevator.getBaseMetaTileEntity();
         Map<IStructureElement<?>, List<BlockPos>> candidates = new IdentityHashMap<>();
-        host.getStructureDefinition().iterate("main", world, host.getExtendedFacing(), origin.x, origin.y, origin.z, 17, 39, 14,
+        elevator.getStructureDefinition().iterate(piece, world, elevator.getExtendedFacing(), base.xCoord, base.yCoord, base.zCoord, horizontal, vertical, depth,
             IStructureWalker.ignoreBlockUnloaded((element, w, x, y, z, a, b, c) -> {
                 if (w.getBlock(x, y, z) == GregTechAPI.sBlockCasingsSE && w.getBlockMetadata(x, y, z) == 0)
                     candidates.computeIfAbsent(element, ignored -> new ArrayList<>()).add(new BlockPos(x, y, z));
                 return true;
             }));
-        int moduleId = id(TileEntityModuleAssembler.TileEntityModuleAssemblerT1.class);
-        outer: for (Map.Entry<IStructureElement<?>, List<BlockPos>> candidate : candidates.entrySet()) {
+        for (Map.Entry<IStructureElement<?>, List<BlockPos>> candidate : candidates.entrySet()) {
             BlockPos slot = candidate.getValue().get(0);
             BaseMetaTileEntity tile = placeMachine(slot, moduleId, ForgeDirection.NORTH);
             @SuppressWarnings("unchecked") IStructureElement<TileEntitySpaceElevator> element = (IStructureElement<TileEntitySpaceElevator>) candidate.getKey();
-            if (element.check(host, world, slot.x, slot.y, slot.z)) {
+            if (element.check(elevator, world, slot.x, slot.y, slot.z)) {
                 for (BlockPos position : candidate.getValue()) {
                     if (!position.equals(slot)) world.setBlock(slot.x, slot.y, slot.z, GregTechAPI.sBlockCasingsSE, 0, 2);
                     for (ForgeDirection facing : new ForgeDirection[] {ForgeDirection.NORTH, ForgeDirection.SOUTH, ForgeDirection.EAST, ForgeDirection.WEST}) {
@@ -270,18 +306,116 @@ public final class ElevatorBlueprintGameProbe {
                         TileEntityModuleBase module = (TileEntityModuleBase) tile.getMetaTileEntity();
                         boolean matches = true;
                         for (BlockPos p : shell(module)) matches &= world.getBlock(p.x, p.y, p.z) == GregTechAPI.sBlockCasingsSE && world.getBlockMetadata(p.x, p.y, p.z) == 0;
-                        if (matches) { modulePosition = position; hatches(module); break outer; }
+                        if (matches) { hatches(module); return position; }
                     }
                     world.setBlock(position.x, position.y, position.z, GregTechAPI.sBlockCasingsSE, 0, 2);
                 }
             }
             world.setBlock(slot.x, slot.y, slot.z, GregTechAPI.sBlockCasingsSE, 0, 2);
         }
-        require(modulePosition != null, "Found a native elevator module slot and orientation without changing the host geometry");
-        require(host.checkStructure(true, hostTile), "Native space elevator forms with copied-module test slot");
-        require(module().checkStructure(true, module().getBaseMetaTileEntity()), "Native host module forms");
-        hostTile.enableWorking();
-        host.setEUVar(1_000_000_000L);
+        return null;
+    }
+
+    private void prepareWhole(boolean extended) throws Exception {
+        if (extended) {
+            for (int x = 5; x <= 11; x++) for (int z = 5; z <= 11; z++) load(x, z);
+            host.getStructureDefinition().iterate("main", world, host.getExtendedFacing(), hostTile.xCoord, hostTile.yCoord, hostTile.zCoord, 17, 39, 14,
+                IStructureWalker.ignoreBlockUnloaded((element, w, x, y, z, a, b, c) -> {
+                    if (w.getBlock(x, y, z) == GregTechAPI.sBlockCasingsSEMotor) w.setBlockMetadataWithNotify(x, y, z, 2, 2);
+                    return true;
+                }));
+            NBTTagCompound state = BlueprintState.full(hostTile);
+            state.setBoolean("isExtensionEnabled", true); host.loadNBTData(state);
+            host.construct(new ItemStack(Items.stick, 3), false);
+            BlockPos slot = installModule(host, "extended", 23, 1, 20, id(TileEntityModuleMiner.TileEntityModuleMinerT1.class));
+            require(slot != null, "Native extension accepts an additional mining module");
+            TileEntityModuleMiner miner = (TileEntityModuleMiner) ((BaseMetaTileEntity) world.getTileEntity(slot.x, slot.y, slot.z)).getMetaTileEntity();
+            placeMachine(shell(miner).get(3), id(tectech.thing.metaTileEntity.hatch.MTEHatchDataInput.class), ForgeDirection.NORTH);
+            inputs(miner.getParameters()); miner.isWhitelisted = true;
+            miner.filterInventory.setStackInSlot(4, new ItemStack(Blocks.diamond_ore));
+        }
+        require(host.checkStructure(true, hostTile), "Source whole elevator forms extended=" + extended);
+        wholeBlueprint = BlueprintData.decode(BlueprintCapture.machine(player, new BlockPos(hostTile.xCoord, hostTile.yCoord, hostTile.zCoord)).encode());
+        require(wholeBlueprint.controller.settings.getCompoundTag("config").getBoolean("isExtensionEnabled") == extended, "Whole capture preserves extension toggle");
+        require(!wholeBlueprint.controller.settings.getCompoundTag("config").hasKey("motorTier"), "Motor tier is derived from physical motor blocks");
+        require(host.mProjectModuleHatches.size() == (extended ? 2 : 1), "Source has all expected modules");
+        for (TileEntityModuleBase module : host.mProjectModuleHatches) {
+            for (BlockPos p : shell(module)) require(wholeBlueprint.cellAt(new BlockPos(p.x - hostTile.xCoord, p.y - hostTile.yCoord, p.z - hostTile.zCoord)) != null, "Whole capture includes complete native module footprint");
+        }
+        int cables = 0;
+        for (BlueprintData.Cell cell : wholeBlueprint.cells) if (cell.settings.getString("adapter").equals("elevatorCable")) {
+            cables++;
+            NBTTagCompound cableSettings = (NBTTagCompound) cell.settings.copy(); cableSettings.removeTag("inventories");
+            require(cableSettings.func_150296_c().size() == 1, "Cable capture excludes source animation and height");
+            TileEntity cable = world.getTileEntity(hostTile.xCoord + cell.relative.x, hostTile.yCoord + cell.relative.y, hostTile.zCoord + cell.relative.z);
+            cable.getClass().getField("currentHeight").setFloat(cable, 123f);
+        }
+        require(cables == 1, "Whole elevator contains one physical cable tile");
+        report.add("WHOLE extended=" + extended + " cells=" + wholeBlueprint.cells.size() + " bytes=" + wholeBlueprint.encode().length);
+    }
+
+    private void placeWhole() throws Exception {
+        for (int x = 5; x <= 11; x++) for (int z = 13; z <= 20; z++) load(x, z);
+        int rotation = wholeCase % 4;
+        place(wholeBlueprint, wholeTarget, rotation);
+        BlockPos at = wholeBlueprint.place(new BlockPos(0, 0, 0), wholeTarget, rotation);
+        copiedHost = (TileEntitySpaceElevator) ((BaseMetaTileEntity) world.getTileEntity(at.x, at.y, at.z)).getMetaTileEntity();
+        require(copiedHost.getEUVar() == 0, "Whole copy starts without source energy");
+        require(copiedHost.checkStructure(true, copiedHost.getBaseMetaTileEntity()), "Whole rotated copy forms case=" + wholeCase);
+        require(copiedHost.getMotorTier() == (wholeCase < 4 ? 1 : 3), "Whole copy derives correct motor tier");
+        require(copiedHost.mProjectModuleHatches.size() == (wholeCase < 4 ? 1 : 2), "Whole rotated copy discovers all modules");
+        for (TileEntityModuleBase module : copiedHost.mProjectModuleHatches) {
+            require(module.checkStructure(true, module.getBaseMetaTileEntity()), "Whole copy module independently forms");
+            require(!module.isConnected() && module.getEUVar() == 0, "Whole copy module waits for native connection and power");
+            if (module instanceof TileEntityModuleAssembler) require(parallel(module) == 2, "Whole copy retains assembler parameters");
+            if (module instanceof TileEntityModuleMiner) require(((TileEntityModuleMiner) module).isWhitelisted
+                && ((TileEntityModuleMiner) module).filterInventory.getStackInSlot(4) != null, "Whole copy retains extension miner ghost filter");
+        }
+        for (BlueprintData.Cell cell : wholeBlueprint.cells) if (cell.settings.getString("adapter").equals("elevatorCable")) {
+            BlockPos p = wholeBlueprint.place(cell.relative, wholeTarget, rotation);
+            copiedCable = world.getTileEntity(p.x, p.y, p.z);
+            require(copiedCable.getClass().getField("shouldRender").getBoolean(copiedCable), "Native whole check enables cable rendering");
+            require(copiedCable.getClass().getField("currentHeight").getFloat(copiedCable) == 250f, "New cable uses native formation height");
+        }
+        copiedHost.getBaseMetaTileEntity().enableWorking();
+    }
+
+    private void wholeFailuresAndPreview() throws Exception {
+        BlueprintData.Cell cableCell = null;
+        for (BlueprintData.Cell cell : wholeBlueprint.cells) if (cell.settings.getString("adapter").equals("elevatorCable")) cableCell = cell;
+        BlockPos cableAt = wholeBlueprint.place(cableCell.relative, wholeTarget, 0);
+        world.setBlock(cableAt.x, 180, cableAt.z, Blocks.stone, 0, 2);
+        boolean blocked = false;
+        try { place(wholeBlueprint, wholeTarget, 0); } catch (RuntimeException expected) { blocked = true; }
+        require(blocked, "Covered destination cable rejects the entire whole-elevator placement");
+        require(world.isAirBlock(cableAt.x, cableAt.y, cableAt.z), "Sky obstruction failure rolls back the cable");
+        world.setBlockToAir(cableAt.x, 180, cableAt.z);
+        cancelAt = wholeBlueprint.place(new BlockPos(0, 0, 0), wholeTarget, 0);
+        boolean canceled = false;
+        try { place(wholeBlueprint, wholeTarget, 0); } catch (RuntimeException expected) { canceled = true; }
+        finally { cancelAt = null; }
+        require(canceled && world.isAirBlock(cableAt.x, cableAt.y, cableAt.z), "Whole denied placement rolls back all physical cable state");
+        List<Long> coordinates = new ArrayList<>();
+        for (BlueprintData.Cell cell : wholeBlueprint.cells) coordinates.add(com.gtnewhorizon.gtnhlib.util.CoordinatePacker.pack(hostTile.xCoord + cell.relative.x, hostTile.yCoord + cell.relative.y, hostTile.zCoord + cell.relative.z));
+        BlueprintData preview = BlueprintPreview.capture(world, coordinates, "Native extended elevator projection");
+        // The preview controller is always at dummy-world (0,64,0); normalize the test's real world here.
+        List<BlueprintData.Cell> normalized = new ArrayList<>();
+        for (BlueprintData.Cell cell : preview.cells) {
+            int meta = cell.meta;
+            if (cell.settings.hasKey("machine")) {
+                // Use legal projection metadata instead of the handmade test hatches' initial zero metadata.
+                meta = GregTechAPI.METATILEENTITIES[cell.settings.getInteger("machine")].getTileEntityBaseType();
+            }
+            normalized.add(new BlueprintData.Cell(new BlockPos(cell.relative.x - hostTile.xCoord, cell.relative.y - (hostTile.yCoord - 64), cell.relative.z - hostTile.zCoord), cell.block, meta, cell.material, cell.settings));
+        }
+        BlueprintData imported = BlueprintImport.validate(new BlueprintData("Native extended projection", normalized, false, 2));
+        require(imported.controller.settings.getCompoundTag("config").getBoolean("isExtensionEnabled"), "NEI capture and server validation retain only the native extension toggle");
+        require(!imported.controller.settings.getCompoundTag("config").hasKey("motorTier"), "NEI import does not accept runtime motor tier");
+        place(imported, wholeTarget, 0);
+        BlockPos controllerAt = imported.place(new BlockPos(0, 0, 0), wholeTarget, 0);
+        TileEntitySpaceElevator importedHost = (TileEntitySpaceElevator) ((BaseMetaTileEntity) world.getTileEntity(controllerAt.x, controllerAt.y, controllerAt.z)).getMetaTileEntity();
+        require(importedHost.checkStructure(true, importedHost.getBaseMetaTileEntity()) && importedHost.getMotorTier() == 3, "Imported extended whole layout forms with native cable");
+        require(BlueprintUndo.execute(player), "Imported whole elevator can be undone before processing");
     }
 
     private void hatches(TileEntityModuleBase module) {

@@ -21,10 +21,22 @@ final class BlueprintElevatorModules {
 
     private BlueprintElevatorModules() {}
 
+    static void verify(TileEntitySpaceElevator elevator) {
+        for (TileEntityModuleBase module : elevator.mProjectModuleHatches) {
+            var base = module.getBaseMetaTileEntity();
+            if (!module.checkStructure(true, base))
+                throw BlueprintState.error("unformed", new BlockPos(base.getXCoord(), base.getYCoord(), base.getZCoord()));
+        }
+    }
+
     static void refresh(World world, Collection<BlockPos> changed) {
         if (changed.isEmpty() || world.loadedTileEntityList == null) return;
         // Inspect loaded controllers only; neither this discovery nor the native walker may load new chunks.
-        for (Object candidate : new ArrayList<>(world.loadedTileEntityList)) {
+        Set<Object> candidates = new HashSet<>(world.loadedTileEntityList);
+        // Freshly placed controllers may still be queued for insertion into loadedTileEntityList this tick.
+        for (BlockPos p : changed) if (world.blockExists(p.x, p.y, p.z))
+            candidates.add(world.getTileEntity(p.x, p.y, p.z));
+        for (Object candidate : candidates) {
             if (!(candidate instanceof BaseMetaTileEntity base)
                 || !(base.getMetaTileEntity() instanceof TileEntitySpaceElevator elevator)) continue;
             Set<BlockPos> nearby = new HashSet<>();

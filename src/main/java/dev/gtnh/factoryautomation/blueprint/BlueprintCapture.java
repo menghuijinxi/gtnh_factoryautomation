@@ -17,6 +17,8 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.common.tileentities.machines.multi.MTEAssemblyLine;
+import gtnhintergalactic.tile.multi.elevator.TileEntitySpaceElevator;
+import gtnhintergalactic.tile.multi.elevatormodules.TileEntityModuleBase;
 
 /** Collect only successful checked pieces. An attempted assembly-line direction is not part of the machine. */
 public final class BlueprintCapture {
@@ -40,10 +42,25 @@ public final class BlueprintCapture {
             || !(base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine))
             throw BlueprintState.error("controller", origin);
         if (ACTIVE.get() != null) throw BlueprintState.error("capture_busy", origin);
+        Set<BlockPos> positions = checkedPositions(machine, origin);
+        if (machine instanceof TileEntitySpaceElevator elevator) {
+            // Host 'M' elements accept hatches without checking each module's complete structure.
+            for (TileEntityModuleBase module : new ArrayList<>(elevator.mProjectModuleHatches)) {
+                var tile = module.getBaseMetaTileEntity();
+                positions.addAll(checkedPositions(module, new BlockPos(tile.getXCoord(), tile.getYCoord(), tile.getZCoord())));
+                if (positions.size() > BlueprintGeometry.MAX_CELLS) throw BlueprintState.error("too_large", origin);
+            }
+        }
+        ItemStack controller = new ItemStack(gregtech.api.GregTechAPI.sBlockMachines, 1, base.getMetaTileID());
+        return capture(player, origin, new ArrayList<>(positions), controller.getDisplayName(), true);
+    }
+
+    private static Set<BlockPos> checkedPositions(MTEEnhancedMultiBlockBase<?> machine, BlockPos origin) {
         Trace trace = new Trace(machine, origin);
         ACTIVE.set(trace);
         try {
-            if (!machine.checkStructure(true, base)) throw BlueprintState.error("unformed", origin);
+            if (!machine.checkStructure(true, machine.getBaseMetaTileEntity()))
+                throw BlueprintState.error("unformed", origin);
             if (trace.pieces.isEmpty()) throw BlueprintState.error("controller", origin);
             Set<BlockPos> positions = new LinkedHashSet<>();
             positions.add(origin);
@@ -54,8 +71,7 @@ public final class BlueprintCapture {
                     positions.addAll(piece.positions);
                 if (positions.size() > BlueprintGeometry.MAX_CELLS) throw BlueprintState.error("too_large", origin);
             }
-            ItemStack controller = new ItemStack(gregtech.api.GregTechAPI.sBlockMachines, 1, base.getMetaTileID());
-            return capture(player, origin, new ArrayList<>(positions), controller.getDisplayName(), true);
+            return positions;
         } finally {
             ACTIVE.remove();
         }

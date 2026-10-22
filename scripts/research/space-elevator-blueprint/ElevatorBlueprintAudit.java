@@ -71,6 +71,7 @@ public final class ElevatorBlueprintAudit {
         BlueprintPlacementTest.setup();
         Block previousMachines = GregTechAPI.sBlockMachines;
         Block previousCasings = GregTechAPI.sBlockCasingsSE;
+        Block previousCable = GregTechAPI.sSpaceElevatorCable;
         Object previousHint = field(com.gtnewhorizon.structurelib.StructureLib.class, "blockHint").get(null);
         try {
             Class<?> fixtureType = Class.forName(BlueprintPlacementTest.class.getName() + "$Fixture");
@@ -163,18 +164,28 @@ public final class ElevatorBlueprintAudit {
                 System.out.println("RESTORE " + module.getClass().getSimpleName() + " parameters=" + after.getCompoundTag("parameters"));
             }
             TileEntity cable = (TileEntity) allocate(Class.forName("gtnhintergalactic.tile.TileEntitySpaceElevatorCable"));
+            GregTechAPI.sSpaceElevatorCable = casing;
+            world.setBlock(origin.x, origin.y, origin.z, casing, 0, 2);
             world.setTileEntity(origin.x, origin.y, origin.z, cable);
+            field(cable.getClass(), "currentHeight").setFloat(cable, 123f);
+            BlueprintData.Cell cableCell = BlueprintState.capture(world, origin, origin, player);
+            require("elevatorCable".equals(cableCell.settings.getString("adapter")), "Native cable must be supported");
+            NBTTagCompound cableSettings = (NBTTagCompound) cableCell.settings.copy();
+            cableSettings.removeTag("inventories");
+            require(cableSettings.func_150296_c().size() == 1, "Cable runtime must not enter the blueprint");
+            GregTechAPI.sSpaceElevatorCable = machine;
             try {
                 BlueprintState.capture(world, origin, origin, player);
-                throw new AssertionError("Current blueprint must reject the unadapted native cable tile");
+                throw new AssertionError("Cable adapter must reject a mismatched block identity");
             } catch (BlueprintFailure rejected) {
                 require(rejected.details().getString("reason").endsWith("reason.tile"), "Unknown cable tile failure reason");
-                System.out.println("CABLE rejected=" + rejected.details().getString("reason"));
+                System.out.println("CABLE mismatched block rejected=" + rejected.details().getString("reason"));
             }
-            System.out.println("PASS: native module geometry, player parameters and miner filters preserved; whole-elevator cable remains unsupported");
+            System.out.println("PASS: native modules preserved; cable accepted without runtime, mismatched block rejected");
         } finally {
             GregTechAPI.sBlockMachines = previousMachines;
             GregTechAPI.sBlockCasingsSE = previousCasings;
+            GregTechAPI.sSpaceElevatorCable = previousCable;
             field(com.gtnewhorizon.structurelib.StructureLib.class, "blockHint").set(null, previousHint);
             BlueprintPlacementTest.cleanup();
         }

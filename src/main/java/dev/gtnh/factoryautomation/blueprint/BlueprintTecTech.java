@@ -7,6 +7,7 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gtnhintergalactic.tile.multi.elevator.TileEntitySpaceElevator;
 import gtnhintergalactic.tile.multi.elevatormodules.TileEntityModuleMiner;
 import tectech.thing.metaTileEntity.hatch.MTEHatchRack;
 import tectech.thing.metaTileEntity.multi.base.TTMultiblockBase;
@@ -24,6 +25,7 @@ final class BlueprintTecTech {
 
     static void capture(IMetaTileEntity machine, NBTTagCompound saved, NBTTagCompound config) {
         if (!(machine instanceof TTMultiblockBase)) return;
+        captureElevator(machine, saved, config);
         // Input ratios and player switches only. Output readings, heat and in-flight computation are runtime state.
         for (String key : INPUT_CONFIG) if (saved.hasKey(key)) config.setTag(
             key,
@@ -37,6 +39,11 @@ final class BlueprintTecTech {
                 key,
                 saved.getTag(key)
                     .copy());
+    }
+
+    static void captureElevator(IMetaTileEntity machine, NBTTagCompound saved, NBTTagCompound config) {
+        if (machine instanceof TileEntitySpaceElevator && saved.hasKey("isExtensionEnabled"))
+            config.setBoolean("isExtensionEnabled", saved.getBoolean("isExtensionEnabled"));
     }
 
     private static NBTTagCompound parameters(Iterable<Parameter<?, ?>> parameters, NBTTagCompound saved) {
@@ -57,6 +64,8 @@ final class BlueprintTecTech {
 
     static boolean restored(NBTTagCompound expected, NBTTagCompound actual) {
         NBTTagCompound wanted = expected.getCompoundTag("config"), current = actual.getCompoundTag("config");
+        if (wanted.hasKey("isExtensionEnabled") && (!current.hasKey("isExtensionEnabled")
+            || wanted.getBoolean("isExtensionEnabled") != current.getBoolean("isExtensionEnabled"))) return false;
         for (String key : INPUT_CONFIG) if (wanted.hasKey(key) && !wanted.getTag(key)
             .equals(current.getTag(key))) return false;
         if (wanted.hasKey("parameters") && !wanted.getTag("parameters")

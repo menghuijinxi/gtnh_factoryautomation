@@ -142,6 +142,22 @@ public class BlueprintTecTechTest {
     }
 
     @Test
+    public void verificationRejectsMissingOrChangedElevatorExtensionSwitch() {
+        NBTTagCompound expected = new NBTTagCompound(), actual = new NBTTagCompound();
+        NBTTagCompound config = new NBTTagCompound();
+        config.setBoolean("isExtensionEnabled", true);
+        expected.setTag("config", config.copy());
+        assertFalse(BlueprintTecTech.restored(expected, actual));
+        actual.setTag("config", config.copy());
+        assertTrue(BlueprintTecTech.restored(expected, actual));
+        actual.getCompoundTag("config")
+            .setBoolean("isExtensionEnabled", false);
+        assertFalse(BlueprintTecTech.restored(expected, actual));
+        expected.removeTag("config");
+        assertTrue(BlueprintTecTech.restored(expected, actual));
+    }
+
+    @Test
     public void legacyBlueprintDoesNotRequireNewParameterFields() {
         NBTTagCompound expected = new NBTTagCompound(), actual = new NBTTagCompound();
         NBTTagCompound config = new NBTTagCompound();

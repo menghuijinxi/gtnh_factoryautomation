@@ -235,6 +235,8 @@ public final class BlueprintPlacement {
                     || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine))
                     throw BlueprintState.error("placement", p);
                 if (!machine.checkStructure(true, base)) throw BlueprintState.error("unformed", p);
+                if (machine instanceof gtnhintergalactic.tile.multi.elevator.TileEntitySpaceElevator elevator)
+                    BlueprintElevatorModules.verify(elevator);
             }
             // Missing expansion cards can leave some paid inventory slots inaccessible. Return those items.
             stage = "materials";

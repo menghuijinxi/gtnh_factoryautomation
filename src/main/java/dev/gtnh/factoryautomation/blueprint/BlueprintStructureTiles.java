@@ -8,6 +8,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityBeacon;
 
 import dev.gtnh.factoryautomation.upgrade.BlockPos;
+import gregtech.api.GregTechAPI;
 
 /** Explicit structure components; optional Thaumcraft classes are matched without a runtime dependency. */
 final class BlueprintStructureTiles {
@@ -16,6 +17,13 @@ final class BlueprintStructureTiles {
     private static final String TC_TILES = "thaumcraft.common.tiles.";
 
     private BlueprintStructureTiles() {}
+
+    private static boolean elevatorCable(Block block, int meta, TileEntity tile) {
+        // The cable's Galacticraft superclass is optional on a minimal server classpath.
+        return block == GregTechAPI.sSpaceElevatorCable && meta == 0 && tile.getClass()
+            .getName()
+            .equals("gtnhintergalactic.tile.TileEntitySpaceElevatorCable");
+    }
 
     private static boolean wardedGlass(Block block, int meta, TileEntity tile) {
         return meta == 2 && block.getClass()
@@ -44,11 +52,15 @@ final class BlueprintStructureTiles {
     }
 
     static boolean supports(Block block, int meta, TileEntity tile) {
-        return tile != null && (wardedGlass(block, meta, tile) || emptyComponent(block, meta, tile));
+        return tile != null
+            && (elevatorCable(block, meta, tile) || wardedGlass(block, meta, tile) || emptyComponent(block, meta, tile));
     }
 
     static void capture(Block block, int meta, TileEntity tile, NBTTagCompound settings, EntityPlayer player) {
-        if (wardedGlass(block, meta, tile)) {
+        if (elevatorCable(block, meta, tile)) {
+            // Height, motion and rendering are native runtime state. The host recheck initializes rendering.
+            settings.setString("adapter", "elevatorCable");
+        } else if (wardedGlass(block, meta, tile)) {
             NBTTagCompound state = BlueprintState.full(tile);
             verifyOwner(tile, state, player);
             settings.setString("adapter", "wardedGlass");
@@ -80,10 +92,12 @@ final class BlueprintStructureTiles {
                         .copy());
                 tile.readFromNBT(state);
             }
-        } else verifyEmpty(block, meta, tile);
+        } else if (!elevatorCable(block, meta, tile)) verifyEmpty(block, meta, tile);
     }
 
     static boolean restored(NBTTagCompound expected, NBTTagCompound actual) {
+        if ("elevatorCable".equals(expected.getString("adapter")))
+            return "elevatorCable".equals(actual.getString("adapter"));
         if (!"wardedGlass".equals(expected.getString("adapter"))) return true;
         return "wardedGlass".equals(actual.getString("adapter")) && expected.getCompoundTag("config")
             .getTagList("access", 10)

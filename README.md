@@ -1,5 +1,7 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.64-elevator-blueprint.1`：蓝图仪支持整台太空电梯的主体、扩展结构、特殊线缆和已安装模块，保存主体扩展开关，并按原生结构重新成型、连接和供电。说明见 [太空电梯蓝图兼容](docs/Space-Elevator-Blueprint-Compatibility.md)。
+
 `0.9.63-elevator-blueprint.1`：蓝图仪兼容太空电梯装配、采矿、泵采模块的三个等级，保存现代参数和采矿过滤；模块放置、替换、撤销或失败回滚后刷新主体，由原生逻辑重新连接和供电。范围与验证见 [太空电梯蓝图兼容](docs/Space-Elevator-Blueprint-Compatibility.md)。
 
 `0.9.57-duplicate-recipe.1`：工厂终端允许导入并自动投放内容与机器条件相同的重复注册配方，修复 NEI 显示多个相同流体固化配方时误报“无法区分”的问题。

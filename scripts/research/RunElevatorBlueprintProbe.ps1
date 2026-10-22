@@ -1,4 +1,4 @@
-param([string]$ModVersion = '0.9.63-elevator-blueprint.1')
+param([string]$ModVersion = '0.9.64-elevator-blueprint.1')
 $ErrorActionPreference = 'Stop'
 $probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $probePrism = 'D:/Game/PrismLauncher'

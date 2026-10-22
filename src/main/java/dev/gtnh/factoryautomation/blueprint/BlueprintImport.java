@@ -73,6 +73,7 @@ public final class BlueprintImport {
                 .getByte("mFacing");
             if (facing < 0 || facing > 5) throw BlueprintFailure.unsupported("nei_facing", facing);
             config.setByte("mFacing", (byte) facing);
+            BlueprintTecTech.captureElevator(prototype, source.settings.getCompoundTag("config"), config);
             if (prototype instanceof MTEMultiBlockBase) {
                 config.setByte("mMainFacing", (byte) facing);
                 config.setByte("eRotation", (byte) 0);
