@@ -86,20 +86,27 @@ public final class WirelessPlacementBinding {
 
     private static void queue(BlockEvent.PlaceEvent event, int x, int y, int z) {
         WirelessBinding binding = WirelessRuntime.binding(event.world.getTileEntity(x, y, z));
-        if (binding == null) return;
+        var vacuum = dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.of(event.world.getTileEntity(x, y, z));
+        if (binding == null && vacuum == null) return;
         ItemStack card = placementCard(event.player);
-        if (card != null) pending.add(new Placement(event, binding, card.copy()));
+        if (card != null) pending.add(new Placement(event, binding, vacuum, card.copy()));
     }
 
     /** Wait until placement has finished so later event cancellation and rollback cannot bind a removed block. */
     public static void tick() {
         for (Placement placement : pending) {
             BlockEvent.PlaceEvent event = placement.event;
-            TileEntity tile = placement.binding.endpoint()
-                .tile();
+            TileEntity tile = placement.vacuum == null ? placement.binding.endpoint()
+                .tile() : placement.vacuum.tile();
             if (!enabled || event.isCanceled()
                 || !ContainerWireless.mayConfigure(event.player, tile)
-                || WirelessRuntime.binding(tile) != placement.binding) continue;
+                || WirelessRuntime.binding(tile) != placement.binding
+                || dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.of(tile) != placement.vacuum) continue;
+            if (placement.vacuum != null) {
+                UUID id = dev.gtnh.factoryautomation.vacuum.VacuumMemoryCards.readNetwork(placement.card);
+                if (id != null) placement.vacuum.bind(id, event.player);
+                continue;
+            }
             UUID id = WirelessMemoryCards.readNetwork(
                 placement.card,
                 WirelessNetworkData.get(),
@@ -117,11 +124,14 @@ public final class WirelessPlacementBinding {
 
         private final BlockEvent.PlaceEvent event;
         private final WirelessBinding binding;
+        private final dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding vacuum;
         private final ItemStack card;
 
-        private Placement(BlockEvent.PlaceEvent event, WirelessBinding binding, ItemStack card) {
+        private Placement(BlockEvent.PlaceEvent event, WirelessBinding binding,
+            dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding vacuum, ItemStack card) {
             this.event = event;
             this.binding = binding;
+            this.vacuum = vacuum;
             this.card = card;
         }
     }

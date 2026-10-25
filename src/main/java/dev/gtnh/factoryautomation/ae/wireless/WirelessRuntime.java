@@ -25,6 +25,7 @@ import appeng.me.helpers.AENetworkProxy;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import dev.gtnh.factoryautomation.gui.ContainerWireless;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
 public final class WirelessRuntime {
@@ -299,6 +300,20 @@ public final class WirelessRuntime {
             || event.entityPlayer == null
             || !event.world.blockExists(event.x, event.y, event.z)) return;
         TileEntity tile = event.world.getTileEntity(event.x, event.y, event.z);
+        var vacuum = dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.of(tile);
+        if (vacuum != null) {
+            EntityPlayer player = event.entityPlayer;
+            if (WirelessMemoryCards.isCard(player.getHeldItem())) {
+                event.setCanceled(true);
+                dev.gtnh.factoryautomation.vacuum.VacuumMemoryCards.interact(player, vacuum);
+            } else if (player.isSneaking() && player.getHeldItem() == null
+                && player instanceof net.minecraft.entity.player.EntityPlayerMP serverPlayer
+                && ContainerWireless.mayConfigure(player, tile)) {
+                    event.setCanceled(true);
+                    dev.gtnh.factoryautomation.network.WirelessNetwork.openSelector(serverPlayer, tile);
+                }
+            return;
+        }
         WirelessBinding binding = binding(tile);
         if (!(tile instanceof TileNetworkAccessPoint) && binding == null) return;
         EntityPlayer player = event.entityPlayer;
@@ -316,6 +331,9 @@ public final class WirelessRuntime {
     @SubscribeEvent
     public void refreshCards(TickEvent.PlayerTickEvent event) {
         if (event.phase == TickEvent.Phase.END && !event.player.worldObj.isRemote
-            && event.player.ticksExisted % 20 == 0) WirelessMemoryCards.refreshInventory(event.player);
+            && event.player.ticksExisted % 20 == 0) {
+            WirelessMemoryCards.refreshInventory(event.player);
+            dev.gtnh.factoryautomation.vacuum.VacuumMemoryCards.refreshInventory(event.player);
+        }
     }
 }

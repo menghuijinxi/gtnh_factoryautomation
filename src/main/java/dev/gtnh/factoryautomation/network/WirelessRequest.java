@@ -16,6 +16,7 @@ public final class WirelessRequest implements IMessage {
     public static final int JOIN = 6;
     public static final int OPEN_SELECTOR = 7;
     public static final int CATALOG = 8;
+    public static final int CREATE = 9;
     public int window;
     public int action;
     public int page;

@@ -166,6 +166,52 @@ public class GuiWirelessNameTest {
         assertEquals(requests, fixture.requests.size());
     }
 
+    @Test
+    public void repaintClearsThePreviousColorsCatalogWhileTheNewColorLoadsInBatches() throws Exception {
+        Fixture fixture = new Fixture();
+        WirelessSnapshot initial = fixture.snapshot("selected", 5, "当前频道");
+        initial.accessPoint = false;
+        initial.vacuum = true;
+        initial.vacuumColor = 4;
+        fixture.gui.receive(initial);
+        WirelessSnapshot blue = fixture.snapshot("selected", 5, "当前频道");
+        blue.accessPoint = false;
+        blue.vacuum = true;
+        blue.vacuumColor = 4;
+        blue.catalog = true;
+        blue.total = 1;
+        blue.rows.add(new WirelessSnapshot.Row(6, "蓝色专用", "blue-only", "available", 0, 0, true));
+        fixture.gui.receive(blue);
+        set(GuiWireless.class, fixture.gui, "deleteNetwork", "blue-only");
+        WirelessSnapshot red = fixture.snapshot("selected", 5, "当前频道");
+        red.accessPoint = false;
+        red.vacuum = true;
+        red.vacuumColor = 5;
+        red.catalog = true;
+        red.total = 129;
+        for (int i = 0; i < 128; i++) red.rows.add(new WirelessSnapshot.Row(i + 10, "红色专用", "red-" + i, "available"));
+        fixture.gui.receive(red);
+        WirelessSnapshot loading = (WirelessSnapshot) get(GuiWireless.class, fixture.gui, "snapshot");
+        assertTrue(loading.rows.isEmpty());
+        assertEquals("", get(GuiWireless.class, fixture.gui, "deleteNetwork"));
+        assertEquals(1, fixture.last().page);
+        WirelessSnapshot last = fixture.snapshot("selected", 5, "当前频道");
+        last.accessPoint = false;
+        last.vacuum = true;
+        last.vacuumColor = 5;
+        last.catalog = true;
+        last.total = 129;
+        last.page = 1;
+        last.rows.add(new WirelessSnapshot.Row(138, "红色末页", "red-last", "available"));
+        fixture.gui.receive(last);
+        WirelessSnapshot complete = (WirelessSnapshot) get(GuiWireless.class, fixture.gui, "snapshot");
+        assertEquals(129, complete.total);
+        assertEquals(6, complete.rows.size());
+        assertTrue(
+            complete.rows.stream()
+                .allMatch(row -> row.network.startsWith("red-")));
+    }
+
     private static final class Fixture {
 
         final List<WirelessRequest> requests = new ArrayList<>();
@@ -180,7 +226,7 @@ public class GuiWirelessNameTest {
             set(GuiWireless.class, gui, "search", search);
             set(GuiWireless.class, gui, "number", number);
             set(GuiWireless.class, gui, "name", name);
-            for (String field : new String[] { "previous", "next", "save", "disconnect", "join", "back" })
+            for (String field : new String[] { "previous", "next", "save", "disconnect", "join", "back", "create" })
                 set(GuiWireless.class, gui, field, new GuiButton(12, 0, 0, ""));
             set(GuiScreen.class, gui, "fontRendererObj", allocate(HeadlessFont.class));
             for (String field : new String[] { "rows", "deleteRows" }) {

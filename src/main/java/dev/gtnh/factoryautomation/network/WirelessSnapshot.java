@@ -22,6 +22,8 @@ public final class WirelessSnapshot implements IMessage {
     public int totalChannels;
     public boolean accessPoint;
     public boolean energyReceiver;
+    public boolean vacuum;
+    public int vacuumColor = -1;
     public double transferRate;
     public String name = "";
     public String status = "unbound";
@@ -43,6 +45,8 @@ public final class WirelessSnapshot implements IMessage {
         totalChannels = buffer.readInt();
         accessPoint = buffer.readBoolean();
         energyReceiver = buffer.readBoolean();
+        vacuum = buffer.readBoolean();
+        vacuumColor = buffer.readByte();
         transferRate = buffer.readDouble();
         name = ByteBufUtils.readUTF8String(buffer);
         status = ByteBufUtils.readUTF8String(buffer);
@@ -82,6 +86,8 @@ public final class WirelessSnapshot implements IMessage {
         buffer.writeInt(totalChannels);
         buffer.writeBoolean(accessPoint);
         buffer.writeBoolean(energyReceiver);
+        buffer.writeBoolean(vacuum);
+        buffer.writeByte(vacuumColor);
         buffer.writeDouble(transferRate);
         ByteBufUtils.writeUTF8String(buffer, name);
         ByteBufUtils.writeUTF8String(buffer, status);

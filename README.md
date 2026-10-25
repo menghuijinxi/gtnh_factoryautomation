@@ -1,5 +1,13 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.69-vacuum-color-list.1`：无线真空频道列表按端口喷漆颜色筛选，新增频道只出现在当前颜色中；改色后刷新列表并清除旧颜色的搜索结果缓存，封包与已有频道绑定继续保留。说明见 [无线真空传送端口](docs/Wireless-Vacuum-Conveyors.md)。
+
+`0.9.68-vacuum-channels.1`：无线真空端口新增独立频道，与喷漆颜色共同配对。任意端口均可添加、删除、选择和编辑频道，复用 AE 无线界面的搜索、分页与删除确认，支持内存卡、放置绑定、蓝图和 Waila；无需编号接入点或 AE 通道。旧端口更新后需选择频道。说明见 [无线真空传送端口](docs/Wireless-Vacuum-Conveyors.md)。
+
+`0.9.67-vacuum-routing.1`：修复纳米芯片工厂的真空输出端口染色／改色后无法接收封包的问题。封包前按端口实际颜色刷新过期索引，兼容普通输入总线、无线 ME 输入总线以及普通／无线真空输出端口。说明见 [无线真空传送端口](docs/Wireless-Vacuum-Conveyors.md)。
+
+`0.9.66-wireless-vacuum.1`：新增无线真空传送输入／输出端口，同一台纳米芯片工厂内用喷漆颜色配对，无需铺设真空传送管道。说明见 [无线真空传送端口](docs/Wireless-Vacuum-Conveyors.md)。
+
 `0.9.64-elevator-blueprint.1`：蓝图仪支持整台太空电梯的主体、扩展结构、特殊线缆和已安装模块，保存主体扩展开关，并按原生结构重新成型、连接和供电。说明见 [太空电梯蓝图兼容](docs/Space-Elevator-Blueprint-Compatibility.md)。
 
 `0.9.63-elevator-blueprint.1`：蓝图仪兼容太空电梯装配、采矿、泵采模块的三个等级，保存现代参数和采矿过滤；模块放置、替换、撤销或失败回滚后刷新主体，由原生逻辑重新连接和供电。范围与验证见 [太空电梯蓝图兼容](docs/Space-Elevator-Blueprint-Compatibility.md)。

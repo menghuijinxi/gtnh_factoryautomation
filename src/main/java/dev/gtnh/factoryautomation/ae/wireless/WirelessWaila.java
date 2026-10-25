@@ -53,6 +53,18 @@ public final class WirelessWaila implements IWailaDataProvider {
     @Override
     public NBTTagCompound getNBTData(EntityPlayerMP player, TileEntity tile, NBTTagCompound tag, World world, int x,
         int y, int z) {
+        var vacuum = dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.of(tile);
+        if (vacuum != null) {
+            var data = dev.gtnh.factoryautomation.vacuum.VacuumNetworkData.get();
+            NBTTagCompound info = describe(
+                vacuum.network(),
+                data.directory()
+                    .get(vacuum.channel()),
+                vacuum.status());
+            info.setBoolean("vacuum", true);
+            tag.setTag(TAG, info);
+            return tag;
+        }
         WirelessBinding binding = WirelessRuntime.binding(tile);
         if (binding == null && !(tile instanceof TileNetworkAccessPoint)) return tag;
         UUID id = binding == null ? ((TileNetworkAccessPoint) tile).network() : binding.network();
@@ -87,13 +99,17 @@ public final class WirelessWaila implements IWailaDataProvider {
                         .isEmpty() ? "" : "  " + info.getString("name"));
         lines.add(
             EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
-                info.getBoolean("energyReceiver") ? "factoryautomation.wireless.energy_source"
-                    : "factoryautomation.wireless.waila_network",
+                info.getBoolean("vacuum") ? "factoryautomation.vacuum.waila_channel"
+                    : info.getBoolean("energyReceiver") ? "factoryautomation.wireless.energy_source"
+                        : "factoryautomation.wireless.waila_network",
                 network));
         lines.add(
             EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
                 "factoryautomation.wireless.waila_status",
-                text("status." + info.getString("status"))));
+                info.getBoolean("vacuum")
+                    ? StatCollector
+                        .translateToLocal("factoryautomation.vacuum.channel.status." + info.getString("status"))
+                    : text("status." + info.getString("status"))));
         if (info.getBoolean("channels")) lines.add(
             EnumChatFormatting.GREEN + StatCollector.translateToLocalFormatted(
                 "factoryautomation.wireless.channels",

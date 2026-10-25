@@ -69,6 +69,7 @@ public final class FactoryAutomation {
         ToolBagNetwork.init();
         dev.gtnh.factoryautomation.network.BlueprintNetwork.init();
         WirelessContent.preInit(event.getModConfigurationDirectory());
+        dev.gtnh.factoryautomation.vacuum.WirelessVacuumContent.preInit(event.getModConfigurationDirectory());
         dev.gtnh.factoryautomation.assembly.AssemblyContent.preInit(event.getModConfigurationDirectory());
         dev.gtnh.factoryautomation.ae.web.WebContent.preInit();
         dev.gtnh.factoryautomation.ae.terminal.TerminalContent.preInit();
@@ -94,6 +95,7 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         WirelessContent.init();
+        dev.gtnh.factoryautomation.vacuum.WirelessVacuumContent.init();
         dev.gtnh.factoryautomation.assembly.AssemblyContent.init();
         dev.gtnh.factoryautomation.ae.web.WebContent.init();
         dev.gtnh.factoryautomation.ae.terminal.TerminalContent.init();
@@ -170,6 +172,7 @@ public final class FactoryAutomation {
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
+        dev.gtnh.factoryautomation.vacuum.WirelessVacuumLinks.clear();
         dev.gtnh.factoryautomation.assembly.AssemblyRuntime.clear();
         WirelessNetwork.clear();
         PreviewNetwork.clearServer();
@@ -195,6 +198,7 @@ public final class FactoryAutomation {
         dev.gtnh.factoryautomation.network.BlueprintNetwork.clear();
         CategoryNetworkIndex.clearNetworks();
         WirelessRuntime.clear();
+        dev.gtnh.factoryautomation.vacuum.WirelessVacuumLinks.clear();
         dev.gtnh.factoryautomation.assembly.AssemblyRuntime.clear();
         WirelessNetwork.clear();
         upgrades = null;

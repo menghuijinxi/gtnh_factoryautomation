@@ -10,7 +10,7 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldSavedData;
 import net.minecraftforge.common.DimensionManager;
 
-public final class WirelessNetworkData extends WorldSavedData {
+public class WirelessNetworkData extends WorldSavedData {
 
     private static final String KEY = "factoryautomation_wireless_networks";
     private NetworkDirectory directory = new NetworkDirectory();

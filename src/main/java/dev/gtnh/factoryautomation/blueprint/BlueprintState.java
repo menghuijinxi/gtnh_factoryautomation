@@ -195,6 +195,8 @@ public final class BlueprintState {
         }
         if (tile != null) settings.setTag("inventories", inventories(tile));
         WirelessBinding binding = WirelessRuntime.binding(tile);
+        var vacuum = dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.of(tile);
+        if (vacuum != null) vacuum.save(settings);
         if (binding != null && binding.network() != null) {
             settings.setString(
                 "network",
@@ -225,6 +227,16 @@ public final class BlueprintState {
     }
 
     public static void verifyBinding(NBTTagCompound settings, EntityPlayer player) {
+        if (settings.hasKey(dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.TAG)) {
+            var saved = settings.getCompoundTag(dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.TAG);
+            var data = dev.gtnh.factoryautomation.vacuum.VacuumNetworkData.get();
+            if (!data.worldId()
+                .toString()
+                .equals(saved.getString("world"))
+                || data.directory()
+                    .resolve(NetworkDirectory.parseId(saved.getString("network"))) == null)
+                throw new IllegalArgumentException("factoryautomation.blueprint.network");
+        }
         if (!settings.hasKey("network")) return;
         WirelessNetworkData data = WirelessNetworkData.get();
         UUID id = NetworkDirectory.parseId(settings.getString("network"));
@@ -459,6 +471,12 @@ public final class BlueprintState {
         }
         WirelessBinding binding = WirelessRuntime.binding(tile);
         if (binding != null) binding.bind(NetworkDirectory.parseId(settings.getString("network")), player);
+        var vacuum = dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.of(tile);
+        if (vacuum != null) vacuum.bind(
+            NetworkDirectory.parseId(
+                settings.getCompoundTag(dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding.TAG)
+                    .getString("network")),
+            player);
         tile.markDirty();
     }
 

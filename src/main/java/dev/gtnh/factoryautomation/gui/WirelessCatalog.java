@@ -31,6 +31,12 @@ final class WirelessCatalog {
         loading = true;
     }
 
+    void clear() {
+        rows.clear();
+        ready = false;
+        begin();
+    }
+
     boolean accept(WirelessSnapshot snapshot) {
         if (!loading || !snapshot.catalog || snapshot.page != page) return false;
         for (WirelessSnapshot.Row row : snapshot.rows) pending.put(row.network, row);

@@ -19,6 +19,11 @@ public final class WirelessHatchGui {
     private WirelessHatchGui() {}
 
     public static ModularPanel attach(ModularPanel panel, PanelSyncManager syncManager, MetaTileEntity hatch) {
+        return attach(panel, syncManager, hatch, "factoryautomation.wireless.select_network");
+    }
+
+    public static ModularPanel attach(ModularPanel panel, PanelSyncManager syncManager, MetaTileEntity hatch,
+        String label) {
         InteractionSyncHandler open = new InteractionSyncHandler().setOnMousePressed(mouse -> {
             if (mouse.mouseButton != 0 || syncManager.isClient()
                 || !(syncManager.getPlayer() instanceof EntityPlayerMP)) return;
@@ -32,11 +37,11 @@ public final class WirelessHatchGui {
                 .background(GuiTextures.MC_BUTTON)
                 .hoverBackground(GuiTextures.MC_BUTTON_HOVERED)
                 .overlay(
-                    IKey.lang("factoryautomation.wireless.select_network")
+                    IKey.lang(label)
                         .color(0xE0E0E0)
                         .shadow(true))
                 .hoverOverlay(
-                    IKey.lang("factoryautomation.wireless.select_network")
+                    IKey.lang(label)
                         .color(0xFFFFA0)
                         .shadow(true))
                 // Side controls lie outside the main panel; NEI must reserve their actual widget bounds.

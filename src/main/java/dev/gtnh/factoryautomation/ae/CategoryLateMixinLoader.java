@@ -25,6 +25,8 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
             .getSide()
             .isClient()) mixins.add("MixinBlueprintNei");
         if (loadedMods.contains("gregtech")) {
+            mixins.add("MixinNanochipInputRouting");
+            mixins.add("MixinVacuumPhysicalConnections");
             mixins.add("MixinBlueprintStructureCapture");
             mixins.add("AccessorAssemblyPatternBuffer");
             mixins.add("AccessorAssemblyPatternSlot");

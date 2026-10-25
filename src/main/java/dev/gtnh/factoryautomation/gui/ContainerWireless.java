@@ -18,12 +18,16 @@ import dev.gtnh.factoryautomation.ae.wireless.WirelessNetworkData;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessRuntime;
 import dev.gtnh.factoryautomation.network.WirelessRequest;
 import dev.gtnh.factoryautomation.network.WirelessSnapshot;
+import dev.gtnh.factoryautomation.vacuum.VacuumChannelSelector;
+import dev.gtnh.factoryautomation.vacuum.WirelessVacuumBinding;
 
 public final class ContainerWireless extends Container {
 
     private final EntityPlayerMP owner;
     private final TileEntity tile;
     private final WirelessBinding binding;
+    private final WirelessVacuumBinding vacuum;
+    private final VacuumChannelSelector vacuumSelector;
     private List<NetworkDirectory.Entry> catalogEntries;
 
     public ContainerWireless() {
@@ -34,22 +38,27 @@ public final class ContainerWireless extends Container {
         this.owner = owner;
         this.tile = tile;
         binding = WirelessRuntime.binding(tile);
+        vacuum = WirelessVacuumBinding.of(tile);
+        vacuumSelector = vacuum == null ? null : new VacuumChannelSelector(vacuum);
     }
 
     public static boolean mayConfigure(EntityPlayer player, TileEntity tile) {
         if (!WirelessRuntime.loaded(tile) || player.worldObj != tile.getWorldObj()
             || player.getDistanceSq(tile.xCoord + 0.5, tile.yCoord + 0.5, tile.zCoord + 0.5) > 64) return false;
+        if (WirelessVacuumBinding.of(tile) != null) return WirelessVacuumBinding.mayConfigure(tile, player);
         return WirelessRuntime.mayConfigure(tile, player);
     }
 
     @Override
     public boolean canInteractWith(EntityPlayer player) {
-        return owner == null
-            || player == owner && mayConfigure(player, tile) && binding == WirelessRuntime.binding(tile);
+        return owner == null || player == owner && mayConfigure(player, tile)
+            && binding == WirelessRuntime.binding(tile)
+            && vacuum == WirelessVacuumBinding.of(tile);
     }
 
     public WirelessSnapshot handle(WirelessRequest request) {
         if (owner == null || request.window != windowId || !canInteractWith(owner)) return null;
+        if (vacuumSelector != null) return vacuumSelector.handle(owner, request);
         if (request.action == WirelessRequest.RETURN_HATCH && binding != null) {
             binding.endpoint()
                 .openGui(owner);
