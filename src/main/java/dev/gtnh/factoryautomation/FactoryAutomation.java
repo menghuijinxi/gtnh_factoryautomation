@@ -9,6 +9,7 @@ import org.apache.logging.log4j.Logger;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLLoadCompleteEvent;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
@@ -37,7 +38,7 @@ import dev.gtnh.factoryautomation.upgrade.UpgradeService;
     name = "Factory Automation",
     version = Tags.VERSION,
     acceptedMinecraftVersions = "[1.7.10]",
-    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];required-after:appliedenergistics2@[rv3-beta-1073-GTNH];required-after:ae2fc@[1.5.110-gtnh];after:cropsnh;after:serverutilities;after:singleporthttpprobe")
+    dependencies = "required-after:gregtech@[5.09.54.183];required-after:structurelib@[1.4.45];required-after:appliedenergistics2@[rv3-beta-1073-GTNH];required-after:ae2fc@[1.5.110-gtnh];after:cropsnh;after:TwistSpaceTechnology;after:serverutilities;after:singleporthttpprobe")
 public final class FactoryAutomation {
 
     public static final String MOD_ID = "factoryautomation";
@@ -161,6 +162,11 @@ public final class FactoryAutomation {
     public void postInit(FMLPostInitializationEvent event) {
         WirelessContent.postInit();
         dev.gtnh.factoryautomation.assembly.AssemblyContent.postInit();
+    }
+
+    @Mod.EventHandler
+    public void loadComplete(FMLLoadCompleteEvent event) {
+        dev.gtnh.factoryautomation.compat.PlatinaLeafRecipe.register();
     }
 
     @Mod.EventHandler

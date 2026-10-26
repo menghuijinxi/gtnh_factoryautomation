@@ -1,5 +1,7 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.70-platina-leaf.1`：为 TST 深度化学扭曲新增铂叶子配方，每次用 252 个铂叶子替代 28 份铂金属粉，透镜、气体、产出、耗时、耗电和温度沿用原配方。TST 与 CropsNH 均为可选兼容，无新增必装依赖。说明见 [铂叶子扭曲配方](docs/Platina-Leaf-Distortion-Recipe.md)。
+
 `0.9.69-vacuum-color-list.1`：无线真空频道列表按端口喷漆颜色筛选，新增频道只出现在当前颜色中；改色后刷新列表并清除旧颜色的搜索结果缓存，封包与已有频道绑定继续保留。说明见 [无线真空传送端口](docs/Wireless-Vacuum-Conveyors.md)。
 
 `0.9.68-vacuum-channels.1`：无线真空端口新增独立频道，与喷漆颜色共同配对。任意端口均可添加、删除、选择和编辑频道，复用 AE 无线界面的搜索、分页与删除确认，支持内存卡、放置绑定、蓝图和 Waila；无需编号接入点或 AE 通道。旧端口更新后需选择频道。说明见 [无线真空传送端口](docs/Wireless-Vacuum-Conveyors.md)。
