@@ -83,6 +83,7 @@ public final class FactoryTerminalGameProbe {
     private long savedReply;
     private ItemStack installed;
     private net.minecraft.item.Item noRecipeItem;
+    private net.minecraft.item.Item shapedResult,shapelessResult;
     private appeng.client.gui.implementations.GuiCraftConfirm planScreen;
     private int planWindow;
     private codechicken.nei.recipe.GuiCraftingRecipe importScreen;
@@ -97,6 +98,12 @@ public final class FactoryTerminalGameProbe {
     @Mod.EventHandler public void preInit(cpw.mods.fml.common.event.FMLPreInitializationEvent event) {
         noRecipeItem=new net.minecraft.item.Item().setUnlocalizedName("terminal_probe_no_recipe");
         cpw.mods.fml.common.registry.GameRegistry.registerItem(noRecipeItem,"no_recipe");
+        shapedResult=new net.minecraft.item.Item().setUnlocalizedName("terminal_probe_shaped");
+        shapelessResult=new net.minecraft.item.Item().setUnlocalizedName("terminal_probe_shapeless");
+        cpw.mods.fml.common.registry.GameRegistry.registerItem(shapedResult,"workbench_shaped");
+        cpw.mods.fml.common.registry.GameRegistry.registerItem(shapelessResult,"workbench_shapeless");
+        cpw.mods.fml.common.registry.GameRegistry.addRecipe(new net.minecraft.item.crafting.ShapedRecipes(3,3,workbenchGrid(false),new ItemStack(shapedResult,2)));
+        cpw.mods.fml.common.registry.GameRegistry.addRecipe(new net.minecraft.item.crafting.ShapelessRecipes(new ItemStack(shapelessResult,3),java.util.Arrays.asList(workbenchGrid(true)[0],workbenchGrid(true)[1])));
     }
 
     @Mod.EventHandler public void constructed(FMLConstructionEvent event) throws Exception {
@@ -157,14 +164,35 @@ public final class FactoryTerminalGameProbe {
                     for(codechicken.nei.recipe.GuiRecipeButton candidate:((codechicken.nei.recipe.NEIRecipeWidget)widget).getRecipeButtons())if(candidate instanceof codechicken.nei.recipe.GuiOverlayButton)button=(codechicken.nei.recipe.GuiOverlayButton)candidate;
                 require(button!=null,"Real NEI recipe widget creates its plus button with NEE installed");
                 require(button.firstGui==importTarget,"Actual NEI plus button retains the factory import target");
-                require(button.enabled && button.handlerRef.canFillCraftingGrid(importTarget),"Actual NEI plus-button validation accepts factory machine recipe: "+button.handleTooltip(new ArrayList<>()));
-                require(!button.requireShiftForOverlayRecipe(),"Factory machine import uses a single unmodified plus click");
+                require(button.enabled && button.handlerRef.canFillCraftingGrid(importTarget),"Actual NEI plus-button validation accepts factory recipe: "+button.handleTooltip(new ArrayList<>()));
+                require(!button.requireShiftForOverlayRecipe(),"Factory recipe import uses a single unmodified plus click");
                 button.mouseReleased(button.xPosition+1,button.yPosition+1);
                 require(mc.currentScreen==importTarget,"NEI plus click returns to its live factory source window");
                 importScreen=null;importTarget=null;clientRequest=null;return;
             }
             if(clientRequest!=null && clientRequest.getString("action").equals("importPlan") && mc.currentScreen instanceof appeng.client.gui.implementations.GuiCraftConfirm){
                 openImportScreen(mc);return;
+            }
+            if(clientRequest!=null && clientRequest.getString("action").equals("importWorkbench") && mc.currentScreen instanceof appeng.client.gui.implementations.GuiCraftConfirm){
+                planScreen=(appeng.client.gui.implementations.GuiCraftConfirm)mc.currentScreen;
+                if(mc.thePlayer.openContainer.windowId!=player.openContainer.windowId)return;
+                ItemStack result=new ItemStack(clientRequest.getBoolean("shapeless")?shapelessResult:shapedResult);
+                codechicken.nei.recipe.ShapedRecipeHandler workbench=clientRequest.getBoolean("shapeless")?new codechicken.nei.recipe.ShapelessRecipeHandler():new codechicken.nei.recipe.ShapedRecipeHandler();
+                workbench.loadCraftingRecipes(result);
+                require(workbench.numRecipes()>0,"Workbench fixture remains registered in the real NEI handler: "+result.getUnlocalizedName());
+                require(TerminalAccess.supports(((AEBaseContainer)planScreen.inventorySlots).getTarget()),"Workbench plan retains the native factory host: "+((AEBaseContainer)planScreen.inventorySlots).getTarget().getClass());
+                require((Integer)field(planScreen,"rows")>0,"Workbench plan has visible list rows");
+                @SuppressWarnings("unchecked") List<appeng.api.storage.data.IAEStack<?>> visible=(List<appeng.api.storage.data.IAEStack<?>>)field(planScreen,"filteredVisual");
+                visible.clear();visible.add(appeng.util.item.AEItemStack.create(result));
+                ((appeng.client.gui.widgets.GuiScrollbar)field(planScreen,"scrollbar")).setCurrentScroll(0);
+                click(mc,planScreen.getGuiLeft()+65,planScreen.getGuiTop()+30);
+                require(mc.currentScreen instanceof codechicken.nei.recipe.GuiCraftingRecipe,"Real plan item click opens its registered workbench recipe (screen="+mc.currentScreen.getClass()+", result="+result.getUnlocalizedName()+", mode="+field(planScreen,"displayMode")+")");
+                importScreen=(codechicken.nei.recipe.GuiCraftingRecipe)mc.currentScreen;importTarget=planScreen;importFrames=0;
+                return;
+            }
+            if(clientRequest!=null && clientRequest.getString("action").equals("importCrafting") && mc.currentScreen instanceof appeng.client.gui.implementations.GuiCraftConfirm){
+                ((TerminalContainer)mc.thePlayer.openContainer).factoryautomation$terminal().request.send(clientRequest);
+                clientRequest=null;return;
             }
             if(clientRequest!=null && mc.currentScreen instanceof TerminalScreen && mc.thePlayer.openContainer instanceof TerminalContainer){
                 TerminalSession session=((TerminalContainer)mc.thePlayer.openContainer).factoryautomation$terminal();
@@ -272,7 +300,7 @@ public final class FactoryTerminalGameProbe {
             if(world==null||world.playerEntities.isEmpty())return;
             player=(EntityPlayerMP)world.playerEntities.get(0);
             if(!built){build();built=true;return;}
-            if(phase<=74)player.setPositionAndUpdate(.5,82,.5);
+            if(phase<=87)player.setPositionAndUpdate(.5,82,.5);
             else {player.setPositionAndUpdate(-3,80,2.5);player.motionY=0;player.fallDistance=0;}
             if(!clientReady || clientRequest!=null || screenshot!=null)return;
             if(++ticks%50!=0)return;
@@ -309,6 +337,13 @@ public final class FactoryTerminalGameProbe {
                     installed=provider.getPatterns().getStackInSlot(0);
                     require(installed!=null&&decode(installed).getAEOutputs()[0].getStackSize()==baseOutput*6,"Edited amounts and multiplier both survive native encoding");
                     require(installed.getTagCompound().hasKey("faRecipe"),"Automatically installed pattern retains machine origin");
+                    if(Boolean.getBoolean("terminal.probe.workbenchOnly")){
+                        ItemStack wireless=new ItemStack(TerminalContent.wireless);wireless.setTagCompound(new NBTTagCompound());
+                        TerminalContent.wireless.setEncryptionKey(wireless,Long.toString(security.getSecurityKey()),"Workbench import fixture");
+                        TerminalContent.wireless.injectAEPower(wireless,1000000);
+                        player.inventory.currentItem=0;player.inventory.setInventorySlotContents(0,wireless);player.inventoryContainer.detectAndSendChanges();
+                        phase=75;break;
+                    }
                     NBTTagCompound again=action("send");again.setString("multiplier","2");clientRequest=again;break;
                 case 5:
                     require(session().state.get().getString("message").equals("terminal_pattern_existing"),"Duplicate send reuses installed pattern");
@@ -522,8 +557,35 @@ public final class FactoryTerminalGameProbe {
                     require(solidifierPattern!=null && decode(solidifierPattern).getAEInputs()[0].getStackSize()==288 && decode(solidifierPattern).getAEOutputs()[0].getStackSize()==2,"Duplicate solidifier pattern retains fluid input, output and multiplier without consuming its mold");
                     require(solidifierPattern.getTagCompound().getCompoundTag("faRecipe").getString("recipe").equals(solidifierFingerprint),"Encoded duplicate recipe preserves its server-verified origin");break;
                 case 75:
+                    TerminalPreferences.remember(player,TerminalMode.EXPANDED);openCraftPlan(false);break;
+                case 76:workbenchRequest(false);break;
+                case 77:
+                    verifyWorkbench(false,false);openCraftPlan(true);break;
+                case 78:workbenchRequest(true);break;
+                case 79:
+                    verifyWorkbench(true,true);openCraftPlan(false);break;
+                case 80:workbenchRequest(true);break;
+                case 81:
+                    verifyWorkbench(false,true);TerminalPreferences.remember(player,TerminalMode.EXPANDED);openCraftPlan(true);break;
+                case 82:workbenchRequest(false);break;
+                case 83:
+                    verifyWorkbench(true,false);openCraftPlan(false);break;
+                case 84: {
+                    NBTTagCompound invalid=action("importCrafting");invalid.setTag("inputs",new net.minecraft.nbt.NBTTagList());clientRequest=invalid;break;
+                }
+                case 85:
+                    require(player.openContainer instanceof appeng.container.implementations.ContainerCraftConfirm && player.openContainer.windowId==planWindow && session().state.get().getBoolean("error"),"Invalid workbench payload leaves the live plan open");
+                    NBTTagCompound impossible=action("importCrafting");net.minecraft.nbt.NBTTagList invalidGrid=new net.minecraft.nbt.NBTTagList();
+                    for(int i=0;i<9;i++)invalidGrid.appendTag(i==0?new ItemStack(noRecipeItem).writeToNBT(new NBTTagCompound()):new NBTTagCompound());
+                    impossible.setTag("inputs",invalidGrid);clientRequest=impossible;break;
+                case 86:
+                    require(player.openContainer instanceof appeng.container.implementations.ContainerCraftConfirm && player.openContainer.windowId==planWindow && session().state.get().getBoolean("error"),"Unregistered workbench recipe is rejected before replacing the plan");
+                    open(TerminalMode.PATTERN);break;
+                case 87:
+                    require(((ContainerPatternTerm)player.openContainer).getPatternTerminal().getAEInventoryByName(StorageName.CRAFTING_INPUT).getAEStackInSlot(0).getItemStackForNEI().getItem()==net.minecraft.init.Items.iron_ingot,"Rejected workbench requests preserve the previous pattern draft");break;
+                case 88:
                     player.closeScreen();player.setPositionAndUpdate(-3,80,2.5);clientRequest=action("world");break;
-                case 76:
+                case 89:
                     testRemoval();finish(null);break;
                 default:throw new AssertionError("Unexpected phase");
             }
@@ -537,6 +599,34 @@ public final class FactoryTerminalGameProbe {
         ArrayList<codechicken.nei.recipe.ICraftingHandler> handlers=new ArrayList<>();handlers.add(handler);
         java.lang.reflect.Constructor<codechicken.nei.recipe.GuiCraftingRecipe> constructor=codechicken.nei.recipe.GuiCraftingRecipe.class.getDeclaredConstructor(ArrayList.class);constructor.setAccessible(true);
         importScreen=constructor.newInstance(handlers);importFrames=0;mc.displayGuiScreen(importScreen);
+    }
+    private ItemStack[] workbenchGrid(boolean shapeless){
+        ItemStack[] grid=new ItemStack[9];grid[0]=new ItemStack(net.minecraft.init.Items.iron_ingot);
+        // GTNH removes some vanilla ingredient combinations during startup. Keep this fixture unique.
+        grid[shapeless?1:8]=new ItemStack(shapeless?noRecipeItem:net.minecraft.init.Items.stick);return grid;
+    }
+    private void workbenchRequest(boolean shapeless){
+        clientRequest=action("importWorkbench");clientRequest.setBoolean("shapeless",shapeless);
+    }
+    private void verifyWorkbench(boolean wireless,boolean shapeless){
+        require(player.openContainer.getClass()==ContainerPatternTerm.class && !session().state.get().getBoolean("error"),"Workbench import opens ordinary native pattern page even after expanded preference");
+        ContainerPatternTerm pattern=(ContainerPatternTerm)player.openContainer;IPatternTerminal terminal=pattern.getPatternTerminal();
+        require((TerminalAccess.wireless(pattern.getTarget())!=null)==wireless,"Workbench import preserves thin/wireless factory target");
+        require(pattern.isCraftingMode() && terminal.isCraftingRecipe(),"Workbench import enables native crafting mode");
+        require(!session().state.get().getCompoundTag("reference").hasKey("recipe"),"Workbench import clears previous machine origin");
+        ItemStack[] expectedGrid=workbenchGrid(shapeless);
+        for(int i=0;i<9;i++){
+            appeng.api.storage.data.IAEStack<?> actual=terminal.getAEInventoryByName(StorageName.CRAFTING_INPUT).getAEStackInSlot(i);
+            require(expectedGrid[i]==null?actual==null:actual!=null && actual.getStackSize()==1 && actual.getItemStackForNEI().getItem()==expectedGrid[i].getItem(),"Workbench shape, gaps and unit quantities preserved at slot "+i);
+        }
+        net.minecraft.inventory.IInventory patterns=terminal.getInventoryByName(StorageName.CRAFTING_PATTERN.getName());
+        patterns.setInventorySlotContents(1,null);patterns.setInventorySlotContents(0,IPatternTerminal.createBlankPattern().getItemStack());
+        pattern.encode();ItemStack encoded=patterns.getStackInSlot(1);
+        require(encoded!=null && decode(encoded).isCraftable(),"Imported workbench draft encodes as a real crafting pattern");
+        require(decode(encoded).getAEOutputs()[0].getItemStackForNEI().getItem()==(shapeless?shapelessResult:shapedResult) && decode(encoded).getAEOutputs()[0].getStackSize()==(shapeless?3:2),"Encoded workbench output is recalculated from the server recipe");
+        require(!encoded.getTagCompound().hasKey("faRecipe"),"Crafting pattern has no stale GT machine provenance");
+        patterns.setInventorySlotContents(1,null);
+        screenshot="20-workbench-"+(wireless?"wireless":"part")+(shapeless?"-shapeless":"-shaped");
     }
     private void findDuplicateSolidifier() throws Exception {
         ItemStack goal=gregtech.api.util.GTOreDictUnificator.get(gregtech.api.enums.OrePrefixes.stickLong,gregtech.api.enums.Materials.Tin,1);

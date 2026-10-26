@@ -13,6 +13,7 @@ import codechicken.nei.api.IOverlayHandler;
 import codechicken.nei.recipe.GuiRecipe;
 import codechicken.nei.recipe.IRecipeHandler;
 import codechicken.nei.recipe.RecipeHandlerRef;
+import dev.gtnh.factoryautomation.client.TerminalCraftingNei;
 import dev.gtnh.factoryautomation.client.TerminalNei;
 
 /** Resolve the same factory transfer for NEI's actual plus-button validation and execution. */
@@ -27,5 +28,7 @@ public abstract class MixinFactoryTerminalRecipeTransfer {
     private void factoryautomation$transfer(GuiContainer gui, CallbackInfoReturnable<IOverlayHandler> callback) {
         GuiContainer target = gui instanceof GuiRecipe<?>recipe ? recipe.firstGui : gui;
         if (target != null && TerminalNei.supports(target, handler)) callback.setReturnValue(new TerminalNei());
+        else if (target != null && TerminalCraftingNei.supports(target, handler))
+            callback.setReturnValue(new TerminalCraftingNei());
     }
 }

@@ -222,6 +222,9 @@ public final class TerminalSession {
                 case "clearReference":
                     clearReference();
                     return;
+                case "importCrafting":
+                    importCrafting(input);
+                    return;
                 case "send":
                     install(input, grid);
                     return;
@@ -267,6 +270,44 @@ public final class TerminalSession {
                 org.apache.commons.lang3.tuple.ImmutablePair.of(container.getTargetSlotIndex(), stack),
                 com.glodblock.github.util.UltraTerminalModes.VALUES[mode.ordinal()]);
         }
+    }
+
+    private void importCrafting(NBTTagCompound input) {
+        if (!(container instanceof ContainerCraftConfirm)) throw new PatternRecipe.Failure("invalid_request");
+        TerminalAccess.require(container, SecurityPermissions.BUILD, SecurityPermissions.EXTRACT);
+        NBTTagList inputs = input.getTagList("inputs", 10);
+        if (inputs.tagCount() != 9) throw new PatternRecipe.Failure("invalid_pattern");
+        ItemStack[] grid = new ItemStack[9];
+        for (int i = 0; i < grid.length; i++) {
+            NBTTagCompound item = inputs.getCompoundTagAt(i);
+            if (item.hasNoTags()) continue;
+            grid[i] = ItemStack.loadItemStackFromNBT(item);
+            if (grid[i] == null) throw new PatternRecipe.Failure("invalid_pattern");
+            grid[i].stackSize = 1;
+        }
+        // Resolve before closing the plan or touching its saved draft. The client supplies no trusted output.
+        PatternRecipe recipe = PatternRecipe.craftingGrid(grid, container.getPlayerInv().player.worldObj);
+        recipe.prepare(java.util.Collections.emptyList());
+        EntityPlayer player = container.getPlayerInv().player;
+        // Expanded pattern terminals only support processing recipes, even if they were the last page used.
+        switchMode(TerminalMode.PATTERN.ordinal());
+        if (!(player.openContainer instanceof ContainerPatternTerm pattern) || pattern instanceof ContainerPatternTermEx
+            || !(pattern instanceof TerminalContainer next)
+            || next.factoryautomation$terminal() == null) throw new PatternRecipe.Failure("terminal_unavailable");
+        TerminalAccess
+            .require(pattern, SecurityPermissions.CRAFT, SecurityPermissions.BUILD, SecurityPermissions.EXTRACT);
+        pattern.clear();
+        put(
+            pattern.getPatternTerminal()
+                .getAEInventoryByName(StorageName.CRAFTING_INPUT),
+            recipe.inputs);
+        pattern.setCraftingMode(true);
+        pattern.inputsSync.markDirty();
+        pattern.outputsSync.markDirty();
+        pattern.getPatternTerminal()
+            .saveAEStackInv();
+        next.factoryautomation$terminal()
+            .publish("", false);
     }
 
     private void importRecipe(NBTTagCompound input, IGrid grid) throws Exception {
