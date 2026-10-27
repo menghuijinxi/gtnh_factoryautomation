@@ -404,7 +404,74 @@ public class AutoPatternServiceTest {
     }
 
     @Test
-    public void terminalDraftCannotSendAnEmptyRecipeOrRemoveItsOriginalOutput() throws Exception {
+    public void terminalDraftCanOmitBucketOutputAndSendOnlyFluid() throws Exception {
+        ItemStack filledBucket = ToolBagTestItems.ordinary(1), bucket = ToolBagTestItems.ordinary(1);
+        FluidStack fluid = new FluidStack(FluidRegistry.WATER, 1000);
+        GTRecipe raw = nativeRecipe(new ItemStack[] { filledBucket }, new ItemStack[] { bucket }, new int[] { 10000 });
+        raw.mEnabled = true;
+        raw.mFluidOutputs = new FluidStack[] { fluid };
+        PatternRecipe recipe = registered(raw, bucket, null)
+            .withDraft(
+                new IAEStack<?>[] { AEItemStack.create(filledBucket) },
+                new IAEStack<?>[] { null, AEFluidStack.create(fluid), null })
+            .withMultiplier(64);
+        recipe.terminalReference = new NBTTagCompound();
+        recipe.terminalReference.setString("recipe", "bucket-draining-origin");
+        recipe.prepare(Collections.emptyList());
+        assertEquals(64, recipe.inputs[0].getStackSize());
+        assertEquals(1, recipe.outputs.length);
+        assertTrue(recipe.outputs[0] instanceof IAEFluidStack);
+        assertEquals(64000, recipe.outputs[0].getStackSize());
+        assertFalse(recipe.isGoal(recipe.outputs[0]));
+        ItemStack encoded = encodeNative(recipe);
+        assertEquals(
+            recipe.terminalReference,
+            encoded.getTagCompound()
+                .getCompoundTag("faRecipe"));
+        InventoryBasic inventory = new InventoryBasic("fluid-only bucket pattern", false, 1);
+        Payment payment = new Payment(2);
+        assertFalse(
+            AutoPatternService
+                .installPrepared(Collections.singletonList(target(inventory)), encoded, payment).existing);
+        assertTrue(
+            AutoPatternService
+                .installPrepared(Collections.singletonList(target(inventory)), encoded, payment).existing);
+        assertEquals(1, payment.blanks);
+        appeng.api.networking.crafting.ICraftingPatternDetails details = ((ICraftingPatternItem) inventory
+            .getStackInSlot(0)
+            .getItem()).getPatternForItem(inventory.getStackInSlot(0), null);
+        assertEquals(1, details.getAEOutputs().length);
+        assertTrue(details.getAEOutputs()[0] instanceof IAEFluidStack);
+        assertEquals(64000, details.getAEOutputs()[0].getStackSize());
+        assertEquals(1, raw.mOutputs.length);
+        assertEquals(1, bucket.stackSize);
+    }
+
+    @Test
+    public void terminalDraftCanRemoveSelectedItemOrFluidAndKeepAnotherGuaranteedOutput() throws Exception {
+        ItemStack input = ToolBagTestItems.ordinary(1), selected = ToolBagTestItems.ordinary(1),
+            other = ToolBagTestItems.ordinary(2);
+        FluidStack selectedFluid = new FluidStack(FluidRegistry.WATER, 1000),
+            otherFluid = new FluidStack(FluidRegistry.LAVA, 144);
+        GTRecipe raw = nativeRecipe(
+            new ItemStack[] { input },
+            new ItemStack[] { selected, other },
+            new int[] { 10000, 10000 });
+        raw.mEnabled = true;
+        raw.mFluidOutputs = new FluidStack[] { selectedFluid, otherFluid };
+        for (boolean fluidGoal : new boolean[] { false, true }) for (IAEStack<?> retained : new IAEStack<?>[] {
+            AEItemStack.create(other), AEFluidStack.create(otherFluid) }) {
+                PatternRecipe recipe = registered(raw, fluidGoal ? null : selected, fluidGoal ? selectedFluid : null)
+                    .withDraft(new IAEStack<?>[] { AEItemStack.create(input) }, new IAEStack<?>[] { retained });
+                recipe.prepare(Collections.emptyList());
+                assertEquals(1, recipe.outputs.length);
+                assertFalse(recipe.isGoal(recipe.outputs[0]));
+                encodeNative(recipe);
+            }
+    }
+
+    @Test
+    public void terminalDraftCannotSendAnEmptyRecipeOrOnlyUnrelatedOutputs() throws Exception {
         ItemStack input = ToolBagTestItems.ordinary(1), output = ToolBagTestItems.ordinary(1),
             other = ToolBagTestItems.ordinary(1);
         GTRecipe raw = nativeRecipe(new ItemStack[] { input }, new ItemStack[] { output }, new int[] { 10000 });
@@ -415,6 +482,39 @@ public class AutoPatternServiceTest {
         PatternRecipe empty = machine(raw, output)
             .withDraft(new IAEStack<?>[0], new IAEStack<?>[] { AEItemStack.create(output) });
         failure("recipe_output_changed", () -> empty.prepare(Collections.emptyList()));
+        PatternRecipe noOutputs = machine(raw, output)
+            .withDraft(new IAEStack<?>[] { AEItemStack.create(input) }, new IAEStack<?>[] { null });
+        failure("recipe_output_changed", () -> noOutputs.prepare(Collections.emptyList()));
+    }
+
+    @Test
+    public void terminalDraftCannotReplaceGuaranteedOutputWithProbabilisticOrDifferentTaggedOutput() throws Exception {
+        ItemStack input = ToolBagTestItems.ordinary(1), output = ToolBagTestItems.ordinary(1),
+            chance = ToolBagTestItems.ordinary(1);
+        output.setTagCompound(new NBTTagCompound());
+        output.getTagCompound()
+            .setString("variant", "original");
+        FluidStack fluid = new FluidStack(FluidRegistry.WATER, 1000);
+        fluid.tag = new NBTTagCompound();
+        fluid.tag.setString("variant", "original");
+        GTRecipe raw = nativeRecipe(
+            new ItemStack[] { input },
+            new ItemStack[] { output, chance },
+            new int[] { 10000, 1000 });
+        raw.mFluidOutputs = new FluidStack[] { fluid, new FluidStack(FluidRegistry.LAVA, 144) };
+        raw.mFluidOutputChances = new int[] { 10000, 1000 };
+        ItemStack changedItem = output.copy();
+        changedItem.getTagCompound()
+            .setString("variant", "changed");
+        FluidStack changedFluid = fluid.copy();
+        changedFluid.tag.setString("variant", "changed");
+        for (IAEStack<?> invalid : new IAEStack<?>[] { AEItemStack.create(chance),
+            AEFluidStack.create(raw.mFluidOutputs[1]), AEItemStack.create(changedItem),
+            AEFluidStack.create(changedFluid) }) {
+            PatternRecipe recipe = machine(raw, output)
+                .withDraft(new IAEStack<?>[] { AEItemStack.create(input) }, new IAEStack<?>[] { invalid });
+            failure("recipe_output_changed", () -> recipe.prepare(Collections.emptyList()));
+        }
     }
 
     static ItemStack encodeNative(PatternRecipe recipe) throws Exception {
@@ -437,7 +537,7 @@ public class AutoPatternServiceTest {
             assertFalse(details.isCraftable());
             assertEquals(recipe.inputs.length, details.getCondensedAEInputs().length);
             assertEquals(recipe.outputs.length, details.getCondensedAEOutputs().length);
-            assertTrue(recipe.isGoal(details.getAEOutputs()[0]));
+            assertEquals(recipe.outputs[0], details.getAEOutputs()[0]);
             assertEquals(recipe.outputs[0].getStackSize(), details.getAEOutputs()[0].getStackSize());
             return result;
         } finally {

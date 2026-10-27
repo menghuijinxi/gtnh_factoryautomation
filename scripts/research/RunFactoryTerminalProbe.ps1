@@ -1,4 +1,4 @@
-param([string]$ModVersion = '0.9.71-plan-crafting.1', [switch]$WorkbenchOnly)
+param([string]$ModVersion = '0.9.72-optional-outputs.1', [switch]$WorkbenchOnly, [switch]$OptionalOutputsOnly)
 $ErrorActionPreference = 'Stop'
 $probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $probePrism = 'D:/Game/PrismLauncher'
@@ -30,6 +30,7 @@ $probeArguments = $probeCommand.Split(' ', [StringSplitOptions]::RemoveEmptyEntr
 $probeArguments[$probeArguments.Length - 1] = 'com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread'
 $probeArguments = @('-Dterminal.probe.output=' + $probeOutput) + $probeArguments + @('--username','TerminalProbe','--uuid','00000000000000000000000000000073','--accessToken','0','--version','1.7.10','--gameDir',$probeGame,'--assetsDir',(Join-Path $probePrism 'assets'),'--assetIndex','1.7.10','--userProperties','{}','--userType','legacy','--tweakClass','cpw.mods.fml.common.launcher.FMLTweaker','--width','960','--height','540')
 if ($WorkbenchOnly) { $probeArguments = @('-Dterminal.probe.workbenchOnly=true') + $probeArguments }
+if ($OptionalOutputsOnly) { $probeArguments = @('-Dterminal.probe.optionalOutputsOnly=true') + $probeArguments }
 $probeBackup = Join-Path $probeOutput 'previous-mods'
 New-Item -ItemType Directory -Path $probeBackup -Force | Out-Null
 foreach ($probeOld in Get-ChildItem -LiteralPath $probeMods -Filter 'factoryautomation-*.jar') {

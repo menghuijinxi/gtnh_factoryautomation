@@ -206,7 +206,7 @@ public final class PatternRecipe {
             if (java.util.Arrays.stream(inputs)
                 .noneMatch(java.util.Objects::nonNull)
                 || java.util.Arrays.stream(outputs)
-                    .noneMatch(this::isGoal))
+                    .noneMatch(this::isCompletionOutput))
                 throw new Failure("recipe_output_changed");
         }
         if (kind == Kind.MACHINE && multiplier != 1) {
@@ -251,6 +251,28 @@ public final class PatternRecipe {
         return output instanceof IAEItemStack item && same(item.getItemStack(), goal)
             || output instanceof IAEFluidStack fluid && fluidGoal != null
                 && fluidGoal.isFluidEqual(fluid.getFluidStack());
+    }
+
+    /** Edited processing drafts may finish on any retained guaranteed native output, including fluids. */
+    public boolean isCompletionOutput(IAEStack<?> output) {
+        if (draftOutputs == null) return isGoal(output);
+        GTRecipe recipe = (GTRecipe) nativeRecipe;
+        if (output instanceof IAEItemStack item) {
+            for (int i = 0; i < recipe.mOutputs.length; i++) {
+                ItemStack expected = recipe.mOutputs[i];
+                if (expected != null && expected.stackSize > 0
+                    && recipe.getOutputChance(i) >= 10000
+                    && same(item.getItemStack(), expected)) return true;
+            }
+        } else if (output instanceof IAEFluidStack fluid) {
+            for (int i = 0; i < recipe.mFluidOutputs.length; i++) {
+                FluidStack expected = recipe.mFluidOutputs[i];
+                if (expected != null && expected.amount > 0
+                    && recipe.getFluidOutputChance(i) >= 10000
+                    && expected.isFluidEqual(fluid.getFluidStack())) return true;
+            }
+        }
+        return false;
     }
 
     public static final class Failure extends RuntimeException {

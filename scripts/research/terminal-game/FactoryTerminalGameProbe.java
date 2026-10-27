@@ -94,6 +94,9 @@ public final class FactoryTerminalGameProbe {
     private int sharedViewFrames;
     private final List<GTRecipe> solidifierDuplicates=new ArrayList<>();
     private String solidifierFingerprint;
+    private GTRecipe optionalOutputRecipe;
+    private int optionalOutputCase;
+    private long optionalOutputBlanks;
 
     @Mod.EventHandler public void preInit(cpw.mods.fml.common.event.FMLPreInitializationEvent event) {
         noRecipeItem=new net.minecraft.item.Item().setUnlocalizedName("terminal_probe_no_recipe");
@@ -300,7 +303,7 @@ public final class FactoryTerminalGameProbe {
             if(world==null||world.playerEntities.isEmpty())return;
             player=(EntityPlayerMP)world.playerEntities.get(0);
             if(!built){build();built=true;return;}
-            if(phase<=87)player.setPositionAndUpdate(.5,82,.5);
+            if(phase<=87 || phase>=100)player.setPositionAndUpdate(.5,82,.5);
             else {player.setPositionAndUpdate(-3,80,2.5);player.motionY=0;player.fallDistance=0;}
             if(!clientReady || clientRequest!=null || screenshot!=null)return;
             if(++ticks%50!=0)return;
@@ -311,6 +314,7 @@ public final class FactoryTerminalGameProbe {
                     require(tile.available(player),"Block connects to powered native AE network using one channel");
                     for(TerminalMode mode:TerminalMode.values())require(tile.terminal(mode).getActionableNode()==tile.getGridNode(),"Factory page uses the single mounted terminal network node: "+mode);
                     tile.getProxy().getStorage().getItemInventory().injectItems(IPatternTerminal.createBlankPattern().setStackSize(8),Actionable.MODULATE,new appeng.api.networking.security.PlayerSource(player,tile));
+                    if(Boolean.getBoolean("terminal.probe.optionalOutputsOnly")){prepareOptionalOutputFixture();phase=100;break;}
                     open(TerminalMode.CRAFTING);screenshot="01-block-crafting";break;
                 case 1:
                     require(player.openContainer instanceof appeng.container.implementations.ContainerCraftingTerm,"Native crafting terminal opens");
@@ -587,14 +591,52 @@ public final class FactoryTerminalGameProbe {
                     player.closeScreen();player.setPositionAndUpdate(-3,80,2.5);clientRequest=action("world");break;
                 case 89:
                     testRemoval();finish(null);break;
+                case 100:openOptionalOutputPattern();break;
+                case 101: {
+                    NBTTagCompound tag=RecipeReference.of(RecipeMaps.cannerRecipes,optionalOutputRecipe);tag.setString("action","import");clientRequest=tag;break;
+                }
+                case 102: {
+                    require(!session().state.get().getBoolean("error"),"Bucket draining recipe imports into "+optionalOutputLabel());
+                    appeng.tile.inventory.IAEStackInventory out=((ContainerPatternTerm)player.openContainer).getPatternTerminal().getAEInventoryByName(StorageName.CRAFTING_OUTPUT);
+                    require(out.getAEStackInSlot(0) instanceof appeng.api.storage.data.IAEItemStack && out.getAEStackInSlot(1) instanceof appeng.api.storage.data.IAEFluidStack,"Native import initially includes both bucket and fluid");
+                    out.putAEStackInSlot(0,null);saveOptionalOutputDraft();
+                    optionalOutputBlanks=blankCount();sendOptionalOutput();break;
+                }
+                case 103: {
+                    require(session().state.get().getString("message").equals("terminal_pattern_sent"),"Removing bucket output allows automatic send: "+optionalOutputLabel()+" (state="+session().state.get()+")");
+                    installed=provider.getPatterns().getStackInSlot(0).copy();
+                    ICraftingPatternDetails details=decode(installed);
+                    require(!details.isCraftable() && details.getAEOutputs().length==1 && details.getAEOutputs()[0] instanceof appeng.api.storage.data.IAEFluidStack,"Installed native processing pattern contains only the retained fluid");
+                    require(details.getAEOutputs()[0].getStackSize()==64000 && ((appeng.api.storage.data.IAEFluidStack)details.getAEOutputs()[0]).getFluidStack().isFluidEqual(new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.WATER,1000)),"Retained fluid preserves its identity and 64x quantity");
+                    require(details.getCondensedAEInputs().length==1 && details.getCondensedAEInputs()[0].getStackSize()==64 && details.getCondensedAEInputs()[0].getItemStackForNEI().getItem()==net.minecraft.init.Items.water_bucket,"Filled bucket input is preserved and scaled to 64");
+                    require(installed.getTagCompound().getCompoundTag("faRecipe").getString("recipe").equals(RecipeReference.fingerprint(optionalOutputRecipe)),"Omitting an output preserves server-verified canner provenance");
+                    require(blankCount()==optionalOutputBlanks-1,"Successful send consumes exactly one blank pattern");
+                    screenshot="21-optional-outputs-"+optionalOutputLabel();sendOptionalOutput();break;
+                }
+                case 104: {
+                    require(session().state.get().getString("message").equals("terminal_pattern_existing") && blankCount()==optionalOutputBlanks-1,"Repeating the same fluid-only send reuses its installed pattern");
+                    appeng.tile.inventory.IAEStackInventory out=((ContainerPatternTerm)player.openContainer).getPatternTerminal().getAEInventoryByName(StorageName.CRAFTING_OUTPUT);
+                    for(int i=0;i<out.getSizeInventory();i++)out.putAEStackInSlot(i,null);
+                    saveOptionalOutputDraft();sendOptionalOutput();break;
+                }
+                case 105: {
+                    verifyOptionalOutputRejected("Empty output draft");
+                    ((ContainerPatternTerm)player.openContainer).getPatternTerminal().getAEInventoryByName(StorageName.CRAFTING_OUTPUT).putAEStackInSlot(0,appeng.util.item.AEItemStack.create(new ItemStack(noRecipeItem)));
+                    saveOptionalOutputDraft();sendOptionalOutput();break;
+                }
+                case 106:
+                    verifyOptionalOutputRejected("Unrelated output draft");
+                    require(((ContainerPatternTerm)player.openContainer).getPatternTerminal().getAEInventoryByName(StorageName.CRAFTING_OUTPUT).getAEStackInSlot(0).getItemStackForNEI().getItem()==noRecipeItem,"Rejected send retains the editable draft");
+                    if(++optionalOutputCase<4){openOptionalOutputPattern();phase=101;}else finish(null);break;
                 default:throw new AssertionError("Unexpected phase");
             }
         }catch(Throwable failure){finish(failure);}
     }
     private void openImportScreen(Minecraft mc) throws Exception {
         boolean duplicate=clientRequest.getString("action").equals("importDuplicate");
-        gregtech.nei.GTNEIDefaultHandler handler=new gregtech.nei.GTNEIDefaultHandler((duplicate?RecipeMaps.fluidSolidifierRecipes:RecipeMaps.maceratorRecipes).getDefaultRecipeCategory());
-        handler.arecipes.add(handler.new CachedDefaultRecipe(duplicate?solidifierDuplicates.get((phase-69)/2):recipe));
+        boolean optional=clientRequest.getString("map").equals(RecipeMaps.cannerRecipes.unlocalizedName);
+        gregtech.nei.GTNEIDefaultHandler handler=new gregtech.nei.GTNEIDefaultHandler((duplicate?RecipeMaps.fluidSolidifierRecipes:optional?RecipeMaps.cannerRecipes:RecipeMaps.maceratorRecipes).getDefaultRecipeCategory());
+        handler.arecipes.add(handler.new CachedDefaultRecipe(duplicate?solidifierDuplicates.get((phase-69)/2):optional?optionalOutputRecipe:recipe));
         importTarget=(net.minecraft.client.gui.inventory.GuiContainer)mc.currentScreen;
         ArrayList<codechicken.nei.recipe.ICraftingHandler> handlers=new ArrayList<>();handlers.add(handler);
         java.lang.reflect.Constructor<codechicken.nei.recipe.GuiCraftingRecipe> constructor=codechicken.nei.recipe.GuiCraftingRecipe.class.getDeclaredConstructor(ArrayList.class);constructor.setAccessible(true);
@@ -604,6 +646,41 @@ public final class FactoryTerminalGameProbe {
         ItemStack[] grid=new ItemStack[9];grid[0]=new ItemStack(net.minecraft.init.Items.iron_ingot);
         // GTNH removes some vanilla ingredient combinations during startup. Keep this fixture unique.
         grid[shapeless?1:8]=new ItemStack(shapeless?noRecipeItem:net.minecraft.init.Items.stick);return grid;
+    }
+    private void prepareOptionalOutputFixture(){
+        optionalOutputRecipe=gregtech.api.enums.GTValues.RA.stdBuilder().itemInputs(new ItemStack(net.minecraft.init.Items.water_bucket)).itemOutputs(new ItemStack(net.minecraft.init.Items.bucket)).fluidOutputs(new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.WATER,1000)).duration(16).eut(1).nbtSensitive().noBuffer().addTo(RecipeMaps.cannerRecipes).iterator().next();
+        world.setBlockToAir(0,80,1);world.setBlock(0,80,1,com.glodblock.github.loader.ItemAndBlockHolder.INTERFACE,0,3);
+        provider=(IInterfaceViewable)world.getTileEntity(0,80,1);((IGridProxyable)provider).getProxy().setOwner(player);
+        int machineId=-1;
+        for(int i=1;i<GregTechAPI.METATILEENTITIES.length;i++)if(GregTechAPI.METATILEENTITIES[i] instanceof MTEBasicMachine){
+            MTEBasicMachine machine=(MTEBasicMachine)GregTechAPI.METATILEENTITIES[i];
+            if(machine.getRecipeMap()==RecipeMaps.cannerRecipes && machine.mTier==5){machineId=i;break;}
+        }
+        require(machineId>0,"Pinned registered fluid canner available");
+        world.setBlockToAir(0,80,2);world.setBlock(0,80,2,GregTechAPI.sBlockMachines,0,3);
+        BaseMetaTileEntity gt=(BaseMetaTileEntity)world.getTileEntity(0,80,2);gt.setInitialValuesAsNBT(null,(short)machineId);gt.setFrontFacing(ForgeDirection.SOUTH);gt.setOwnerUuid(player.getUniqueID());
+        ItemStack wireless=new ItemStack(TerminalContent.wireless);wireless.setTagCompound(new NBTTagCompound());
+        TerminalContent.wireless.setEncryptionKey(wireless,Long.toString(security.getSecurityKey()),"Optional output fixture");TerminalContent.wireless.injectAEPower(wireless,1000000);
+        player.inventory.currentItem=0;player.inventory.setInventorySlotContents(0,wireless);player.inventoryContainer.detectAndSendChanges();
+    }
+    private String optionalOutputLabel(){return (optionalOutputCase<2?"part":"wireless")+(optionalOutputCase%2==0?"-pattern":"-expanded");}
+    private void openOptionalOutputPattern(){
+        for(int i=0;i<provider.numSlots();i++)provider.getPatterns().setInventorySlotContents(i,null);
+        player.closeScreen();TerminalMode mode=optionalOutputCase%2==0?TerminalMode.PATTERN:TerminalMode.EXPANDED;
+        TerminalPreferences.remember(player,mode);
+        if(optionalOutputCase<2)open(mode);else TerminalContent.wireless.onItemRightClick(player.inventory.getCurrentItem(),world,player);
+        require(player.openContainer.getClass()==mode.gui.getContainerClass(),"Optional output scenario opens "+optionalOutputLabel());
+    }
+    private void saveOptionalOutputDraft(){
+        ContainerPatternTerm pattern=(ContainerPatternTerm)player.openContainer;pattern.getPatternTerminal().saveAEStackInv();pattern.outputsSync.markDirty();
+    }
+    private long blankCount() throws appeng.me.GridAccessException {
+        appeng.api.storage.data.IAEItemStack blank=tile.getProxy().getStorage().getItemInventory().getStorageList().findPrecise(IPatternTerminal.createBlankPattern());return blank==null?0:blank.getStackSize();
+    }
+    private void sendOptionalOutput(){clientRequest=action("send");clientRequest.setString("multiplier","64");}
+    private void verifyOptionalOutputRejected(String kind) throws appeng.me.GridAccessException {
+        require(session().state.get().getBoolean("error") && session().state.get().getString("message").equals("recipe_output_changed"),kind+" is rejected: "+optionalOutputLabel());
+        require(blankCount()==optionalOutputBlanks-1 && ItemStack.areItemStacksEqual(installed,provider.getPatterns().getStackInSlot(0)),"Rejected send preserves blanks and installed pattern");
     }
     private void workbenchRequest(boolean shapeless){
         clientRequest=action("importWorkbench");clientRequest.setBoolean("shapeless",shapeless);
