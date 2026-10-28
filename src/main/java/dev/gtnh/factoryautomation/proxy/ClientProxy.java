@@ -27,6 +27,11 @@ import dev.gtnh.factoryautomation.upgrade.GregTechUpgradeDetector;
 @SideOnly(Side.CLIENT)
 public final class ClientProxy extends CommonProxy {
 
+    @Override
+    public Object createMonitorScreen() {
+        return new dev.gtnh.factoryautomation.monitor.GuiMonitor();
+    }
+
     private TargetPreviewOverlay preview;
     private dev.gtnh.factoryautomation.client.ToolBagClient toolBags;
     private boolean initializationFailed;

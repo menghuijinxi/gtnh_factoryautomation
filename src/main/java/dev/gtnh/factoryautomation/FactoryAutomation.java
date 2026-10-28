@@ -58,10 +58,13 @@ public final class FactoryAutomation {
     public static dev.gtnh.factoryautomation.item.StorageDiagnosticItem storageDiagnostic;
     public static dev.gtnh.factoryautomation.item.MachineBlueprintItem blueprintTool;
     public static dev.gtnh.factoryautomation.machineweb.MachineWebItem machineWebCover;
+    public static dev.gtnh.factoryautomation.monitor.MonitorItem machineMonitor;
+    public static dev.gtnh.factoryautomation.monitor.MonitorBlock machineMonitorBlock;
     private UpgradeService upgrades;
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        dev.gtnh.factoryautomation.monitor.MonitorNetwork.init();
         PreviewNetwork.init();
         dev.gtnh.factoryautomation.network.WebAccountNetwork.init();
         dev.gtnh.factoryautomation.network.WebPresentationNetwork.init();
@@ -86,6 +89,13 @@ public final class FactoryAutomation {
         GameRegistry.registerItem(storageDiagnostic, "storage_diagnostic");
         machineWebCover = new dev.gtnh.factoryautomation.machineweb.MachineWebItem();
         GameRegistry.registerItem(machineWebCover, "machine_web_cover");
+        machineMonitor = new dev.gtnh.factoryautomation.monitor.MonitorItem();
+        GameRegistry.registerItem(machineMonitor, "machine_monitor");
+        machineMonitorBlock = new dev.gtnh.factoryautomation.monitor.MonitorBlock();
+        GameRegistry.registerBlock(machineMonitorBlock, "machine_monitor_block");
+        GameRegistry.registerTileEntity(
+            dev.gtnh.factoryautomation.monitor.TileMonitor.class,
+            "factoryautomation:machine_monitor_block");
         NetworkRegistry.INSTANCE.registerGuiHandler(this, new UpgradeGuiHandler());
     }
 
@@ -95,6 +105,15 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        dev.gtnh.factoryautomation.monitor.MonitorRuntime.init();
+        GameRegistry.addShapelessRecipe(new ItemStack(machineMonitorBlock), machineMonitor);
+        GameRegistry.addShapelessRecipe(new ItemStack(machineMonitor), machineMonitorBlock);
+        GameRegistry.addShapelessRecipe(
+            new ItemStack(machineMonitor),
+            Items.comparator,
+            Items.ender_pearl,
+            Items.redstone,
+            Items.iron_ingot);
         WirelessContent.init();
         dev.gtnh.factoryautomation.vacuum.WirelessVacuumContent.init();
         dev.gtnh.factoryautomation.assembly.AssemblyContent.init();
@@ -171,6 +190,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        dev.gtnh.factoryautomation.monitor.MonitorRuntime.start();
         dev.gtnh.factoryautomation.ae.diagnostic.TransferObservations.clear();
         dev.gtnh.factoryautomation.ae.web.WebContent.call("start", null, null);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();
@@ -197,6 +217,7 @@ public final class FactoryAutomation {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        dev.gtnh.factoryautomation.monitor.MonitorRuntime.stop();
         dev.gtnh.factoryautomation.ae.diagnostic.TransferObservations.clear();
         dev.gtnh.factoryautomation.ae.web.WebContent.call("stop", null, null);
         dev.gtnh.factoryautomation.network.WebAccountNetwork.clear();

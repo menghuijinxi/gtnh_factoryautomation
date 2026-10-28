@@ -1,6 +1,6 @@
 # 团队材料生产、消耗与库存统计：可行性调研
 
-调研日期：2026-10-15。状态：仅调研，等待用户确认，未实现统计 Hook、存储和界面。
+调研日期：2026-10-15。状态：2026-10-21 首版 GT 加工 Hook、分钟账本和原生界面已实现，已接入链路通过游戏验收；库存及其他模组路径尚未完成。实施与验证见[机器监控与材料统计实施清单](Machine-Monitor-and-Production-Implementation-Plan.md)，使用与实际覆盖范围见[首版说明](Machine-Monitor-First-Version.md)。
 
 目标基线：GTNH 2.9.0-RC-1、GT 5.09.54.183，以及本地实例已安装的 AE2 rv3-beta-1073-GTNH、EnderIO 2.10.46、IC2 2.2.828、ServerUtilities 2.4.13。
 

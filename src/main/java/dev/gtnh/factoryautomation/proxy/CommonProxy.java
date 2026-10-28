@@ -5,6 +5,10 @@ import dev.gtnh.factoryautomation.upgrade.BlockPos;
 
 public class CommonProxy {
 
+    public Object createMonitorScreen() {
+        return null;
+    }
+
     public Object createStorageDiagnosticScreen(BlockPos origin) {
         return null;
     }

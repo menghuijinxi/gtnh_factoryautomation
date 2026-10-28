@@ -13,6 +13,14 @@ public final class UpgradeGuiHandler implements IGuiHandler {
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
         if (!(player instanceof EntityPlayerMP)) return null;
+        if (id == dev.gtnh.factoryautomation.monitor.MonitorBlock.GUI && world.blockExists(x, y, z)
+            && world.getTileEntity(x, y, z) instanceof dev.gtnh.factoryautomation.monitor.TileMonitor tile
+            && tile.canUse(player))
+            return new dev.gtnh.factoryautomation.monitor.MonitorContainer((EntityPlayerMP) player, tile);
+        if (id == dev.gtnh.factoryautomation.monitor.MonitorItem.GUI && player.getHeldItem() != null
+            && player.getHeldItem()
+                .getItem() == FactoryAutomation.machineMonitor)
+            return new dev.gtnh.factoryautomation.monitor.MonitorContainer((EntityPlayerMP) player);
         if (id == dev.gtnh.factoryautomation.item.StorageDiagnosticItem.GUI && player.getHeldItem() != null
             && player.getHeldItem()
                 .getItem() == FactoryAutomation.storageDiagnostic
@@ -49,6 +57,9 @@ public final class UpgradeGuiHandler implements IGuiHandler {
 
     @Override
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
+        if (id == dev.gtnh.factoryautomation.monitor.MonitorItem.GUI
+            || id == dev.gtnh.factoryautomation.monitor.MonitorBlock.GUI)
+            return FactoryAutomation.proxy.createMonitorScreen();
         if (id == dev.gtnh.factoryautomation.item.StorageDiagnosticItem.GUI)
             return FactoryAutomation.proxy.createStorageDiagnosticScreen(new BlockPos(x, y, z));
         if (id == dev.gtnh.factoryautomation.blueprint.BlueprintCrafting.CONFIRM_GUI)

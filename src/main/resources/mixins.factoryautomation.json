@@ -4,7 +4,7 @@
   "package": "dev.gtnh.factoryautomation.mixin",
   "refmap": "mixins.factoryautomation.refmap.json",
   "compatibilityLevel": "JAVA_8",
-  "mixins": ["MixinToolBagContainer"],
-  "client": [],
+  "mixins": ["MixinToolBagContainer", "MixinMonitorChunk"],
+  "client": ["MixinMonitorPause"],
   "server": []
 }

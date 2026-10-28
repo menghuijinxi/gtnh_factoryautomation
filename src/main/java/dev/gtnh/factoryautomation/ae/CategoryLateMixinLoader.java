@@ -21,12 +21,22 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
     @Override
     public List<String> getMixins(Set<String> loadedMods) {
         List<String> mixins = new ArrayList<>();
+        if (loadedMods.contains("serverutilities")) mixins.add("MixinMonitorTeam");
         if (loadedMods.contains("blockrenderer6343") && FMLCommonHandler.instance()
             .getSide()
             .isClient()) mixins.add("MixinBlueprintNei");
         if (loadedMods.contains("gregtech")) {
             mixins.add("MixinNanochipInputRouting");
             mixins.add("MixinVacuumPhysicalConnections");
+            mixins.add("MixinMonitorBasicMachine");
+            mixins.add("MixinMonitorSteamMachine");
+            mixins.add("MixinMonitorTile");
+            mixins.add("MixinMonitorMultiblock");
+            mixins.add("MixinMonitorRecipe");
+            mixins.add("MixinMonitorLockedRecipe");
+            mixins.add("MixinMonitorItemEjection");
+            mixins.add("MixinMonitorFluidEjection");
+            mixins.add("MixinMonitorMEInput");
             mixins.add("MixinBlueprintStructureCapture");
             mixins.add("AccessorAssemblyPatternBuffer");
             mixins.add("AccessorAssemblyPatternSlot");

@@ -1,0 +1,33 @@
+allprojects {
+    afterEvaluate { p ->
+        def probe = sourceSets.create('monitorGame') {
+            java.srcDir('scripts/research/monitor-game')
+            compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        }
+        configurations[probe.annotationProcessorConfigurationName].extendsFrom(configurations.annotationProcessor)
+        tasks.named(probe.compileJavaTaskName, JavaCompile) {
+            javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of(17)) })
+            options.release.set(8)
+            options.encoding = 'UTF-8'
+        }
+        def dev = tasks.register('monitorGameDevJar', Jar) {
+            from(probe.output)
+            archiveFileName.set('machine-monitor-probe-dev.jar')
+        }
+        def reobfType = tasks.named('reobfJar').get().class.superclass
+        tasks.register('monitorGameJar', reobfType) {
+            def base = tasks.named('reobfJar')
+            setInputJarFromTask(dev)
+            archiveFileName.set('machine-monitor-probe.jar')
+            mcVersion.set(base.flatMap { it.mcVersion })
+            srg.set(base.flatMap { it.srg })
+            fieldCsv.set(base.flatMap { it.fieldCsv })
+            methodCsv.set(base.flatMap { it.methodCsv })
+            exceptorCfg.set(base.flatMap { it.exceptorCfg })
+            recompMcJar.set(base.flatMap { it.recompMcJar })
+            extraSrgEntries.set(base.flatMap { it.extraSrgEntries })
+            extraSrgFiles.from(base.map { it.extraSrgFiles })
+            referenceClasspath.from(probe.compileClasspath, probe.output)
+        }
+    }
+}

@@ -14,6 +14,12 @@ apply(from = "ae-chinese-numbers/build.gradle")
 // Pure Java protocol code is identical in both existing mods; it has no game-side dependencies.
 sourceSets.main.get().java.srcDir("web-account-common/src/main/java")
 
+tasks.named<ProcessResources>("processResources") {
+    from("port-probe/src/main/resources") {
+        include("webaccount/pinyin.tsv", "webaccount/TinyPinyin-LICENSE.txt", "webaccount/TinyPinyin-NOTICE.txt")
+    }
+}
+
 tasks.withType<Test>().configureEach {
     useJUnit()
     javaLauncher.set(javaToolchains.launcherFor {
