@@ -1,7 +1,10 @@
 package dev.gtnh.factoryautomation.assembly;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,6 +23,9 @@ import appeng.util.item.AEFluidStack;
 import appeng.util.item.AEItemStack;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessBinding;
 import dev.gtnh.factoryautomation.ae.wireless.WirelessHatch;
+import dev.gtnh.factoryautomation.ae.wireless.WirelessRuntime;
+import dev.gtnh.factoryautomation.mixin.AccessorAssemblyLine;
+import ggfab.mte.MTEAdvAssLine;
 import gregtech.api.util.GTRecipe.RecipeAssemblyLine;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 
@@ -27,6 +33,7 @@ import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 public final class AssemblyRuntime {
 
     private static final Set<AssemblyDispatchController> masters = new LinkedHashSet<>();
+    private static final Map<UUID, WeakReference<MTEAdvAssLine>> lines = new HashMap<>();
 
     private AssemblyRuntime() {}
 
@@ -36,6 +43,12 @@ public final class AssemblyRuntime {
 
     public static void clear() {
         masters.clear();
+        lines.clear();
+    }
+
+    public static void track(UUID identity, MTEAdvAssLine line) {
+        WeakReference<MTEAdvAssLine> previous = lines.get(identity);
+        if (previous == null || previous.get() != line) lines.put(identity, new WeakReference<>(line));
     }
 
     public static boolean online(Object endpoint) {
@@ -96,7 +109,12 @@ public final class AssemblyRuntime {
                     if (slot == null || !AssemblyPlan.matches(recipe, slot.getPatternDetails())) continue;
                     ItemStack[] items = slot.getItemInputs();
                     FluidStack[] fluids = slot.getFluidInputs();
-                    int parallel = AssemblyPlan.maximum(recipe, items, fluids, maximum);
+                    // Keep enough shared material to fill existing live pipelines before admitting another line.
+                    // This is a scheduling budget only: material remains in the original pattern cache.
+                    int spare = spareCapacity(bus, line, source, i, recipe, data.ledger);
+                    int available = AssemblyPlan
+                        .maximum(recipe, items, fluids, (int) Math.min(Integer.MAX_VALUE, (long) maximum + spare));
+                    int parallel = Math.min(maximum, Math.max(0, available - spare));
                     if (parallel <= 0) continue;
                     AssemblyPlan plan = AssemblyPlan.create(recipe, items, fluids, parallel);
                     AssemblyLedger.Ticket ticket = new AssemblyLedger.Ticket(
@@ -119,6 +137,47 @@ public final class AssemblyRuntime {
             }
         }
         return null;
+    }
+
+    private static int spareCapacity(AssemblyInputBus bus, UUID requester, AssemblyPatternInput source, int slot,
+        RecipeAssemblyLine recipe, AssemblyLedger ledger) {
+        Map<UUID, Long> owned = new HashMap<>();
+        Map<UUID, Integer> running = new HashMap<>();
+        for (AssemblyLedger.Ticket ticket : ledger.tickets()) {
+            if (!ticket.source.equals(source.identity()) || !ticket.pattern.equals(source.revision(slot))
+                || ticket.recipeHash != recipe.getPersistentHash()) continue;
+            owned.merge(ticket.line, (long) ticket.parallel, Long::sum);
+            if (ticket.started()) running.put(ticket.line, ticket.parallel);
+        }
+        // A running line may replenish its own pipeline immediately.
+        if (running.containsKey(requester)) return 0;
+        long spare = 0;
+        for (UUID identity : running.keySet()) {
+            WeakReference<MTEAdvAssLine> reference = lines.get(identity);
+            MTEAdvAssLine line = reference == null ? null : reference.get();
+            if (line == null) {
+                lines.remove(identity);
+                continue;
+            }
+            if (!(line.getBaseMetaTileEntity() instanceof net.minecraft.tileentity.TileEntity tile)
+                || !WirelessRuntime.loaded(tile)
+                || line.getBaseMetaTileEntity()
+                    .getMetaTileEntity() != line
+                || !line.getBaseMetaTileEntity()
+                    .isAllowedToWork())
+                continue;
+            AccessorAssemblyLine nativeLine = (AccessorAssemblyLine) line;
+            if (nativeLine.factoryautomation$currentRecipe() == null || nativeLine.factoryautomation$currentRecipe()
+                .getPersistentHash() != recipe.getPersistentHash()
+                || nativeLine.factoryautomation$stuck()
+                || !((AssemblyLineAccess) line).factoryautomation$assemblyState()
+                    .connected(line)
+                || line.mInputBusses.isEmpty()
+                || !sameNetwork(bus, line.mInputBusses.get(0))) continue;
+            long capacity = (long) nativeLine.factoryautomation$currentParallel() * recipe.mInputs.length;
+            spare += Math.max(0, capacity - owned.get(identity));
+        }
+        return (int) Math.min(Integer.MAX_VALUE, spare);
     }
 
     /** A failed recipe probe returns custody to the still-installed pattern, keeping its AE job supplied. */

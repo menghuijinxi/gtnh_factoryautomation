@@ -14,4 +14,7 @@ public interface AccessorAssemblyLine {
 
     @Accessor("currentRecipeParallel")
     int factoryautomation$currentParallel();
+
+    @Accessor("stuck")
+    boolean factoryautomation$stuck();
 }

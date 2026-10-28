@@ -1,5 +1,5 @@
 param([string]$ModVersion = '0.9.41-assembly.1', [switch]$Early, [switch]$PreferCanonicalMclib, [switch]$StandardLine,
-    [switch]$Production, [int]$Lines = 32, [int]$Crafts = 16, [string]$Recipe = 'Energy_Cluster', [switch]$Cpu, [switch]$Batch, [switch]$RemovalAudit, [switch]$AllRemovalAudit, [switch]$QuantumBlueprintAudit, [switch]$WirelessMultiWorldAudit, [switch]$WirelessConservationAudit, [switch]$WirelessBlueprintAudit)
+    [switch]$Production, [int]$Lines = 32, [int]$Crafts = 16, [string]$Recipe = 'Energy_Cluster', [switch]$Cpu, [switch]$Batch, [switch]$RemovalAudit, [switch]$AllRemovalAudit, [switch]$QuantumBlueprintAudit, [switch]$WirelessMultiWorldAudit, [switch]$WirelessConservationAudit, [switch]$WirelessBlueprintAudit, [switch]$DistributionAudit, [int]$DistributionStart = 0, [switch]$DistributionRegression, [switch]$ConcentrationAudit)
 $ErrorActionPreference = 'Stop'
 $probeRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $probePrism = 'D:/Game/PrismLauncher'
@@ -18,6 +18,18 @@ New-Item -ItemType Directory -Path $probeClasses -Force | Out-Null
 $probeTestedProduct = Join-Path $probeOutput ('tested-' + [IO.Path]::GetFileName($probeProduct))
 Copy-Item -LiteralPath $probeProduct -Destination $probeTestedProduct
 Get-FileHash -LiteralPath $probeTestedProduct -Algorithm SHA256 | Format-List Algorithm,Hash | Out-String | Set-Content (Join-Path $probeOutput 'tested-product-sha256.txt')
+$probeSources = Join-Path $probeOutput 'audit-sources'
+New-Item -ItemType Directory -Path $probeSources -Force | Out-Null
+foreach ($probeSource in @(
+    'scripts/research/RunAssemblyDispatchProbe.ps1',
+    'scripts/research/assembly-production.init.gradle',
+    'scripts/research/assembly-production/AssemblyProductionProbe.java',
+    'scripts/research/assembly-production/AssemblyDistributionAudit.java',
+    'src/main/java/dev/gtnh/factoryautomation/assembly/AssemblyLineState.java',
+    'src/main/java/dev/gtnh/factoryautomation/assembly/AssemblyRuntime.java',
+    'src/main/java/dev/gtnh/factoryautomation/mixin/AccessorAssemblyLine.java',
+    'src/main/java/dev/gtnh/factoryautomation/mixin/MixinAssemblyLineDispatch.java'
+)) { Copy-Item -LiteralPath (Join-Path $probeRoot $probeSource) -Destination $probeSources }
 $probeJar = Join-Path $probeOutput 'assembly-dispatch-probe.jar'
 if ($Production) {
     $probeBuiltJar = Join-Path $probeRoot 'build/libs/assembly-production-probe.jar'
@@ -64,6 +76,21 @@ if ($WirelessConservationAudit) {
 if ($WirelessBlueprintAudit) {
     if (-not $Production) { throw 'Wireless blueprint audit requires the production probe' }
     $probeArguments = @('-Dassembly.probe.wirelessBlueprintAudit=true') + $probeArguments
+}
+if ($DistributionAudit) {
+    $probeExpectedLines = if ($ConcentrationAudit) { 32 } else { 2 }
+    if (-not $Production -or -not $Cpu -or $StandardLine -or $Lines -ne $probeExpectedLines) {
+        throw "Distribution audit requires -Production -Cpu -Lines $probeExpectedLines and advanced assembly lines"
+    }
+    $probeArguments = @('-Dassembly.probe.distributionAudit=true', "-Dassembly.probe.distributionStart=$DistributionStart") + $probeArguments
+}
+if ($ConcentrationAudit) {
+    if (-not $DistributionAudit) { throw 'Concentration audit requires -DistributionAudit' }
+    $probeArguments = @('-Dassembly.probe.concentrationAudit=true') + $probeArguments
+}
+if ($DistributionRegression) {
+    if (-not $DistributionAudit) { throw 'Distribution regression requires -DistributionAudit' }
+    $probeArguments = @('-Dassembly.probe.distributionRegression=true') + $probeArguments
 }
 $probeBackup = Join-Path $probeOutput 'previous-mods'
 New-Item -ItemType Directory -Path $probeBackup -Force | Out-Null

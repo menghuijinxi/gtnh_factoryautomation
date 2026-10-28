@@ -53,10 +53,18 @@ public abstract class MixinAssemblyLineDispatch implements AssemblyLineAccess {
     }
 
     @Inject(method = "checkProcessing", at = @At("RETURN"))
-    private void factoryautomation$releaseFailed(CallbackInfoReturnable<CheckRecipeResult> callback) {
+    private void factoryautomation$releaseProbe(CallbackInfoReturnable<CheckRecipeResult> callback) {
         MTEAdvAssLine self = factoryautomation$self();
-        if (factoryautomation$dispatch.managed(self) && !callback.getReturnValue()
-            .wasSuccessful() && factoryautomation$dispatch.connected(self))
+        if (factoryautomation$dispatch.managed(self) && factoryautomation$dispatch.connected(self))
+            factoryautomation$dispatch.releasePending(self);
+    }
+
+    @Inject(method = "onRunningTick", at = @At("RETURN"))
+    private void factoryautomation$releaseUnused(ItemStack stack, CallbackInfoReturnable<Boolean> callback) {
+        MTEAdvAssLine self = factoryautomation$self();
+        // Includes partial probes that cannot fill the running parallel and old saved split reservations.
+        // Disconnection still preserves waiting material until its original source can be reached again.
+        if (factoryautomation$dispatch.managed(self) && factoryautomation$dispatch.connected(self))
             factoryautomation$dispatch.releasePending(self);
     }
 
@@ -103,6 +111,7 @@ public abstract class MixinAssemblyLineDispatch implements AssemblyLineAccess {
     @Inject(method = "onRunningTick", at = @At("HEAD"), cancellable = true)
     private void factoryautomation$stopOffline(ItemStack stack, CallbackInfoReturnable<Boolean> callback) {
         MTEAdvAssLine self = factoryautomation$self();
+        factoryautomation$dispatch.track(self);
         if (factoryautomation$dispatch.managed(self) && !factoryautomation$dispatch.connected(self)) {
             boolean enabled = self.getBaseMetaTileEntity() != null && self.getBaseMetaTileEntity()
                 .isAllowedToWork();
@@ -131,5 +140,6 @@ public abstract class MixinAssemblyLineDispatch implements AssemblyLineAccess {
     @Inject(method = "loadNBTData", at = @At("TAIL"))
     private void factoryautomation$load(NBTTagCompound tag, CallbackInfo callback) {
         factoryautomation$dispatch.load(tag);
+        factoryautomation$dispatch.track(factoryautomation$self());
     }
 }

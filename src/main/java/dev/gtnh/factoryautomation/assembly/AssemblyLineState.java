@@ -21,6 +21,10 @@ public final class AssemblyLineState {
     private UUID pending;
     private UUID batchMaster;
 
+    public void track(MTEAdvAssLine line) {
+        AssemblyRuntime.track(identity, line);
+    }
+
     public boolean managed(MTEMultiBlockBase line) {
         return pending != null || batchMaster != null
             || Arrays.stream(stages)
@@ -48,6 +52,7 @@ public final class AssemblyLineState {
 
     public int ensure(MTEAdvAssLine line, RecipeAssemblyLine recipe, int requested, long voltage, long eut,
         int maxBatch) {
+        track(line);
         return ensure(line, recipe, requested, () -> {
             if (voltage < recipe.mEUt || eut < (long) recipe.mEUt * recipe.mInputs.length) return 0;
             OverclockCalculator calculator = new OverclockCalculator().setRecipeEUt(recipe.mEUt)
@@ -144,8 +149,12 @@ public final class AssemblyLineState {
         } else ticket = stages[stage - 1] == null ? null : data.ledger.get(stages[stage - 1]);
         if (ticket == null || ticket.parallel != parallel || !ticket.consume(stage)) return false;
         stages[stage] = ticket.id;
-        if (stage == 0) pending = null;
-        else stages[stage - 1] = null;
+        if (stage == 0) {
+            pending = null;
+            // Native OC/batch rounding can launch fewer recipes than the probe reserved. Only the started
+            // batch belongs to this line; return all unstarted capacity to its original shared pattern cache.
+            releasePending(line);
+        } else stages[stage - 1] = null;
         data.markDirty();
         dirty(line);
         return true;
@@ -163,11 +172,14 @@ public final class AssemblyLineState {
     public void releasePending(MTEMultiBlockBase line) {
         if (line.getBaseMetaTileEntity() == null) return;
         AssemblyDispatchData data = AssemblyDispatchData.get();
+        boolean changed = pending != null;
         for (AssemblyLedger.Ticket ticket : data.ledger.tickets())
-            if (ticket.line.equals(identity) && !ticket.started()) AssemblyRuntime.restoreCache(ticket);
+            if (ticket.line.equals(identity) && !ticket.started()) changed |= AssemblyRuntime.restoreCache(ticket);
         pending = null;
-        data.markDirty();
-        dirty(line);
+        if (changed) {
+            data.markDirty();
+            dirty(line);
+        }
     }
 
     public void abort(MTEMultiBlockBase line) {

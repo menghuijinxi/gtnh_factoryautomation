@@ -1,5 +1,9 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.74-assembly-concentration.1`：无线装配调度优先补满已开工机器的实际流水容量，剩余材料超过容量时再启用空闲机器，避免少量订单分散到几十台。同时保留未开工余料共享归还和原生超频、并行、批处理。说明与 32 台接入验证见 [集中加工游戏测试](docs/Assembly-Dispatch-Concentration-Game-Test.md)。
+
+`0.9.73-assembly-distribution.1`：修复进阶装配线批处理时大量预留未开工材料、导致其他装配线空等的问题。原生确认开工后，超出实际批次的材料立即回到同一样板共享缓存；运行检查也会释放未用预留，兼容旧存档的等待材料。保留原生超频、同批并行与批处理计算。说明与验证见 [分料游戏测试](docs/Assembly-Dispatch-Distribution-Game-Test.md)。
+
 `0.9.72-optional-outputs.1`：工厂终端的加工样板可删除不需要的产物，例如倒桶配方中的空桶，以避免 AE 循环配方。保留原配方中至少一种确定产物即可自动发送，支持只保留流体；倍数沿用当前草稿。说明见 [ME 工厂终端](docs/AE-Factory-Terminal.md)。
 
 `0.9.71-plan-crafting.1`：修复从工厂终端下单计划进入 NEI 后，工作台配方“＋”按钮提示合成栏大小不匹配的问题。点击后打开普通样板页，由服务端验证九宫格并恢复原生合成模式，支持薄片和无线终端。说明见 [ME 工厂终端](docs/AE-Factory-Terminal.md)。

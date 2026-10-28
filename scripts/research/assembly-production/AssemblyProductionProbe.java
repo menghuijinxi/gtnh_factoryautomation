@@ -117,6 +117,8 @@ public final class AssemblyProductionProbe {
         ? new WirelessConservationAudit(this::log) : null;
     private final WirelessBlueprintAudit wirelessBlueprintAudit = Boolean.getBoolean("assembly.probe.wirelessBlueprintAudit")
         ? new WirelessBlueprintAudit(this::log) : null;
+    private final AssemblyDistributionAudit distributionAudit = Boolean.getBoolean("assembly.probe.distributionAudit")
+        ? new AssemblyDistributionAudit(this::log) : null;
 
     @Mod.EventHandler public void constructed(FMLConstructionEvent event) throws Exception {
         // Work around an equal-version library selection conflict only in this disposable process.
@@ -163,6 +165,10 @@ public final class AssemblyProductionProbe {
             world = DimensionManager.getWorld(0);
             if (world == null) return;
             ticks++;
+            if (distributionAudit != null) {
+                if (distributionAudit.tick(world, this)) finish(null);
+                return;
+            }
             if (wirelessBlueprintAudit != null) {
                 if (wirelessBlueprintAudit.tick(world, this)) finish(null);
                 return;
