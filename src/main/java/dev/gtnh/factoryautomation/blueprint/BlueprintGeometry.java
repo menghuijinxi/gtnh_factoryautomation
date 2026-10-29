@@ -11,6 +11,8 @@ public final class BlueprintGeometry {
     public static final int MAX_CELLS = 262144;
     public static final int MAX_EDGE = 512;
     public static final int PREVIEW_DISTANCE = 4;
+    private static final BlockPos[] DIRECTIONS = { new BlockPos(0, -1, 0), new BlockPos(0, 1, 0),
+        new BlockPos(0, 0, -1), new BlockPos(0, 0, 1), new BlockPos(-1, 0, 0), new BlockPos(1, 0, 0) };
 
     private BlueprintGeometry() {}
 
@@ -34,16 +36,7 @@ public final class BlueprintGeometry {
     }
 
     public static BlockPos rotate(BlockPos p, int turns) {
-        switch (Math.floorMod(turns, 4)) {
-            case 1:
-                return new BlockPos(-p.z, p.y, p.x);
-            case 2:
-                return new BlockPos(-p.x, p.y, -p.z);
-            case 3:
-                return new BlockPos(p.z, p.y, -p.x);
-            default:
-                return p;
-        }
+        return BlueprintRotation.rotate(p, turns);
     }
 
     public static BlockPos place(BlockPos relative, BlockPos origin, int turns) {
@@ -51,7 +44,7 @@ public final class BlueprintGeometry {
         return new BlockPos(origin.x + p.x, origin.y + p.y, origin.z + p.z);
     }
 
-    /** Rotate block centers around the footprint center, with deterministic snapping to the block grid. */
+    /** Rotate block centers around the saved center, with deterministic snapping to the block grid. */
     public static BlockPos rotate(BlockPos p, BlockPos centerTwice, int turns) {
         BlockPos rotated = rotate(p, turns);
         BlockPos rotatedCenter = rotate(centerTwice, turns);
@@ -59,7 +52,7 @@ public final class BlueprintGeometry {
         // calculate it from the saved coordinates every time, so four turns never accumulate rounding drift.
         return new BlockPos(
             rotated.x + Math.floorDiv(centerTwice.x - rotatedCenter.x, 2),
-            rotated.y,
+            rotated.y + Math.floorDiv(centerTwice.y - rotatedCenter.y, 2),
             rotated.z + Math.floorDiv(centerTwice.z - rotatedCenter.z, 2));
     }
 
@@ -69,10 +62,9 @@ public final class BlueprintGeometry {
     }
 
     public static int facing(int side, int turns) {
-        int[] sides = { 2, 5, 3, 4 };
-        for (int i = 0; i < sides.length; i++) {
-            if (sides[i] == side) return sides[Math.floorMod(i + turns, 4)];
-        }
+        if (side < 0 || side >= DIRECTIONS.length) return side;
+        BlockPos rotated = rotate(DIRECTIONS[side], turns);
+        for (int i = 0; i < DIRECTIONS.length; i++) if (rotated.equals(DIRECTIONS[i])) return i;
         return side;
     }
 

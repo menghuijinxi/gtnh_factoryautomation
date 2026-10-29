@@ -455,8 +455,7 @@ public final class BlueprintClient {
             cell = dev.gtnh.factoryautomation.blueprint.BlueprintState.rotated(source, rotation);
             this.relative = relative;
             NBTTagCompound config = cell.settings.getCompoundTag("config");
-            for (String key : new String[] { "mFacing", "mMainFacing" }) if (config.hasKey(key))
-                config.setByte(key, (byte) BlueprintGeometry.facing(config.getByte(key), rotation));
+            dev.gtnh.factoryautomation.blueprint.BlueprintRotation.rotateConfig(config, rotation);
             faces = cell.air() ? null
                 : textures
                     .computeIfAbsent(BlueprintGhostTextures.key(cell), key -> BlueprintGhostTextures.create(cell));

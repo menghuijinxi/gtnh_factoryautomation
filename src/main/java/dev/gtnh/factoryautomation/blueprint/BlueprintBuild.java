@@ -154,11 +154,12 @@ final class BlueprintBuild {
             NBTTagCompound selected = useWanted ? entry : old;
             if (selected == null) continue;
             coverItems.appendTag(selected.copy());
-            int savedSide = useWanted ? BlueprintGeometry.facing(side, -rotation) : side;
+            int inverse = BlueprintRotation.inverse(rotation);
+            int savedSide = useWanted ? BlueprintGeometry.facing(side, inverse) : side;
             NBTTagCompound state = find((useWanted ? wanted : existing).getTagList("covers", 10), "s", savedSide);
             if (state != null) {
                 state = (NBTTagCompound) state.copy();
-                state.setByte("s", (byte) BlueprintGeometry.facing(side, -rotation));
+                state.setByte("s", (byte) BlueprintGeometry.facing(side, inverse));
                 covers.appendTag(state);
             }
         }

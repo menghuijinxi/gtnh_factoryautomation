@@ -1893,6 +1893,33 @@ public class BlueprintPlacementTest {
             fixture.player.rotationYaw += 30;
             assertEquals(origin, BlueprintTool.anchor(fixture.player, tool, data, rotation));
         }
+        BlueprintTool.save(tool, data);
+        for (var facing : com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.VALUES) {
+            field(MTEEnhancedMultiBlockBase.class, "mExtendedFacing").set(machine, facing);
+            NBTTagCompound spatial = BlueprintTool.tag(tool);
+            spatial.setInteger("rotation", 0);
+            BlueprintTool.write(tool, spatial);
+            int rotation = BlueprintTool.projectionRotation(fixture.player, tool, data);
+            assertEquals(
+                facing.getDirection()
+                    .ordinal(),
+                BlueprintGeometry.facing(data.frontFacing, rotation));
+            BlockPos origin = BlueprintTool.anchor(fixture.player, tool, data, rotation);
+            assertEquals(hit, data.place(relative, origin, rotation));
+            assertTrue(BlueprintTool.toggleFixed(fixture.player, tool));
+            assertEquals(rotation, BlueprintTool.projectionRotation(fixture.player, tool, data));
+            assertEquals(origin, BlueprintTool.anchor(fixture.player, tool, data, rotation));
+            assertFalse(BlueprintTool.toggleFixed(fixture.player, tool));
+            BlueprintTool.toggleRotationFollow(fixture.player, tool);
+            assertEquals(rotation, BlueprintTool.projectionRotation(fixture.player, tool, data));
+            assertEquals(origin, BlueprintTool.anchor(fixture.player, tool, data, rotation));
+            BlueprintTool.adjust(tool, 7);
+            assertEquals(
+                BlueprintRotation.turn(rotation, 1),
+                BlueprintTool.projectionRotation(fixture.player, tool, data));
+            BlueprintTool.adjust(tool, 8);
+            BlueprintTool.toggleRotationFollow(fixture.player, tool);
+        }
         NBTTagCompound disabled = BlueprintTool.tag(tool);
         disabled.setBoolean("disableFocus", true);
         BlueprintTool.write(tool, disabled);
@@ -1991,6 +2018,62 @@ public class BlueprintPlacementTest {
         assertEquals(91, BlueprintTool.anchor(fixture.player, tool).y + data.rotatedMinimum(0).y);
         fixture.world.ground = null;
         assertEquals(base, BlueprintTool.anchor(fixture.player, tool));
+    }
+
+    @Test
+    public void spatialPlacementKeepsPaidAndRetainedCoverDataOnTheirActualSide() throws Exception {
+        Fixture fixture = new Fixture();
+        ItemStack wantedItem = ToolBagTestItems.ordinary(1), retainedItem = ToolBagTestItems.ordinary(1);
+        BlockPos at = new BlockPos(0, 64, 0);
+        for (int index = 0; index < BlueprintRotation.COUNT; index++)
+            for (boolean paid : new boolean[] { true, false }) {
+                int rotation = BlueprintRotation.at(index), savedSide = 2;
+                int worldSide = BlueprintGeometry.facing(savedSide, rotation);
+                BlueprintPlan plan = new BlueprintPlan(
+                    fixture.player,
+                    data(new BlueprintData.Cell(new BlockPos(0, 0, 0), "minecraft:air", 0, null, new NBTTagCompound())),
+                    at,
+                    rotation);
+                NBTTagCompound wanted = new NBTTagCompound(), existing = new NBTTagCompound();
+                for (NBTTagCompound settings : new NBTTagCompound[] { wanted, existing }) {
+                    boolean desired = settings == wanted;
+                    net.minecraft.nbt.NBTTagList items = new net.minecraft.nbt.NBTTagList(),
+                        covers = new net.minecraft.nbt.NBTTagList();
+                    NBTTagCompound item = BlueprintState.writeItem(desired ? wantedItem : retainedItem);
+                    item.setInteger("side", worldSide);
+                    items.appendTag(item);
+                    NBTTagCompound cover = new NBTTagCompound();
+                    cover.setByte("s", (byte) (desired ? savedSide : worldSide));
+                    cover.setInteger("fixtureData", desired ? 123 : 456);
+                    covers.appendTag(cover);
+                    settings.setTag("coverItems", items);
+                    settings.setTag("covers", covers);
+                }
+                BlueprintData.Cell block = cell(casing, 0);
+                plan.changes.add(
+                    new BlueprintPlan.Change(
+                        at,
+                        new BlueprintData.Cell(block.relative, block.block, block.meta, block.material, wanted),
+                        new BlueprintData.Cell(block.relative, block.block, block.meta, block.material, existing),
+                        true));
+                plan.bill.add(wantedItem, 1);
+                plan.bill.entries.get(0).available = paid ? 1 : 0;
+                BlueprintBuild build = new BlueprintBuild(plan);
+                NBTTagCompound result = build.changes.get(0).target.settings;
+                NBTTagCompound cover = result.getTagList("covers", 10)
+                    .getCompoundTagAt(0);
+                assertEquals(
+                    1,
+                    result.getTagList("covers", 10)
+                        .tagCount());
+                assertEquals(worldSide, BlueprintGeometry.facing(cover.getByte("s"), rotation));
+                assertEquals(paid ? 123 : 456, cover.getInteger("fixtureData"));
+                assertEquals(
+                    worldSide,
+                    result.getTagList("coverItems", 10)
+                        .getCompoundTagAt(0)
+                        .getInteger("side"));
+            }
     }
 
     @Test

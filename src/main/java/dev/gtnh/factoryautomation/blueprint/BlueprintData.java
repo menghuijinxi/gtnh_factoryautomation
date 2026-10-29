@@ -30,8 +30,9 @@ public final class BlueprintData {
     public final int frontFacing;
     public final BlockPos horizontalCenterTwice;
     public final Cell controller;
-    private final BlockPos[] minimum = new BlockPos[4];
-    private final BlockPos[] maximum = new BlockPos[4];
+    private final BlockPos centerTwice;
+    private final BlockPos[] minimum = new BlockPos[BlueprintRotation.COUNT];
+    private final BlockPos[] maximum = new BlockPos[BlueprintRotation.COUNT];
     private final Map<BlockPos, Cell> positions = new LinkedHashMap<>();
 
     public BlueprintData(String name, List<Cell> cells) {
@@ -80,30 +81,39 @@ public final class BlueprintData {
         this.cells = Collections.unmodifiableList(new ArrayList<>(cells));
         controller = findController(cells, machineCapture);
         horizontalCenterTwice = new BlockPos(minX + maxX, 0, minZ + maxZ);
-        // Quarter-turns only exchange/negate axes, so two opposite corners determine the exact bounds.
-        // Cache all four once; following the player must not rescan a large blueprint every frame.
-        for (int turns = 0; turns < 4; turns++) {
+        centerTwice = new BlockPos(minX + maxX, minY + maxY, minZ + maxZ);
+        // Native frames only exchange/negate axes, so two opposite corners determine the exact bounds.
+        // Cache every transform once; following the player must not rescan a large blueprint every frame.
+        for (int index = 0; index < BlueprintRotation.COUNT; index++) {
+            int turns = BlueprintRotation.at(index);
             BlockPos first = rotatedPosition(new BlockPos(minX, minY, minZ), turns);
             BlockPos last = rotatedPosition(new BlockPos(maxX, maxY, maxZ), turns);
-            minimum[turns] = new BlockPos(Math.min(first.x, last.x), minY, Math.min(first.z, last.z));
-            maximum[turns] = new BlockPos(Math.max(first.x, last.x), maxY, Math.max(first.z, last.z));
+            minimum[index] = new BlockPos(
+                Math.min(first.x, last.x),
+                Math.min(first.y, last.y),
+                Math.min(first.z, last.z));
+            maximum[index] = new BlockPos(
+                Math.max(first.x, last.x),
+                Math.max(first.y, last.y),
+                Math.max(first.z, last.z));
         }
     }
 
     public BlockPos rotatedMinimum(int turns) {
-        return minimum[Math.floorMod(turns, 4)];
+        return minimum[BlueprintRotation.index(turns)];
     }
 
     public BlockPos rotatedMaximum(int turns) {
-        return maximum[Math.floorMod(turns, 4)];
+        return maximum[BlueprintRotation.index(turns)];
     }
 
     public BlockPos rotatedPosition(BlockPos relative, int turns) {
-        return BlueprintGeometry.rotate(relative, horizontalCenterTwice, turns);
+        return BlueprintGeometry.rotate(relative, centerTwice, turns);
     }
 
     public BlockPos place(BlockPos relative, BlockPos origin, int turns) {
-        return BlueprintGeometry.place(relative, origin, turns, horizontalCenterTwice);
+        BlockPos p = rotatedPosition(relative, turns);
+        return new BlockPos(origin.x + p.x, origin.y + p.y, origin.z + p.z);
     }
 
     public Cell cellAt(BlockPos relative) {

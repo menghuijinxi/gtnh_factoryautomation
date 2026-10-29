@@ -368,7 +368,11 @@ public final class BlueprintState {
             int[] directions = { 5, 4, 3, 2 };
             int side = BlueprintGeometry.facing(directions[meta & 3], turns);
             for (int i = 0; i < directions.length; i++) if (directions[i] == side) meta = (meta & 4) | i;
-        } else if (block instanceof BlockDirectional) meta = (meta & ~3) | Math.floorMod((meta & 3) + turns, 4);
+        } else if (block instanceof BlockDirectional) {
+            int[] directions = { 3, 4, 2, 5 };
+            int side = BlueprintGeometry.facing(directions[meta & 3], turns);
+            for (int i = 0; i < directions.length; i++) if (directions[i] == side) meta = (meta & ~3) | i;
+        }
         NBTTagCompound settings = (NBTTagCompound) source.settings.copy();
         if (BlueprintParts.isMultipart(settings)) settings = BlueprintParts.rotate(settings, turns);
         NBTTagList covers = settings.getTagList("coverItems", 10);
@@ -415,8 +419,7 @@ public final class BlueprintState {
             NBTTagCompound state = full(base);
             NBTTagCompound config = (NBTTagCompound) settings.getCompoundTag("config")
                 .copy();
-            rotateFacing(config, "mFacing", turns);
-            rotateFacing(config, "mMainFacing", turns);
+            BlueprintRotation.rotateConfig(config, turns);
             merge(config, state);
             NBTTagList covers = (NBTTagList) settings.getTagList("covers", 10)
                 .copy();
@@ -586,10 +589,6 @@ public final class BlueprintState {
             .uploadSettings(SettingsFrom.MEMORY_CARD, settings.getCompoundTag("copied"));
         else if (tile instanceof AEBaseTile ae)
             ae.uploadSettings(SettingsFrom.MEMORY_CARD, settings.getCompoundTag("copied"));
-    }
-
-    private static void rotateFacing(NBTTagCompound tag, String key, int turns) {
-        if (tag.hasKey(key)) tag.setByte(key, (byte) BlueprintGeometry.facing(tag.getByte(key), turns));
     }
 
     public static void merge(NBTTagCompound source, NBTTagCompound target) {

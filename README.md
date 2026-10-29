@@ -1,5 +1,7 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.76-blueprint-vertical.1`：修复蓝图仪吸附朝上、朝下控制器时结构未随之旋转的问题，预览、确认和放置统一使用原生空间朝向，同时处理控制器旋转、翻转、部件面向与面板位置。说明见 [蓝图六向放置修复](docs/Blueprint-Vertical-Placement-Fix.md)。
+
 `0.9.75-field-coils.1`：补齐 GoodGenerator 力场约束线圈 T1～T4 的升级与降级，直接读取原机器结构的线圈列表和等级接口，支持跨方块连锁替换、生存整组选料及旧线圈回收。说明见 [力场约束线圈升降级](docs/Field-Restriction-Coil-Upgrades.md)。
 
 `0.9.74-assembly-concentration.1`：无线装配调度优先补满已开工机器的实际流水容量，剩余材料超过容量时再启用空闲机器，避免少量订单分散到几十台。同时保留未开工余料共享归还和原生超频、并行、批处理。说明与 32 台接入验证见 [集中加工游戏测试](docs/Assembly-Dispatch-Concentration-Game-Test.md)。

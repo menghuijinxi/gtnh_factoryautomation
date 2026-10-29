@@ -94,7 +94,7 @@ public final class ContainerBlueprint extends Container {
     }
 
     public void lockProjectionRotation(int rotation) {
-        projectionRotation = Math.floorMod(rotation, 4);
+        projectionRotation = dev.gtnh.factoryautomation.blueprint.BlueprintRotation.normalize(rotation);
         refresh();
     }
 

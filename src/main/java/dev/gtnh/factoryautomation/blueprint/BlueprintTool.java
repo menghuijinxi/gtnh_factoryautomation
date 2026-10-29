@@ -68,7 +68,7 @@ public final class BlueprintTool {
         if (enabled) {
             BlueprintData data = read(stack);
             int turns = data == null ? 0 : projectionRotation(player, stack, data);
-            tag.setInteger(prefix + "StaticRotation", Math.floorMod(turns - rotation(stack), 4));
+            tag.setInteger(prefix + "StaticRotation", BlueprintRotation.turn(turns, -rotation(stack)));
             if (data != null) {
                 BlockPos position = anchor(player, stack, data, turns);
                 int axes = movementAxes(player);
@@ -177,7 +177,7 @@ public final class BlueprintTool {
             return false;
         }
         if (data == null) return false;
-        int turns = Math.floorMod(tag.getInteger(prefix + "StaticRotation") + rotation(stack), 4);
+        int turns = BlueprintRotation.turn(tag.getInteger(prefix + "StaticRotation"), rotation(stack));
         BlockPos position = BlueprintGeometry.inFront(
             player.posX,
             (int) Math.floor(player.boundingBox.minY),
@@ -383,22 +383,21 @@ public final class BlueprintTool {
     }
 
     public static int projectionRotation(EntityPlayer player, ItemStack stack, BlueprintData data) {
-        if (fixed(player, stack)) return Math.floorMod(tag(stack).getInteger("fixedRotation") + rotation(stack), 4);
-        if (!followsRotation(stack)) return Math.floorMod(
-            tag(stack).getInteger((regionMode(stack) ? "region" : "machine") + "StaticRotation") + rotation(stack),
-            4);
+        if (fixed(player, stack))
+            return BlueprintRotation.turn(tag(stack).getInteger("fixedRotation"), rotation(stack));
+        if (!followsRotation(stack)) return BlueprintRotation.turn(
+            tag(stack).getInteger((regionMode(stack) ? "region" : "machine") + "StaticRotation"),
+            rotation(stack));
         MovingObjectPosition hit = focusedController(player, stack, data);
         if (hit != null) {
             BaseMetaTileEntity base = (BaseMetaTileEntity) player.worldObj
                 .getTileEntity(hit.blockX, hit.blockY, hit.blockZ);
-            int facing = base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine
+            var source = BlueprintRotation
+                .alignment(data.controller.settings.getCompoundTag("config"), data.frontFacing);
+            var target = base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine
                 ? machine.getExtendedFacing()
-                    .getDirection()
-                    .ordinal()
-                : base.getFrontFacing()
-                    .ordinal();
-            for (int turns = 0; turns < 4; turns++) if (BlueprintGeometry.facing(data.frontFacing, turns) == facing)
-                return Math.floorMod(turns + rotation(stack), 4);
+                : com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.of(base.getFrontFacing());
+            return BlueprintRotation.turn(BlueprintRotation.between(source, target), rotation(stack));
         }
         return BlueprintGeometry.rotationTowardPlayer(data.frontFacing, player.rotationYaw, rotation(stack));
     }
