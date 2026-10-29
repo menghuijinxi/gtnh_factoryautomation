@@ -38,6 +38,7 @@
 | GoodGenerator 电子单元机械方块 | 普通电子单元与精密电子单元 Mk-I～Mk-IV | 跨 Block 共用投影登记等级链，沿用跨级库存选料、连锁和免材料创造规则，详见[适配说明](Precise-Assembler-Casing-Upgrades.md) |
 | KekzTech TFFT 存储单元 | 原 `Field.VALUES` 的 T1～T10 等级链 | 外层机械方块不参与；控制器重检后按原规则重算容量与耗电，详见[适配说明](Muffler-and-TFFT-Upgrades.md) |
 | GoodGenerator 源质扩散单元 | 新手、学徒、大师、宗师四级双向链 | 读取原 `ItemRefer` 物品等级，沿用整组跨级选料；原机器仍要求扩散单元等级一致，详见[适配说明](Essentia-Cell-Upgrades.md) |
+| GoodGenerator 力场约束线圈 | T1～T4 四级跨 Block 双向链 | 读取原机器 `getAllFieldCoilTiers()` 和 `fieldCoilTierConverter()`，沿用连锁与整组跨级选料，详见[适配说明](Field-Restriction-Coil-Upgrades.md) |
 | 完整 GlassTier 登记玻璃 | 按可用材料选择目标结构等级，自动使用同级替代品 | 同级混合材料可合计，不同等级不能合计；专用结构及防护属性仍需核对 |
 | CropsNH 工业农场分级组件 | 苗床、环境增强、成长加速、肥料、高级收获及超频成长加速组件 | 读取实际结构变体和等级接口；每种组件独立成系列；农场长度与组件等级仍须满足原结构规则，详见[适配说明](CropsNH-Tiered-Components.md) |
 | `MTEBasicMachineWithRecipe` 标准基础机器 | 同实现类、同配方与已验证内部系列 | 清空后迁移已核对设置 |

@@ -80,6 +80,7 @@ public final class GregTechUpgradeDetector {
         PreciseAssemblerUpgradeAdapter.append(entries, targets);
         TFFTUpgradeAdapter.append(entries, targets);
         EssentiaCellUpgradeAdapter.append(entries, targets);
+        FieldRestrictionCoilUpgradeAdapter.append(entries, targets);
 
         for (Pair<Block, Integer> casing : CasingTier.getCasingList()) {
             Integer tier = CasingTier.getCasingBlockTier(casing.getLeft(), casing.getRight());

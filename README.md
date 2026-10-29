@@ -1,5 +1,7 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.75-field-coils.1`：补齐 GoodGenerator 力场约束线圈 T1～T4 的升级与降级，直接读取原机器结构的线圈列表和等级接口，支持跨方块连锁替换、生存整组选料及旧线圈回收。说明见 [力场约束线圈升降级](docs/Field-Restriction-Coil-Upgrades.md)。
+
 `0.9.74-assembly-concentration.1`：无线装配调度优先补满已开工机器的实际流水容量，剩余材料超过容量时再启用空闲机器，避免少量订单分散到几十台。同时保留未开工余料共享归还和原生超频、并行、批处理。说明与 32 台接入验证见 [集中加工游戏测试](docs/Assembly-Dispatch-Concentration-Game-Test.md)。
 
 `0.9.73-assembly-distribution.1`：修复进阶装配线批处理时大量预留未开工材料、导致其他装配线空等的问题。原生确认开工后，超出实际批次的材料立即回到同一样板共享缓存；运行检查也会释放未用预留，兼容旧存档的等待材料。保留原生超频、同批并行与批处理计算。说明与验证见 [分料游戏测试](docs/Assembly-Dispatch-Distribution-Game-Test.md)。
