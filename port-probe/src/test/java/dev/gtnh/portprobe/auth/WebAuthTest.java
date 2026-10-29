@@ -322,6 +322,12 @@ public class WebAuthTest {
             assertTrue(page.contains("/webaccount/catalog-groups.js"));
             assertTrue(page.contains("/webaccount/pagination.js"));
             assertTrue(request(tls, port, "GET", "/webaccount/pagination.js", "", "").contains("window.webPagination"));
+            for (String asset : new String[] { "recipe-planner-core.js", "recipe-planner.js", "recipe-planner.css" }) {
+                assertTrue(page.contains("/webaccount/" + asset));
+                String response = request(tls, port, "GET", "/webaccount/" + asset, "", "");
+                assertTrue(response.startsWith("HTTP/1.1 200"));
+                assertEquals("public, max-age=0, must-revalidate", header(response, "Cache-Control"));
+            }
             assertTrue(page.contains("/webaccount/catalog-groups.css"));
             assertTrue(
                 request(tls, port, "GET", "/webaccount/catalog-groups.js", "", "").contains("window.webCatalogGroups"));

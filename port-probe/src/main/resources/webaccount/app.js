@@ -16,6 +16,7 @@
   const autoPatterns=new Map(), autoPatternMultipliers=new Map();
   names.transfers="网络诊断";
   names.requesters="请求终端";
+  names.routes="合成线路";
   Object.assign(errors,{requester_unavailable:"请求器已卸载、被替换或离开当前网络，请刷新。",requester_changed:"请求器配置已在其他地方修改，请重新打开后编辑。",requester_busy:"该槽位正在计算或合成，请停用并等待当前任务结束后再更换材料或清空。",requester_unsupported:"服务器尚未安装支持 ME 请求器的 AE2 Fluid Craft。",requester_scan_limit:"请求器数量超出扫描上限，请缩小网络后重试。",invalid_requester_amount:"请输入 0 到 9223372036854775807 之间的整数；0 表示不请求。"});
   let requesters=[], requesterDraft=null, requesterSaving=false, requesterPickerTimer, requesterPickerEpoch=0;
   errors.unsupported_transfer_resource="网络诊断目前支持物品和流体，请选择相应材料。";
@@ -144,9 +145,9 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     const type=currentDevice()?.type, machine=type==='gregtech:machine', generic=type && !['factoryautomation:ae','gregtech:machine'].includes(type);
     for(const link of document.querySelectorAll('.sidebar a[data-page]')) {
       const target=link.dataset.page;
-      link.hidden=target==='machines'?false:generic?!['recipes','device'].includes(target):machine?target!=='recipes':target==='device';
+      link.hidden=['machines','routes'].includes(target)?false:generic?!['recipes','device'].includes(target):machine?target!=='recipes':target==='device';
     }
-    if(generic && !['recipes','device','machines'].includes(page) || machine && !['recipes','machines'].includes(page) || !generic && page==='device') {
+    if(generic && !['recipes','routes','device','machines'].includes(page) || machine && !['recipes','routes','machines'].includes(page) || !generic && page==='device') {
       page=generic?'device':machine?'machines':'inventory';epoch++;location.hash=page;
     }
     for(const link of document.querySelectorAll('.sidebar a[data-page]')) link.classList.toggle('active',link.dataset.page===page);
@@ -210,7 +211,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     if(busy){renderNeeded=true;return;}
     busy=true; const stamp=epoch;$('content').dataset.page=page;$('content').setAttribute('aria-busy','true');
     try {
-      if(!device && !["recipes","machines"].includes(page)) {
+      if(!device && !["recipes","routes","machines"].includes(page)) {
         const statuses=diagnostics.map(row=>`<article class="network-diagnostic"><strong>${esc(row.name)}</strong><small>维度 ${esc(row.dimension)} · ${esc(row.location)}</small><p>${esc(row.message)}</p><code>${esc(row.status)}</code></article>`).join("");
         const explanation=statuses ? `<p>以下是绑定玩家本人放置的接口状态：</p><div class="network-diagnostics">${statuses}</div>` : !schemas.has("factoryautomation:ae") ? `<p>服务器没有注册 AE 网页接口服务。请确认 Factory Automation 与更新服务的版本匹配，并查看服务器的 AE web bridge 日志。</p>` : `<p>当前游戏身份 ${esc(session.name)} 没有可显示的接口。请确认接口由这个玩家放置、所在区块保持加载。<br>默认仅同团队可访问，同时检查 AE 读取权限；你自己接口的拒绝原因会显示在这里。</p>`;
         replaceContent(heading()+`<div class="empty"><h2>尚无可访问的 AE 网络</h2>${explanation}<button data-do="directory">重新查找网络</button></div>`);return;
@@ -232,6 +233,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         current:()=>stamp===epoch && page==="transfers" && !!session?.authenticated
       });}
       else if(page==="recipes") await renderRecipes(stamp);
+      else if(page==="routes") await window.webRecipePlanner.render({api,esc,icon,presentationName,number,remember,replace:replaceContent,render,reportError,current:()=>stamp===epoch && page==='routes' && !!session?.authenticated});
       else if(page==="device") await renderDevice(stamp);
       else if(page==="machines") await renderMachines(stamp);
     } catch(error) {if(stamp===epoch && error.name!=="AbortError"){reportError(error);if(page==='requesters'||!$('content').textContent.trim()) replaceContent(heading()+`<div class="empty">${esc(error.message)}</div>`);}}
@@ -411,7 +413,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     const multiplierEnabled=enabled && !state?.pending && recipe.kind==='machine';
     const multiplierTitle=recipe.kind==='machine'?'原料与全部产物同步乘以此倍数':'原生工作台与奥术配方固定为 1 倍';
     const autoButton=`<div class="recipe-auto-actions"><div class="recipe-auto-controls"><button class="primary" data-do="auto-pattern" data-recipe-id="${esc(recipe.id || '')}" ${!enabled || state?.pending?'disabled':''} title="${esc(reason)}">${state?.pending?'正在匹配机器…':'自动创建样板'}</button><label class="recipe-auto-amount" title="${esc(multiplierTitle)}"><span>倍数</span><input class="auto-pattern-multiplier" data-recipe-id="${esc(recipe.id || '')}" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="19" value="${esc(multiplier)}" aria-label="样板倍数" ${!multiplierEnabled?'disabled':''}></label></div><p class="${state?.error?'recipe-auto-error':'muted'} small" role="status">${esc(state?.message || reason || (recipe.kind==='arcane'?'写入奥术装配室的知识核心':'消耗 1 个空白样板，自动放入合适接口；槽位满时按需从 ME 网络安装样板容量卡'))}</p></div>`;
-    return `<article class="recipe-card" ${recipe.id?`data-node-key="recipe:${esc(recipe.id)}"`:''}><h3 class="recipe-machine">${recipe.machineDisplay?icon(recipe.machineDisplay)+presentationName(recipe.machineDisplay):esc(recipe.machine)}</h3><div class="recipe-diagram"><div class="recipe-inputs">${input.length?`<div class="recipe-item-grid" style="--columns:${columns}">${input.map(recipeSlot).join('')}</div>`:''}${recipe.fluidInputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidInputs)}</div>`:''}</div><span class="recipe-arrow" aria-hidden="true">→</span><div class="recipe-products">${recipe.outputs.length?`<div class="recipe-item-grid" style="--columns:${Math.min(4,Math.max(1,recipe.outputs.length))}">${recipe.outputs.map(recipeSlot).join('')}</div>`:''}${recipe.fluidOutputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidOutputs)}</div>`:''}</div>${autoButton}</div><div class="recipe-metadata">${recipe.durationTicks?`<span>总耗电 <b>${number(BigInt(recipe.eut||0)*BigInt(recipe.durationTicks))} EU</b></span><span>使用 <b>${number(recipe.eut)} EU/t</b></span><span>时间 <b>${number(Number(recipe.durationTicks)/20)} 秒</b></span>`:`<span>${crafting?(recipe.kind==='arcane'?'奥术工作台':'工作台')+' · 将鼠标放到槽位上查看物品名称':'熔炉'}</span>`}${recipe.special?`<span>特殊参数 ${esc(recipe.special)}</span>`:''}</div>${recipe.inputs.some(i=>i.choices.length>1)?'<p class="muted small">矿辞槽位显示第一种候选；点击物品查看详细配方。</p>':''}</article>`;
+    return `<article class="recipe-card" ${recipe.id?`data-node-key="recipe:${esc(recipe.id)}"`:''}><h3 class="recipe-machine">${recipe.machineDisplay?icon(recipe.machineDisplay)+presentationName(recipe.machineDisplay):esc(recipe.machine)}</h3><div class="recipe-diagram"><div class="recipe-inputs">${input.length?`<div class="recipe-item-grid" style="--columns:${columns}">${input.map(recipeSlot).join('')}</div>`:''}${recipe.fluidInputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidInputs)}</div>`:''}</div><span class="recipe-arrow" aria-hidden="true">→</span><div class="recipe-products">${recipe.outputs.length?`<div class="recipe-item-grid" style="--columns:${Math.min(4,Math.max(1,recipe.outputs.length))}">${recipe.outputs.map(recipeSlot).join('')}</div>`:''}${recipe.fluidOutputs?.length?`<div class="recipe-fluids">${fluids(recipe.fluidOutputs)}</div>`:''}</div>${autoButton}</div>${recipeMode==='recipes' && recipe.id?`<button class="secondary recipe-route-action" data-do="recipe-route" data-recipe-id="${esc(recipe.id)}">以此规划线路</button>`:''}<div class="recipe-metadata">${recipe.durationTicks?`<span>总耗电 <b>${number(BigInt(recipe.eut||0)*BigInt(recipe.durationTicks))} EU</b></span><span>使用 <b>${number(recipe.eut)} EU/t</b></span><span>时间 <b>${number(Number(recipe.durationTicks)/20)} 秒</b></span>`:`<span>${crafting?(recipe.kind==='arcane'?'奥术工作台':'工作台')+' · 将鼠标放到槽位上查看物品名称':'熔炉'}</span>`}${recipe.special?`<span>特殊参数 ${esc(recipe.special)}</span>`:''}</div>${recipe.inputs.some(i=>i.choices.length>1)?'<p class="muted small">矿辞槽位显示第一种候选；点击物品查看详细配方。</p>':''}</article>`;
   }
   async function renderRecipes(stamp) {
     if(!recipeItem){
@@ -512,7 +514,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
     }
     if($('modal').open)$('modal-body').textContent="计算尚未完成，可关闭后稍后重新尝试。";
   }
-  function navigate(next) {if(currentDevice() && currentDevice().type!=='factoryautomation:ae' && !['device','recipes','machines'].includes(next))next='device';if(next===page)return;page=next;invalidateReads();location.hash=next;const saved=pageSnapshots.get(snapshotKey());if(saved)replaceContent(saved);else{$('content').replaceChildren();$('content').textContent='正在读取…';renderedPage='';}document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));if(!busy)render();}
+  function navigate(next) {if(currentDevice() && currentDevice().type!=='factoryautomation:ae' && !['device','recipes','routes','machines'].includes(next))next='device';if(next===page)return;page=next;invalidateReads();location.hash=next;const saved=pageSnapshots.get(snapshotKey());if(saved)replaceContent(saved);else{$('content').replaceChildren();$('content').textContent='正在读取…';renderedPage='';}document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));if(!busy)render();}
   document.addEventListener('click',async event=>{
     const button=event.target.closest('[data-do]');if(!button||button.disabled||button.closest('[data-pagination]'))return;const command=button.dataset.do;
     try {
@@ -534,6 +536,11 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
         case 'filter':inventoryFilter=button.dataset.filter;offsets.inventory=0;await render();return;
         case 'plan-recipe':if($('modal').open)$('modal').close();
         case 'recipe':recipeItem=button.dataset.key;recipePage=0;recipeMode="recipes";search.recipes="";search.recipeOutput="";search.recipeInput="";navigate('recipes');await render();return;
+        case 'recipe-route': {
+          const recipe=recipeData?.recipes.find(row=>row.id===button.dataset.recipeId),item=items.get(recipeItem);
+          if(!recipe || !item)return;
+          window.webRecipePlanner.start(item,recipe);navigate('routes');await render();return;
+        }
         case 'auto-pattern':{
           const recipe=button.dataset.recipeId, target=device, key=target+':'+recipe;
           if(autoPatterns.get(key)?.pending || !currentDevice()?.canEdit)return;
@@ -650,7 +657,7 @@ ${item.registry}${item.meta==null?'':':'+item.meta}${item.tagged ? "\nNBT " + it
   async function acceptSession(event) {
     const previous=session;session=event.detail;window.webPresentations.reset(session);
     if(previous?.uuid===session.uuid&&previous?.authenticated===session.authenticated)return;
-    invalidateReads();window.webInventory?.reset(session);planId="";clearTimeout(planSearchTimer);planSearchEpoch++;requesterDraft=null;requesters=[];requesterPickerEpoch++;clearTimeout(requesterPickerTimer);responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem='';$('content').replaceChildren();
+    invalidateReads();window.webInventory?.reset(session);window.webRecipePlanner.reset();planId="";clearTimeout(planSearchTimer);planSearchEpoch++;requesterDraft=null;requesters=[];requesterPickerEpoch++;clearTimeout(requesterPickerTimer);responses.clear();pageSnapshots.clear();stockCounts.clear();items.clear();selectedItem='';$('content').replaceChildren();
     if(!session.authenticated){amounts.clear();device="";devices=[];diagnostics=[];selectedMachine="";search.machines="";offsets.machines=0;machineFilter="all";schemas.clear();editor=null;$('networks').hidden=true;$('modal').close();return;}
     const initial=location.hash.slice(1);page=names[initial]?initial:'inventory';document.querySelectorAll('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
     try{await directory();await render();}catch(error){reportError(error);}

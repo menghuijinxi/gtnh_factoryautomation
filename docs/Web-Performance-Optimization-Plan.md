@@ -73,6 +73,7 @@
 - 当前步骤：已完成实现、回归和发行构建，可交付安装；尚未部署线上或执行完整游戏验收。
 - 2026-10-20 新增网页“请求终端”：Factory Automation `0.9.58-request-terminal.1` / HTTP `0.7.36`，当前网络 ME 请求器的 5 槽配置、材料选择、数量／启停／清空、分页和轮询已完成；数量输入框带实时中文单位确认，列表搜索改用明确可见的顶部搜索栏。安装及验证见 [网页请求终端](AE-Web-Request-Terminal.md)。
 - 2026-10-21 自动样板压缩配方分流补丁：Factory Automation `0.9.60-compressor-routing.1` / HTTP `0.7.37`。普通配方排除热等静压装置，网页和游戏内共用规则并显示具体原因；31 项机器匹配回归、主 mod 864 项／HTTP 110 项测试（合计 6 项夹具跳过）、浏览器自动样板回归和两个发行构建通过。交付及验证局限见 [自动样板说明](AE-Auto-Pattern.md) 和 `build/verification/compressor-routing/final-verification.json`。
+- 2026-10-28 网页新增自选合成线路与原料统计，HTTP `0.7.38`。全部配方目录按需分页，浏览器合并共享中间材料并计算整批轮数，支持矿辞选择、流体、工具、余量、副产物及文本导出；不读取 AE 全量库存或提交合成。使用和验证见 [自选合成线路](Web-Custom-Recipe-Routes.md)。
 - 首次性能版为 Factory Automation `0.9.40-web-performance.1` 与 HTTP Probe `0.7.27`；2026-10-17 库存加载修复版为 `0.9.43-web-inventory.1` / `0.7.28`。后续统一发行版 `0.9.44-auto-pattern.1` 保留该库存修复并加入共享输入仓修复，HTTP 继续使用 `0.7.28`；验证见 `build/verification/auto-pattern-0.9.44/final-verification.json` 和[自动样板说明](AE-Auto-Pattern.md)。调查脚本位于 `scripts/diagnostics/web-performance/`。
 
 ## 验收重点
@@ -242,3 +243,13 @@ node scripts/test-web-inventory-browser.cjs
 - [x] `test-web-requesters.cjs` 通过；补充核对桌面／4K／手机搜索框的实际边框、白底、尺寸及首屏位置，并验证无结果时搜索仍可见且可清空恢复列表。既有数量预览、材料编辑、分页、权限等浏览器回归通过。
 - [x] Java 25 执行 `spotlessCheck testPortProbe portProbeJar --offline` 通过；网页服务 110 项（5 项外部夹具跳过）无失败／错误。包内 91 个 class 均为 Java 8 字节码，27 个网页资源与源码一致。
 - [x] 发行 `build/libs/singleport-http-probe-0.7.36.jar`，967,157 B，SHA-256 `2f88524b9144f2f220e719cc1ca93fcb5ac05f67aaf7ac781cdac7609a304cbf`；核对及截图见 `build/verification/web-requester-search/`。仅需更新服务端 Probe，重启后重新加载网页；未部署线上或启动完整游戏。
+
+## 2026-10-28 自选合成线路与原料统计
+
+- [x] 新增“合成线路”和产出配方的“以此规划线路”入口，使用全部已接入配方；支持物品／流体目标、最多 30 位目标数量、逐级选择配方、矿辞替代、设为原料、按机器搜索和分页。
+- [x] 浏览器按依赖顺序合并相同资源需求后计算整批轮数，区分 NBT、流体、消耗原料、不消耗工具、整批余量和副产物。循环与概率目标拒绝本次选择并保持有效线路；支持文本导出，退出或换账号清理内存线路。
+- [x] 不新增服务器合成动作或 AE 库存扫描；只读目录按需分页。新增静态资源接入 HTTP 白名单与缓存，并更新独立本地预览夹具。
+- [x] `test-web-recipe-planner.cjs` 通过共享需求取整、超 long 数量、重复输入、NBT、替代、流体、工具、余量、副产物、循环／概率、分页／过时响应、入口／导出／账号清理及手机布局；流体配方、自动样板、既有布局回归及 21 项数字格式用例通过。
+- [x] Java 25 `spotlessCheck testPortProbe portProbeJar --offline` 通过；HTTP 110 项（5 跳过）无失败／错误。发行包 92 个 class 均为 major 52，30 个网页资源与源码一致。
+- [x] 交付 `build/libs/singleport-http-probe-0.7.38.jar`，976,103 B，SHA-256 `bef987858eef774582a0813dbb692708b4c90a730660af0327d54a54f60fb0fd`。仅需更新服务端 HTTP Probe。说明见 [自选合成线路](Web-Custom-Recipe-Routes.md)，验证及截图见 `build/verification/recipe-planner/`。
+- 验证局限：浏览器使用独立 localhost API 夹具，未部署线上或运行完整 GTNH 游戏；用量不抵扣 ME 库存、副产物或退回容器，线路暂存页面内存。没有修改日常实例或存档。
