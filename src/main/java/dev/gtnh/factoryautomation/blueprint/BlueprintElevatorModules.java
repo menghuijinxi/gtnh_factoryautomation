@@ -1,6 +1,5 @@
 package dev.gtnh.factoryautomation.blueprint;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
@@ -24,8 +23,8 @@ final class BlueprintElevatorModules {
     static void verify(TileEntitySpaceElevator elevator) {
         for (TileEntityModuleBase module : elevator.mProjectModuleHatches) {
             var base = module.getBaseMetaTileEntity();
-            if (!module.checkStructure(true, base))
-                throw BlueprintState.error("unformed", new BlockPos(base.getXCoord(), base.getYCoord(), base.getZCoord()));
+            if (!module.checkStructure(true, base)) throw BlueprintState
+                .error("unformed", new BlockPos(base.getXCoord(), base.getYCoord(), base.getZCoord()));
         }
     }
 
@@ -34,8 +33,8 @@ final class BlueprintElevatorModules {
         // Inspect loaded controllers only; neither this discovery nor the native walker may load new chunks.
         Set<Object> candidates = new HashSet<>(world.loadedTileEntityList);
         // Freshly placed controllers may still be queued for insertion into loadedTileEntityList this tick.
-        for (BlockPos p : changed) if (world.blockExists(p.x, p.y, p.z))
-            candidates.add(world.getTileEntity(p.x, p.y, p.z));
+        for (BlockPos p : changed)
+            if (world.blockExists(p.x, p.y, p.z)) candidates.add(world.getTileEntity(p.x, p.y, p.z));
         for (Object candidate : candidates) {
             if (!(candidate instanceof BaseMetaTileEntity base)
                 || !(base.getMetaTileEntity() instanceof TileEntitySpaceElevator elevator)) continue;

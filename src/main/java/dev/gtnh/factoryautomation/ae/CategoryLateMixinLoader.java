@@ -52,6 +52,7 @@ public final class CategoryLateMixinLoader implements ILateMixinLoader {
             mixins.add("MixinFactoryTerminalBridge");
             mixins.add("MixinFactoryTerminalPattern");
             mixins.add("MixinFactoryTerminalStorage");
+            mixins.add("MixinFactoryTerminalInventoryView");
             mixins.add("AccessorTerminalInterfaces");
             mixins.add("AccessorTerminalTracker");
             mixins.add("MixinBlueprintCraftingMedium");

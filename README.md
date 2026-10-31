@@ -22,6 +22,8 @@
 
 `0.9.66-wireless-vacuum.1`：新增无线真空传送输入／输出端口，同一台纳米芯片工厂内用喷漆颜色配对，无需铺设真空传送管道。说明见 [无线真空传送端口](docs/Wireless-Vacuum-Conveyors.md)。
 
+`0.9.65-toolbag-dimension.1`：修复通用工具包在切换维度后无法按 R 切换物品的问题，跨维度与重生后重新同步活动会话，并允许客户端向服务端重新确认手持物品。说明见 [通用工具包](docs/Universal-Tool-Bag.md)。
+
 `0.9.64-elevator-blueprint.1`：蓝图仪支持整台太空电梯的主体、扩展结构、特殊线缆和已安装模块，保存主体扩展开关，并按原生结构重新成型、连接和供电。说明见 [太空电梯蓝图兼容](docs/Space-Elevator-Blueprint-Compatibility.md)。
 
 `0.9.63-elevator-blueprint.1`：蓝图仪兼容太空电梯装配、采矿、泵采模块的三个等级，保存现代参数和采矿过滤；模块放置、替换、撤销或失败回滚后刷新主体，由原生逻辑重新连接和供电。范围与验证见 [太空电梯蓝图兼容](docs/Space-Elevator-Blueprint-Compatibility.md)。

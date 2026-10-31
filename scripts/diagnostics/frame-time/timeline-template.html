@@ -1,0 +1,77 @@
+<div id="gtnh-frame-investigation">
+  <h2>181 维度：慢帧发生在哪里</h2>
+  <div class="text-small">13700H · RTX 4060 Laptop · Java 25 · 12 区块视距</div>
+  <div class="viz-controls"><label class="form-label">相同相机路线<select class="form-select" data-phase></select></label></div>
+  <div data-legend class="viz-row"></div>
+  <div class="text-small">200 ms 窗口最大值 · CPU 阶段含嵌套 · GPU 显示计时间隔，包含等待提交命令的空隙</div>
+  <div data-panels></div>
+  <style>
+    #gtnh-frame-investigation .plot {position:relative;margin-block:12px}
+    #gtnh-frame-investigation svg {display:block;width:100%;overflow:visible}
+    #gtnh-frame-investigation .legend-button {background:transparent;border:0;color:var(--foreground);padding:4px 6px;font:inherit}
+    #gtnh-frame-investigation .legend-button span {display:inline-block;width:15px;height:3px;margin-right:6px;vertical-align:middle}
+    #gtnh-frame-investigation .tooltip {position:absolute;pointer-events:none;z-index:3;background:var(--popover);color:var(--popover-foreground);padding:8px;white-space:pre}
+    #gtnh-frame-investigation pre {white-space:pre-wrap;overflow-wrap:anywhere}
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script>
+  (()=>{
+    const root=document.getElementById('gtnh-frame-investigation');
+    const DATA=__FRAME_DATA__;
+    const phaseNames={spin_1440_a:'1440p 原地旋转 A',orbit_1440_a:'1440p 绕厂移动 A',spin_1440_b:'1440p 原地旋转 B',orbit_1440_b:'1440p 绕厂移动 B',traverse_1440:'1440p 横穿工厂',spin_720:'720p 原地旋转',orbit_720:'720p 绕厂移动',orbit_1440_freeze:'1440p 冻结重建',orbit_1440_no_tiles:'1440p 跳过方块实体'};
+    const series=[{i:1,n:'整帧',c:1},{i:3,n:'客户端 tick',c:2},{i:4,n:'世界渲染',c:3},{i:7,n:'画面更新',c:4},{i:9,n:'GPU 场景区间',c:5},{i:5,n:'方块实体',c:6}];
+    const state={phase:'traverse_1440',hidden:[],cases:{}};
+    const saved=window.openai?.widgetState?.privateContent;
+    if(saved&&DATA.modes.dedicated[saved.phase])Object.assign(state,saved);
+    function save(){window.openai?.setWidgetState({modelContent:{phase:state.phase,cases:state.cases},privateContent:state})?.catch(()=>{});}
+    window.addEventListener('openai:set_globals',e=>{const s=e.detail?.globals?.widgetState?.privateContent;if(s&&DATA.modes.dedicated[s.phase]){Object.assign(state,s);render();}});
+    const picker=root.querySelector('[data-phase]');
+    Object.keys(phaseNames).filter(p=>DATA.modes.dedicated[p]&&DATA.modes.integrated[p]).forEach(p=>{const o=document.createElement('option');o.value=p;o.textContent=phaseNames[p];picker.append(o);});
+    picker.onchange=()=>{state.phase=picker.value;state.cases={};render();save();};
+    const color=n=>getComputedStyle(root).getPropertyValue('--viz-series-'+n).trim();
+    const neutral=()=>getComputedStyle(root).getPropertyValue('--foreground').trim();
+    const border=()=>getComputedStyle(root).getPropertyValue('--border').trim();
+    function legend(){const el=root.querySelector('[data-legend]');el.replaceChildren();series.forEach(s=>{const b=document.createElement('button');b.type='button';b.className='legend-button cursor-interaction';b.setAttribute('aria-pressed',String(!state.hidden.includes(s.i)));const sw=document.createElement('span');sw.style.background=color(s.c);b.append(sw,document.createTextNode(s.n));b.onclick=()=>{state.hidden=state.hidden.includes(s.i)?state.hidden.filter(i=>i!==s.i):[...state.hidden,s.i];render();save();};el.append(b);});}
+    function plot(el,rows){
+      const width=el.clientWidth||600,height=245,m={l:64,r:20,t:14,b:47};
+      const svg=d3.select(el).append('svg').attr('viewBox',`0 0 ${width} ${height}`).attr('role','img').attr('aria-label','每 200 毫秒窗口的最大帧时间与阶段耗时');
+      const active=series.filter(s=>!state.hidden.includes(s.i));
+      const x=d3.scaleLinear().domain(d3.extent(rows,d=>d[0])).range([m.l,width-m.r]);
+      const extent=d3.extent(rows.flatMap(r=>active.map(s=>r[s.i])));
+      const y=d3.scaleLinear().domain([Math.min(0,extent[0]),Math.max(16.667,extent[1])*1.07]).nice().range([height-m.b,m.t]);
+      svg.append('rect').attr('data-chart-frame','').attr('x',m.l).attr('y',m.t).attr('width',width-m.l-m.r).attr('height',height-m.t-m.b).attr('fill','none').attr('stroke',border());
+      svg.append('g').attr('transform',`translate(0,${height-m.b})`).call(d3.axisBottom(x).ticks(width<420?3:6));
+      svg.append('g').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5));
+      svg.selectAll('.domain,.tick line').attr('stroke',border());svg.selectAll('text').attr('fill',neutral()).attr('font-size',12);
+      svg.append('text').attr('class','axis-title').attr('data-axis','x').attr('x',(width+m.l-m.r)/2).attr('y',height-6).attr('text-anchor','middle').attr('fill',neutral()).attr('font-size',12).text('连续运动时间（秒）');
+      svg.append('text').attr('class','axis-title').attr('data-axis','y').attr('x',8).attr('y',12).attr('fill',neutral()).attr('font-size',12).text('毫秒');
+      active.forEach(s=>svg.append('path').datum(rows).attr('fill','none').attr('stroke',color(s.c)).attr('stroke-width',s.i===1?1.6:1.1).attr('stroke-dasharray',s.i===9?'4 3':null).attr('d',d3.line().x(d=>x(d[0])).y(d=>y(d[s.i]))));
+      const tip=d3.select(el).append('div').attr('class','tooltip').attr('role','tooltip').style('display','none');
+      const guide=svg.append('line').attr('data-chart-hover-guide','').attr('stroke',border()).attr('y1',m.t).attr('y2',height-m.b).style('display','none');
+      const markers=active.map(s=>svg.append('circle').attr('data-chart-hover-marker','').attr('r',3).attr('fill',color(s.c)).style('display','none'));
+      function hover(event){const [mx]=d3.pointer(event);const t=Math.max(x.domain()[0],Math.min(x.domain()[1],x.invert(mx)));const nearest=d3.bisector(d=>d[0]).center(rows,t);const k=Math.min(rows.length-2,Math.max(0,rows[nearest][0]>t?nearest-1:nearest));const a=rows[k],b=rows[k+1],f=(t-a[0])/(b[0]-a[0]||1);const vals=active.map(s=>a[s.i]+(b[s.i]-a[s.i])*f);guide.attr('x1',x(t)).attr('x2',x(t)).style('display',null);markers.forEach((c,i)=>c.attr('cx',x(t)).attr('cy',y(vals[i])).style('display',null));tip.style('display','block').style('left',Math.min(width-190,Math.max(5,mx+10))+'px').style('top','15px').text(t.toFixed(2)+' 秒\n'+active.map((s,i)=>s.n+'  '+vals[i].toFixed(2)+' ms').join('\n'));}
+      svg.append('rect').attr('data-chart-hit','').attr('data-chart-hover-overlay','cross-series').attr('x',m.l).attr('y',m.t).attr('width',width-m.l-m.r).attr('height',height-m.t-m.b).attr('fill','transparent').on('pointermove',hover).on('click',hover).on('pointerleave',()=>{tip.style('display','none');guide.style('display','none');markers.forEach(c=>c.style('display','none'));});
+    }
+    function detail(el,c){
+      const mainThread=c.spans.find(s=>s[0]===1&&s[2]===24)?.[1];
+      const heading=document.createElement('p');heading.className='tabular-nums';heading.textContent=`帧 ${c.frame_id} · ${c.frame_ms.toFixed(2)} ms · tick ${c.metrics.client_tick.toFixed(2)} · 世界 ${c.metrics.world_render.toFixed(2)} · 方块实体 ${c.metrics.tile_render.toFixed(2)} · 画面更新 ${c.metrics.display_update.toFixed(2)} · GPU 场景 ${c.gpu_ms[0].toFixed(2)} ms`;el.append(heading);
+      const lanes=[['整帧',[24]],['客户端 tick',[13]],['网络与区块',[28,18,19]],['世界渲染',[0]],['方块实体',[6]],['构网格与队列',[1,2,3,4,8,9,17]],['HUD',[33]],['画面更新',[20,26,27]],['服务端 tick',[30]]];
+      if(c.waits?.length)lanes.splice(2,0,['监视器 / 等待',[]]);
+      const w=el.clientWidth||600,h=lanes.length*29+42,left=Math.min(132,w*.28),right=18;
+      const svg=d3.select(el).append('svg').attr('viewBox',`0 0 ${w} ${h}`).attr('role','img').attr('aria-label','选中慢帧的 CPU 墙钟时间线，嵌套阶段不可相加');
+      const x=d3.scaleLinear().domain([0,c.frame_ms]).range([left,w-right]);
+      c.gc.forEach(g=>svg.append('rect').attr('x',x(Math.max(0,g.start_ms))).attr('y',8).attr('width',Math.max(1,x(Math.min(c.frame_ms,g.start_ms+g.duration_ms))-x(Math.max(0,g.start_ms)))).attr('height',h-40).attr('fill',color(2)).attr('opacity',.16));
+      lanes.forEach(([name,ids],j)=>{svg.append('text').attr('x',0).attr('y',j*29+23).attr('fill',neutral()).attr('font-size',12).text(name);c.spans.filter(s=>ids.includes(s[2])&&(s[2]===30||s[2]===8||s[2]===9||(s[0]===1&&s[1]===mainThread))).forEach(s=>{const a=Math.max(0,s[3]),b=Math.min(c.frame_ms,s[3]+s[4]);if(b<=a)return;svg.append('rect').attr('x',x(a)).attr('y',j*29+10).attr('width',Math.max(1,x(b)-x(a))).attr('height',15).attr('fill',color(j%6+1)).attr('opacity',.75).attr('data-tooltip',`${DATA.names[s[2]]}: ${s[4].toFixed(3)} ms · JVM ${s[0]} / thread ${s[1]}`);});});
+      const waitLane=lanes.findIndex(l=>l[0]==='监视器 / 等待');
+      if(waitLane>=0)c.waits.forEach(e=>{const a=Math.max(0,e.start_ms),b=Math.min(c.frame_ms,e.start_ms+e.duration_ms);if(b>a)svg.append('rect').attr('x',x(a)).attr('y',waitLane*29+10).attr('width',Math.max(1,x(b)-x(a))).attr('height',15).attr('fill',color(6)).attr('data-tooltip',`${e.event}: ${e.duration_ms.toFixed(3)} ms`);});
+      svg.append('g').attr('transform',`translate(0,${h-29})`).call(d3.axisBottom(x).ticks(w<420?3:6));svg.selectAll('.tick text').attr('fill',neutral()).attr('font-size',12);svg.selectAll('.domain,.tick line').attr('stroke',border());
+      svg.append('text').attr('x',w-right).attr('y',h-3).attr('text-anchor','end').attr('fill',neutral()).attr('font-size',12).text('帧内相对时间（ms）');
+      if(c.gc.length){const p=document.createElement('p');p.textContent='GC 暂停覆盖此帧：'+c.gc.map(g=>g.duration_ms.toFixed(2)+' ms').join('，');el.append(p);}
+      if(c.waits?.length){const d=document.createElement('details'),s=document.createElement('summary');s.textContent='JFR 锁与等待事件';d.append(s);const pre=document.createElement('pre');pre.textContent=c.waits.map(e=>e.event+' · '+e.duration_ms.toFixed(3)+' ms\n'+e.stack.split(';').join('\n  ')).join('\n\n');d.append(pre);el.append(d);}
+      if(c.samples?.length){const d=document.createElement('details'),s=document.createElement('summary');s.textContent='这一帧中的 JFR 采样栈';d.append(s);const pre=document.createElement('pre');pre.textContent=c.samples.map(([stack,n])=>n+' 次\n'+stack.split(';').join('\n  ')).join('\n\n');d.append(pre);el.append(d);}
+    }
+    function render(){picker.value=state.phase;legend();const host=root.querySelector('[data-panels]');host.replaceChildren();for(const mode of ['dedicated','integrated']){const d=DATA.modes[mode][state.phase];if(!d)continue;const panel=document.createElement('section');host.append(panel);const h=document.createElement('h3');h.textContent=mode==='dedicated'?'独立服务端 + 客户端（本机 TCP）':'单人模式（内置服务器）';panel.append(h);const summary=document.createElement('div');summary.className='text-small tabular-nums';summary.textContent=`${d.stats.frames.toLocaleString()} 帧 · 平均 ${d.stats.average_fps.toFixed(1)} FPS · 1% Low ${d.stats.one_percent_low.toFixed(1)} · P99 ${d.stats.p99_ms.toFixed(2)} ms`;panel.append(summary);const chart=document.createElement('div');chart.className='plot';panel.append(chart);plot(chart,d.curve);const label=document.createElement('label');label.className='form-label';label.append(document.createTextNode('展开慢帧 '));const select=document.createElement('select');select.className='form-select';d.cases.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent=`${c.t.toFixed(2)} 秒 · ${c.frame_ms.toFixed(2)} ms · 帧 ${c.frame_id}`;select.append(o);});select.value=Math.min(state.cases[mode]||0,d.cases.length-1);label.append(select);panel.append(label);const drill=document.createElement('div');panel.append(drill);detail(drill,d.cases[Number(select.value)]);select.onchange=()=>{state.cases[mode]=Number(select.value);drill.replaceChildren();detail(drill,d.cases[Number(select.value)]);save();};}}
+    new ResizeObserver(()=>render()).observe(root);new MutationObserver(()=>render()).observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});render();
+  })();
+  </script>
+</div>

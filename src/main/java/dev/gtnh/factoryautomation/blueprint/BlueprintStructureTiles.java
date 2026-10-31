@@ -20,9 +20,10 @@ final class BlueprintStructureTiles {
 
     private static boolean elevatorCable(Block block, int meta, TileEntity tile) {
         // The cable's Galacticraft superclass is optional on a minimal server classpath.
-        return block == GregTechAPI.sSpaceElevatorCable && meta == 0 && tile.getClass()
-            .getName()
-            .equals("gtnhintergalactic.tile.TileEntitySpaceElevatorCable");
+        return block == GregTechAPI.sSpaceElevatorCable && meta == 0
+            && tile.getClass()
+                .getName()
+                .equals("gtnhintergalactic.tile.TileEntitySpaceElevatorCable");
     }
 
     private static boolean wardedGlass(Block block, int meta, TileEntity tile) {
@@ -52,8 +53,8 @@ final class BlueprintStructureTiles {
     }
 
     static boolean supports(Block block, int meta, TileEntity tile) {
-        return tile != null
-            && (elevatorCable(block, meta, tile) || wardedGlass(block, meta, tile) || emptyComponent(block, meta, tile));
+        return tile != null && (elevatorCable(block, meta, tile) || wardedGlass(block, meta, tile)
+            || emptyComponent(block, meta, tile));
     }
 
     static void capture(Block block, int meta, TileEntity tile, NBTTagCompound settings, EntityPlayer player) {

@@ -1,0 +1,22 @@
+{
+  "spin_1440": {
+    "frames": 16844,
+    "seconds": 61.923,
+    "average_fps": 272.0151,
+    "one_percent_low": 52.2867,
+    "p99_ms": 11.7371,
+    "max_ms": 134.4318,
+    "over33": 13,
+    "over50": 6
+  },
+  "orbit_1440": {
+    "frames": 25018,
+    "seconds": 81.9641,
+    "average_fps": 305.231,
+    "one_percent_low": 75.4679,
+    "p99_ms": 9.6439,
+    "max_ms": 66.7497,
+    "over33": 4,
+    "over50": 3
+  }
+}

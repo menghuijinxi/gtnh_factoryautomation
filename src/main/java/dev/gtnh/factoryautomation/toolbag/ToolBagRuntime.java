@@ -232,7 +232,23 @@ public final class ToolBagRuntime {
 
     @SubscribeEvent
     public void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.player instanceof EntityPlayerMP player) {
+        resynchronize(event.player);
+    }
+
+    @SubscribeEvent
+    public void changedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        resynchronize(event.player);
+    }
+
+    @SubscribeEvent
+    public void respawn(PlayerEvent.PlayerRespawnEvent event) {
+        resynchronize(event.player);
+    }
+
+    private static void resynchronize(EntityPlayer entity) {
+        if (entity instanceof EntityPlayerMP player) {
+            // Respawn packets replace the client player, including its locally cached hidden bag session.
+            ToolBagNetwork.invalidate(player);
             reconcile(player);
             ToolBagNetwork.sync(player);
         }

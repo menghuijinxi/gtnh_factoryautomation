@@ -78,10 +78,11 @@ public final class ToolBagClient {
             if (releasedSelection != null) sendSelection();
         }
         boolean down = keyDown();
+        // A recreated player can briefly lack the session snapshot. Let the server validate its marked item.
         if (down && !wasPressed
             && mc.currentScreen == null
             && !mc.thePlayer.isDead
-            && ToolBagRuntime.hasHeldBag(mc.thePlayer)) {
+            && (ToolBagRuntime.hasHeldBag(mc.thePlayer) || ToolBagSession.isEquipped(mc.thePlayer.getHeldItem()))) {
             openSlot = mc.thePlayer.inventory.currentItem;
             if (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)) {
                 ToolBagNetwork.request(new ToolBagRequest(ToolBagRequest.INVENTORY, 0, openSlot, -1, ""));

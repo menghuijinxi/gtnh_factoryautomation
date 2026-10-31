@@ -47,7 +47,8 @@ public final class BlueprintCapture {
             // Host 'M' elements accept hatches without checking each module's complete structure.
             for (TileEntityModuleBase module : new ArrayList<>(elevator.mProjectModuleHatches)) {
                 var tile = module.getBaseMetaTileEntity();
-                positions.addAll(checkedPositions(module, new BlockPos(tile.getXCoord(), tile.getYCoord(), tile.getZCoord())));
+                positions.addAll(
+                    checkedPositions(module, new BlockPos(tile.getXCoord(), tile.getYCoord(), tile.getZCoord())));
                 if (positions.size() > BlueprintGeometry.MAX_CELLS) throw BlueprintState.error("too_large", origin);
             }
         }

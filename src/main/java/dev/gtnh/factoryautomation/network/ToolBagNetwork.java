@@ -61,6 +61,11 @@ public final class ToolBagNetwork {
         tickets.clear();
     }
 
+    public static void invalidate(EntityPlayerMP player) {
+        tickets.remove(player);
+        if (player.playerNetServerHandler != null) pending.remove(player.playerNetServerHandler);
+    }
+
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;

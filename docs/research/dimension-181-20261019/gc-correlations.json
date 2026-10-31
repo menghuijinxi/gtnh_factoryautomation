@@ -1,0 +1,136 @@
+[
+  {
+    "phase": "final_spin_a",
+    "ms": 44.614,
+    "gc": [],
+    "tick": "4.6315",
+    "queue": "1.282"
+  },
+  {
+    "phase": "final_spin_a",
+    "ms": 22.272,
+    "gc": [],
+    "tick": "3.6147",
+    "queue": "2.1682"
+  },
+  {
+    "phase": "final_freeze_a",
+    "ms": 24.038,
+    "gc": [
+      [
+        1792393450.048258,
+        13.5416
+      ]
+    ],
+    "tick": "17.5855",
+    "queue": "2.0E-4"
+  },
+  {
+    "phase": "final_spin_b",
+    "ms": 22.963,
+    "gc": [
+      [
+        1792393507.208806,
+        18.0749
+      ]
+    ],
+    "tick": "0.0",
+    "queue": "3.0E-4"
+  },
+  {
+    "phase": "final_no_tiles",
+    "ms": 23.857,
+    "gc": [],
+    "tick": "20.4807",
+    "queue": "3.0E-4"
+  },
+  {
+    "phase": "final_orbit_freeze",
+    "ms": 34.355,
+    "gc": [
+      [
+        1792393590.223344,
+        4.1901
+      ],
+      [
+        1792393590.197951,
+        20.5683
+      ]
+    ],
+    "tick": "24.7228",
+    "queue": "1.0E-4"
+  },
+  {
+    "phase": "final_orbit_freeze",
+    "ms": 33.087,
+    "gc": [],
+    "tick": "29.9237",
+    "queue": "3.0E-4"
+  },
+  {
+    "phase": "final_orbit_freeze",
+    "ms": 24.271,
+    "gc": [],
+    "tick": "13.3626",
+    "queue": "3.0E-4"
+  },
+  {
+    "phase": "final_orbit_no_tiles",
+    "ms": 26.547,
+    "gc": [
+      [
+        1792393630.303028,
+        21.7422
+      ]
+    ],
+    "tick": "0.0",
+    "queue": "1.0E-4"
+  },
+  {
+    "phase": "final_ground_spin",
+    "ms": 42.252,
+    "gc": [],
+    "tick": "39.4524",
+    "queue": "0.5188"
+  },
+  {
+    "phase": "final_ground_spin",
+    "ms": 42.637,
+    "gc": [],
+    "tick": "37.1952",
+    "queue": "2.0E-4"
+  },
+  {
+    "phase": "final_ground_spin",
+    "ms": 29.961,
+    "gc": [],
+    "tick": "24.7109",
+    "queue": "6.0E-4"
+  },
+  {
+    "phase": "final_ground_spin",
+    "ms": 112.564,
+    "gc": [],
+    "tick": "107.5094",
+    "queue": "6.0E-4"
+  },
+  {
+    "phase": "final_ground_spin",
+    "ms": 21.065,
+    "gc": [],
+    "tick": "15.7775",
+    "queue": "3.0E-4"
+  },
+  {
+    "phase": "final_spin_nocounters",
+    "ms": 32.119,
+    "gc": [
+      [
+        1792393686.196711,
+        25.9221
+      ]
+    ],
+    "tick": "0.0",
+    "queue": "0.0"
+  }
+]

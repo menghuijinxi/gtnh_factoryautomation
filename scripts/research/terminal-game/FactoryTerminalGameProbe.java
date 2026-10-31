@@ -310,7 +310,9 @@ public final class FactoryTerminalGameProbe {
             require(clientRequest==null,"Previous client action delivered");
             switch(phase++) {
                 case 0:
+                    if(Boolean.getBoolean("terminal.probe.multiplayerBaseline")){testSharedInventorySettings(true);finish(null);return;}
                     testPlayerPreferences();
+                    testSharedInventorySettings(false);
                     require(tile.available(player),"Block connects to powered native AE network using one channel");
                     for(TerminalMode mode:TerminalMode.values())require(tile.terminal(mode).getActionableNode()==tile.getGridNode(),"Factory page uses the single mounted terminal network node: "+mode);
                     tile.getProxy().getStorage().getItemInventory().injectItems(IPatternTerminal.createBlankPattern().setStackSize(8),Actionable.MODULATE,new appeng.api.networking.security.PlayerSource(player,tile));
@@ -537,7 +539,7 @@ public final class FactoryTerminalGameProbe {
                 case 64:mode(TerminalMode.EXPANDED);break;
                 case 65:mode(TerminalMode.INVENTORY);break;
                 case 66:
-                    clientRequest=action("verifyShared");screenshot="17-shared-inventory";break;
+                    testActiveViewerIsolation();clientRequest=action("verifyShared");screenshot="17-shared-inventory";break;
                 case 67:
                     checkingSharedView=false;prepareDuplicateSolidifier();mode(TerminalMode.PATTERN);break;
                 case 68:clientRequest=action("importDuplicate");break;
@@ -752,6 +754,8 @@ public final class FactoryTerminalGameProbe {
         appeng.client.gui.widgets.MEGuiTextField search=(appeng.client.gui.widgets.MEGuiTextField)field(mc.currentScreen,interfaces?"searchFieldOutputs":"searchField");
         require(search.getText().equals(sharedQuery),"Factory pages retain one shared query: "+mc.currentScreen.getClass().getSimpleName());
         if(!interfaces){
+            appeng.api.util.IConfigManager settings=((appeng.container.implementations.ContainerMEMonitorable)mc.thePlayer.openContainer).getConfigManager();
+            require(settings.getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.NAME && settings.getSetting(appeng.api.config.Settings.VIEW_MODE)==appeng.api.config.ViewItems.ALL && settings.getSetting(appeng.api.config.Settings.SORT_DIRECTION)==appeng.api.config.SortDir.ASCENDING,"Live client's inventory view remains its own after native container synchronization");
             int scroll=((appeng.client.gui.widgets.GuiScrollbar)field(mc.currentScreen,"scrollBar")).getCurrentScroll();
             require(scroll==3,"Factory inventory pages retain the shared scroll position after network synchronization (gui="+mc.currentScreen.getClass().getSimpleName()+", scroll="+scroll+", pending="+field(mc.currentScreen,"factoryautomation$restoreScroll")+", saved="+((dev.gtnh.factoryautomation.client.TerminalViewState)field(mc.currentScreen,"factoryautomation$view")).scroll()+", clientWindow="+mc.thePlayer.openContainer.windowId+", serverWindow="+player.openContainer.windowId+")");
             require(((appeng.api.storage.data.IDisplayRepo)field(mc.currentScreen,"repo")).size()==160,"Shared query filters the same 160 actual network entries on each inventory page");
@@ -760,7 +764,6 @@ public final class FactoryTerminalGameProbe {
     private void testSharedStorage() throws Exception {
         for(TerminalMode mode:new TerminalMode[]{TerminalMode.CRAFTING,TerminalMode.PATTERN,TerminalMode.EXPANDED,TerminalMode.INVENTORY}){
             appeng.parts.reporting.AbstractPartTerminal view=(appeng.parts.reporting.AbstractPartTerminal)tile.terminal(mode);
-            require(view.getConfigManager()==tile.getConfigManager(),"Mounted factory pages share the inventory sort/view configuration: "+mode);
             require(view.getTypeFilter(player)==tile.getTypeFilter(player),"Mounted factory pages share the player's item/fluid filters: "+mode);
             require(field(view.getPinsHandler(player),"pinsInv")==field(tile.getPinsHandler(player),"pinsInv"),"Mounted factory pages share the player's pinned inventory: "+mode);
             view.saveSearchString(sharedQuery,player);
@@ -769,6 +772,66 @@ public final class FactoryTerminalGameProbe {
         net.minecraftforge.common.util.FakePlayer second=net.minecraftforge.common.util.FakePlayerFactory.get(world,new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-000000000088"),"OtherSearchPlayer"));
         ((appeng.parts.reporting.AbstractPartTerminal)tile.terminal(TerminalMode.PATTERN)).saveSearchString("other-player-query",second);
         require(sharedQuery.equals(tile.getSearchString(player)) && "other-player-query".equals(tile.getSearchString(second)),"Shared factory search persistence remains isolated by player");
+    }
+    private void testSharedInventorySettings(boolean baseline) throws Exception {
+        net.minecraftforge.common.util.FakePlayer first=new net.minecraftforge.common.util.FakePlayer(world,new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-000000000089"),"InventoryUserOne"));
+        net.minecraftforge.common.util.FakePlayer second=new net.minecraftforge.common.util.FakePlayer(world,new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-000000000090"),"InventoryUserTwo"));
+        appeng.container.implementations.ContainerMEMonitorable a=new appeng.container.implementations.ContainerMEMonitorable(first.inventory,tile);
+        appeng.container.implementations.ContainerMEMonitorable b=new appeng.container.implementations.ContainerMEMonitorable(second.inventory,tile);
+        first.openContainer=a;second.openContainer=b;
+        try {
+            require(a.getConfigManager().getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.NAME,"First player starts with stable name sorting");
+            new appeng.core.sync.packets.PacketValueConfig("SORT_BY","AMOUNT").serverPacketData(null,null,second);
+            new appeng.core.sync.packets.PacketValueConfig("VIEW_MODE","CRAFTABLE").serverPacketData(null,null,second);
+            new appeng.core.sync.packets.PacketValueConfig("SORT_DIRECTION","DESCENDING").serverPacketData(null,null,second);
+            require(b.getConfigManager().getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.AMOUNT && b.getConfigManager().getSetting(appeng.api.config.Settings.VIEW_MODE)==appeng.api.config.ViewItems.CRAFTABLE,"Second player's native setting packets change its own inventory view");
+            if(baseline){
+                require(a.getConfigManager()==b.getConfigManager() && a.getConfigManager().getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.AMOUNT && a.getConfigManager().getSetting(appeng.api.config.Settings.VIEW_MODE)==appeng.api.config.ViewItems.CRAFTABLE,"BASELINE REPRODUCED: another player's native packets replace the first player's sorting and visible item mode on the same factory part");
+                return;
+            }
+            require(a.getConfigManager()!=b.getConfigManager() && a.getConfigManager().getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.NAME && a.getConfigManager().getSetting(appeng.api.config.Settings.VIEW_MODE)==appeng.api.config.ViewItems.ALL && a.getConfigManager().getSetting(appeng.api.config.Settings.SORT_DIRECTION)==appeng.api.config.SortDir.ASCENDING,"Another player's native packets cannot reorder or refilter the first player's inventory");
+            for(TerminalMode mode:new TerminalMode[]{TerminalMode.CRAFTING,TerminalMode.PATTERN,TerminalMode.EXPANDED,TerminalMode.INVENTORY}){
+                appeng.api.storage.ITerminalHost host=(appeng.api.storage.ITerminalHost)tile.terminal(mode);
+                appeng.container.implementations.ContainerMEMonitorable next=mode==TerminalMode.CRAFTING?new appeng.container.implementations.ContainerCraftingTerm(second.inventory,host):mode==TerminalMode.PATTERN?new ContainerPatternTerm(second.inventory,host):mode==TerminalMode.EXPANDED?new ContainerPatternTermEx(second.inventory,host):new appeng.container.implementations.ContainerMEMonitorable(second.inventory,host);
+                require(next.getConfigManager().getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.AMOUNT && next.getConfigManager().getSetting(appeng.api.config.Settings.VIEW_MODE)==appeng.api.config.ViewItems.CRAFTABLE && next.getConfigManager().getSetting(appeng.api.config.Settings.SORT_DIRECTION)==appeng.api.config.SortDir.DESCENDING,"The same player's inventory view survives native page switches: "+mode);
+                next.onContainerClosed(second);
+            }
+            PartFactoryTerminal other=(PartFactoryTerminal)tile.getHost().getPart(ForgeDirection.UP);
+            appeng.container.implementations.ContainerMEMonitorable otherPart=new appeng.container.implementations.ContainerMEMonitorable(second.inventory,other);
+            require(otherPart.getConfigManager().getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.AMOUNT,"Another mounted factory part restores the player's own sorting");otherPart.onContainerClosed(second);
+            ItemStack wireless=new ItemStack(TerminalContent.wireless);wireless.setTagCompound(new NBTTagCompound());
+            TerminalContent.wireless.setEncryptionKey(wireless,Long.toString(security.getSecurityKey()),"Inventory isolation fixture");
+            appeng.api.storage.ITerminalHost wirelessHost=(appeng.api.storage.ITerminalHost)TerminalContent.wireless.getGuiObject(wireless,world,second,0,5,0);
+            appeng.container.implementations.ContainerMEMonitorable wirelessView=new appeng.container.implementations.ContainerMEMonitorable(second.inventory,wirelessHost);
+            require(wirelessView.getConfigManager().getSetting(appeng.api.config.Settings.VIEW_MODE)==appeng.api.config.ViewItems.CRAFTABLE && wirelessView.getConfigManager().getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.AMOUNT,"Wireless factory view restores the same player's settings");wirelessView.onContainerClosed(second);
+            NBTTagCompound saved=new NBTTagCompound();second.writeToNBT(saved);
+            net.minecraftforge.common.util.FakePlayer reloaded=new net.minecraftforge.common.util.FakePlayer(world,second.getGameProfile());reloaded.readFromNBT(saved);
+            require(TerminalPreferences.inventoryView(reloaded).getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.AMOUNT,"Player NBT save/load preserves inventory sorting across login");
+            net.minecraftforge.common.util.FakePlayer respawned=new net.minecraftforge.common.util.FakePlayer(world,second.getGameProfile());respawned.clonePlayer(reloaded,false);
+            require(TerminalPreferences.inventoryView(respawned).getSetting(appeng.api.config.Settings.VIEW_MODE)==appeng.api.config.ViewItems.CRAFTABLE,"Forge respawn cloning preserves the player's inventory view");
+            appeng.parts.reporting.PartTerminal normal=(appeng.parts.reporting.PartTerminal)tile.getHost().getPart(ForgeDirection.NORTH);
+            require(normal!=null,"Ordinary AE terminal fixture remains mounted beside the factory part");
+            appeng.container.implementations.ContainerMEMonitorable nativeView=new appeng.container.implementations.ContainerMEMonitorable(second.inventory,normal);require(nativeView.getConfigManager()==normal.getConfigManager(),"Ordinary AE terminals retain their native configuration source");nativeView.onContainerClosed(second);
+        } finally {
+            a.onContainerClosed(first);b.onContainerClosed(second);
+            tile.getConfigManager().putSetting(appeng.api.config.Settings.SORT_BY,appeng.api.config.SortOrder.NAME);
+            tile.getConfigManager().putSetting(appeng.api.config.Settings.VIEW_MODE,appeng.api.config.ViewItems.ALL);
+            tile.getConfigManager().putSetting(appeng.api.config.Settings.SORT_DIRECTION,appeng.api.config.SortDir.ASCENDING);
+        }
+    }
+    private void testActiveViewerIsolation() throws Exception {
+        require(player.openContainer instanceof appeng.container.implementations.ContainerMEMonitorable && TerminalAccess.part(((AEBaseContainer)player.openContainer).getTarget())==tile,"Live multiplayer regression uses the active client's mounted factory inventory");
+        net.minecraftforge.common.util.FakePlayer second=new net.minecraftforge.common.util.FakePlayer(world,new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-000000000091"),"ConcurrentViewer"));
+        appeng.container.implementations.ContainerMEMonitorable other=new ContainerPatternTerm(second.inventory,(appeng.api.storage.ITerminalHost)tile.terminal(TerminalMode.PATTERN));second.openContainer=other;
+        try {
+            for(int i=0;i<8;i++){
+                new appeng.core.sync.packets.PacketValueConfig("SORT_BY",i%2==0?"MOD":"AMOUNT").serverPacketData(null,null,second);
+                new appeng.core.sync.packets.PacketValueConfig("VIEW_MODE",i%2==0?"ALL":"CRAFTABLE").serverPacketData(null,null,second);
+                other.saveSearchString("other-player-"+i);
+            }
+            appeng.api.util.IConfigManager own=((appeng.container.implementations.ContainerMEMonitorable)player.openContainer).getConfigManager();
+            require(own.getSetting(appeng.api.config.Settings.SORT_BY)==appeng.api.config.SortOrder.NAME && own.getSetting(appeng.api.config.Settings.VIEW_MODE)==appeng.api.config.ViewItems.ALL && sharedQuery.equals(tile.getSearchString(player)),"Repeated native sorting, display and search changes by another viewer leave the active player's state intact");
+        } finally {other.onContainerClosed(second);}
     }
     private void build() throws Exception {
         Files.createDirectories(output);

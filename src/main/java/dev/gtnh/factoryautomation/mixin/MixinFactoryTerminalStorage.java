@@ -10,14 +10,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import appeng.api.storage.data.IAEStackType;
-import appeng.api.util.IConfigManager;
 import appeng.items.contents.PinsHandler;
 import appeng.parts.reporting.AbstractPartTerminal;
 import dev.gtnh.factoryautomation.ae.terminal.PartFactoryTerminal;
 import dev.gtnh.factoryautomation.ae.terminal.TerminalAccess;
 import it.unimi.dsi.fastutil.objects.Reference2BooleanMap;
 
-/** Factory pages use the mounted terminal's inventory browsing settings and player filters. */
+/** Factory pages use the mounted terminal's player filters, pins and search records. */
 @Mixin(value = AbstractPartTerminal.class, remap = false)
 public abstract class MixinFactoryTerminalStorage {
 
@@ -25,12 +24,6 @@ public abstract class MixinFactoryTerminalStorage {
     private PartFactoryTerminal factoryautomation$owner() {
         PartFactoryTerminal part = TerminalAccess.part(this);
         return part == (Object) this ? null : part;
-    }
-
-    @Inject(method = "getConfigManager", at = @At("HEAD"), cancellable = true)
-    private void factoryautomation$config(CallbackInfoReturnable<IConfigManager> callback) {
-        PartFactoryTerminal part = factoryautomation$owner();
-        if (part != null) callback.setReturnValue(part.getConfigManager());
     }
 
     @Inject(method = "getTypeFilter", at = @At("HEAD"), cancellable = true)
