@@ -37,7 +37,7 @@ public final class TerminalPanel {
     private final AEBaseContainer container;
     private final TerminalSession session;
     private GuiTextField multiplier, interfaceMultiplier;
-    private GuiButton sendButton;
+    private GuiButton sendButton, subnetButton;
     private final List<GuiButton> nativeButtons = new ArrayList<>();
     private boolean pending;
     private String lastToken = "", lastState = "", machineHint = "", savedMultiplier = "1", editError = "";
@@ -71,6 +71,8 @@ public final class TerminalPanel {
                 && icon.getSetting()
                     .endsWith("_TEM"));
         nativeButtons.clear();
+        subnetButton = null;
+        sendButton = null;
         TerminalMode current = container instanceof ContainerPatternTermEx ? TerminalMode.EXPANDED
             : container instanceof ContainerPatternTerm ? TerminalMode.PATTERN
                 : container instanceof ContainerInterfaceTerminal ? TerminalMode.INTERFACE
@@ -86,6 +88,21 @@ public final class TerminalPanel {
             nativeButtons.add(sendButton);
             buttonList.add(sendButton);
         }
+        if (current == TerminalMode.INVENTORY) {
+            String label = subnetButtonText();
+            int buttonWidth = Math.max(24, mc.fontRenderer.getStringWidth(label) + 6);
+            subnetButton = new GuiButton(0xFA, left - buttonWidth, tabY, buttonWidth, 18, label);
+            nativeButtons.add(subnetButton);
+            buttonList.add(subnetButton);
+        }
+    }
+
+    public void layoutSubnetButton(List<GuiButton> buttonList) {
+        if (subnetButton == null) return;
+        // AE adds the optional crafting-status button after initCustomButtons returns.
+        for (GuiButton button : buttonList) if (button != subnetButton && button.visible
+            && button.xPosition == left - 18)
+            subnetButton.yPosition = Math.max(subnetButton.yPosition, button.yPosition + 20);
     }
 
     private int recipeTop() {
@@ -96,6 +113,10 @@ public final class TerminalPanel {
         if (button instanceof TerminalModeButton tab) {
             finishInterfaceEdit();
             enqueue(() -> mode(tab.mode));
+            return true;
+        }
+        if (button == subnetButton) {
+            changeSubnet(1);
             return true;
         }
         if (button == sendButton) {
@@ -169,6 +190,15 @@ public final class TerminalPanel {
         GL11.glColor4f(1, 1, 1, 1);
         syncState();
         for (GuiButton button : nativeButtons) button.enabled = !pending && queuedRequest == null;
+        if (subnetButton != null) {
+            subnetButton.displayString = subnetButtonText();
+            subnetButton.width = Math.max(24, mc.fontRenderer.getStringWidth(subnetButton.displayString) + 6);
+            subnetButton.xPosition = left - subnetButton.width;
+            if (mouseX >= subnetButton.xPosition && mouseX < subnetButton.xPosition + subnetButton.width
+                && mouseY >= subnetButton.yPosition && mouseY < subnetButton.yPosition + subnetButton.height
+                && mc.currentScreen instanceof appeng.client.gui.AEBaseGui gui)
+                gui.drawHoveringText(subnetTooltip(), mouseX, mouseY);
+        }
         if (container instanceof ContainerPatternTerm) {
             drawRecipe();
             multiplier.drawTextBox();
@@ -179,6 +209,67 @@ public final class TerminalPanel {
                 gui.drawHoveringText(java.util.Arrays.asList(machineHint.split("\n")), mouseX, mouseY);
         }
         if (container instanceof ContainerInterfaceTerminal) drawInterface(mouseX, mouseY);
+    }
+
+    private void changeSubnet(int direction) {
+        NBTTagList options = session.state.get().getTagList("subnets", 10);
+        if (pending || queuedRequest != null || options.tagCount() < 2) return;
+        String current = session.state.get().getString("subnet");
+        int index = 0;
+        for (int i = 0; i < options.tagCount(); i++) if (options.getCompoundTagAt(i).getString("id").equals(current)) {
+            index = i;
+            break;
+        }
+        int next = (index + direction + options.tagCount()) % options.tagCount();
+        String selection = options.getCompoundTagAt(next).getString("id");
+        NBTTagCompound request = new NBTTagCompound();
+        request.setString("action", "inventoryView");
+        request.setString("subnet", selection);
+        session.request.send(request);
+        pending = true;
+    }
+
+    private String subnetButtonText() {
+        NBTTagCompound selected = selectedSubnet();
+        if (selected == null) return text("subnet.button_all");
+        return switch (selected.getString("kind")) {
+            case "local" -> text("subnet.button_local");
+            case "network" -> String.format(text("subnet.button_child"), selected.getInteger("index"));
+            default -> text("subnet.button_all");
+        };
+    }
+
+    private NBTTagCompound selectedSubnet() {
+        NBTTagCompound state = session.state.get();
+        String selected = state.getString("subnet");
+        NBTTagList options = state.getTagList("subnets", 10);
+        for (int i = 0; i < options.tagCount(); i++) {
+            NBTTagCompound option = options.getCompoundTagAt(i);
+            if (option.getString("id").equals(selected)) return option;
+        }
+        return null;
+    }
+
+    private List<String> subnetTooltip() {
+        NBTTagCompound selected = selectedSubnet();
+        List<String> lines = new ArrayList<>();
+        String scope = text("subnet.all");
+        if (selected != null) {
+            scope = switch (selected.getString("kind")) {
+                case "local" -> text("subnet.local");
+                case "network" -> String.format(
+                    text("subnet.child"),
+                    selected.getInteger("index"),
+                    selected.getInteger("dimension"),
+                    selected.getInteger("x"),
+                    selected.getInteger("y"),
+                    selected.getInteger("z"));
+                default -> text("subnet.all");
+            };
+        }
+        lines.add(String.format(text("subnet.current"), scope));
+        lines.add(text("subnet.hint"));
+        return lines;
     }
 
     private void drawInterface(int mouseX, int mouseY) {

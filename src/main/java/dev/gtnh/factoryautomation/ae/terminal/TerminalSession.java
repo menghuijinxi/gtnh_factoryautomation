@@ -26,6 +26,7 @@ import appeng.api.util.IInterfaceViewable;
 import appeng.container.AEBaseContainer;
 import appeng.container.implementations.ContainerCraftConfirm;
 import appeng.container.implementations.ContainerInterfaceTerminal;
+import appeng.container.implementations.ContainerMEMonitorable;
 import appeng.container.implementations.ContainerPatternTerm;
 import appeng.container.implementations.ContainerPatternTermEx;
 import appeng.container.sync.ActionHandler;
@@ -199,6 +200,9 @@ public final class TerminalSession {
                 case "mode":
                     switchMode(input.getInteger("mode"));
                     return;
+                case "inventoryView":
+                    inventoryView(input, grid);
+                    return;
                 case "import":
                     if (container instanceof ContainerCraftConfirm) {
                         // A plan is NEI's firstGui when the recipe was opened from its material list.
@@ -270,6 +274,22 @@ public final class TerminalSession {
                 org.apache.commons.lang3.tuple.ImmutablePair.of(container.getTargetSlotIndex(), stack),
                 com.glodblock.github.util.UltraTerminalModes.VALUES[mode.ordinal()]);
         }
+    }
+
+    private void inventoryView(NBTTagCompound input, IGrid root) {
+        if (!(container instanceof ContainerMEMonitorable) || !TerminalSubnetView.isInventoryPage(container))
+            throw new PatternRecipe.Failure("invalid_request");
+        String selection = input.getString("subnet");
+        EntityPlayer player = container.getPlayerInv().player;
+        boolean valid = false;
+        for (TerminalSubnetView.Option option : TerminalSubnetView.options(root, player))
+            if (option.id.equals(selection)) {
+                valid = true;
+                break;
+            }
+        if (!valid) throw new PatternRecipe.Failure("invalid_request");
+        TerminalPreferences.inventorySubnet(player, selection);
+        switchMode(TerminalMode.INVENTORY.ordinal());
     }
 
     private void importCrafting(NBTTagCompound input) {
@@ -477,6 +497,33 @@ public final class TerminalSession {
         value.setTag("reference", reference.copy());
         value.setString("message", message);
         value.setBoolean("error", error);
+        if (Platform.isServer() && TerminalSubnetView.isInventoryPage(container)) {
+            EntityPlayer player = container.getPlayerInv().player;
+            List<TerminalSubnetView.Option> options = TerminalSubnetView.options(
+                TerminalSubnetView.root(container.getTarget()),
+                player);
+            String selectedSubnet = TerminalPreferences.inventorySubnet(player);
+            boolean validSelection = false;
+            NBTTagList available = new NBTTagList();
+            for (TerminalSubnetView.Option option : options) {
+                NBTTagCompound entry = new NBTTagCompound();
+                entry.setString("id", option.id);
+                entry.setString("kind", option.kind);
+                entry.setInteger("index", option.index);
+                entry.setInteger("dimension", option.dimension);
+                entry.setInteger("x", option.x);
+                entry.setInteger("y", option.y);
+                entry.setInteger("z", option.z);
+                available.appendTag(entry);
+                if (option.id.equals(selectedSubnet)) validSelection = true;
+            }
+            if (!validSelection) {
+                selectedSubnet = TerminalSubnetView.ALL;
+                TerminalPreferences.inventorySubnet(player, selectedSubnet);
+            }
+            value.setTag("subnets", available);
+            value.setString("subnet", selectedSubnet);
+        }
         if (selected != null) {
             value.setString("token", token);
             value.setLong("interface", interfaceId);

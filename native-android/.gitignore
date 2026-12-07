@@ -1,0 +1,4 @@
+build/
+.signing/
+app/src/main/assets/catalog/
+app/src/main/assets/server-cert.pem

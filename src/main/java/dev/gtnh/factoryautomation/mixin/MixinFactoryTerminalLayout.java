@@ -109,8 +109,11 @@ public abstract class MixinFactoryTerminalLayout extends AEBaseGui {
 
     @Inject(method = "initGui", at = @At("RETURN"), remap = true)
     private void factoryautomation$statusButton(CallbackInfo callback) {
-        if (((TerminalScreen) this).factoryautomation$panel() != null && craftingStatusImgBtn != null)
-            craftingStatusImgBtn.yPosition += 80;
+        TerminalPanel panel = ((TerminalScreen) this).factoryautomation$panel();
+        if (panel != null) {
+            if (craftingStatusImgBtn != null) craftingStatusImgBtn.yPosition += 80;
+            panel.layoutSubnetButton(buttonList);
+        }
         if (factoryautomation$recipe() && pinsStateButton != null)
             pinsStateButton.yPosition += TerminalPanel.RECIPE_HEIGHT;
     }

@@ -186,6 +186,7 @@ public final class FactoryAutomation {
     @Mod.EventHandler
     public void loadComplete(FMLLoadCompleteEvent event) {
         dev.gtnh.factoryautomation.compat.PlatinaLeafRecipe.register();
+        dev.gtnh.factoryautomation.compat.NaquadahFuelRecipes.register();
     }
 
     @Mod.EventHandler

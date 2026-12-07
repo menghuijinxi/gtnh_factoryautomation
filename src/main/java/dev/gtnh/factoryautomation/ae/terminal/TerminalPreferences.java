@@ -15,6 +15,7 @@ public final class TerminalPreferences {
 
     private static final String LAST_MODE = "factoryautomation.lastTerminalMode";
     private static final String INVENTORY_VIEW = "factoryautomation.inventoryView";
+    private static final String INVENTORY_SUBNET = "factoryautomation.inventorySubnet";
 
     private TerminalPreferences() {}
 
@@ -30,6 +31,18 @@ public final class TerminalPreferences {
     public static void remember(EntityPlayer player, TerminalMode mode) {
         if (player.worldObj.isRemote) return;
         persisted(player).setString(LAST_MODE, mode.name());
+    }
+
+    /** Empty selects the ordinary combined view; "local" and network ids select one network's direct stock. */
+    public static String inventorySubnet(EntityPlayer player) {
+        return player.getEntityData()
+            .getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG)
+            .getString(INVENTORY_SUBNET);
+    }
+
+    public static void inventorySubnet(EntityPlayer player, String selection) {
+        if (player.worldObj.isRemote) return;
+        persisted(player).setString(INVENTORY_SUBNET, selection == null ? "" : selection);
     }
 
     /** Each open container gets its own settings, initialized from the player rather than the shared part. */

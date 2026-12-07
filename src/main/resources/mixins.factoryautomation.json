@@ -4,7 +4,7 @@
   "package": "dev.gtnh.factoryautomation.mixin",
   "refmap": "mixins.factoryautomation.refmap.json",
   "compatibilityLevel": "JAVA_8",
-  "mixins": ["MixinToolBagContainer", "MixinMonitorChunk"],
+  "mixins": ["MixinToolBagContainer", "MixinMonitorChunk", "AccessorGridStorageCache", "MixinFactoryTerminalSubnetView"],
   "client": ["MixinMonitorPause"],
   "server": []
 }

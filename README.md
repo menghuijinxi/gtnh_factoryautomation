@@ -1,5 +1,7 @@
 # GTNH 工厂自动化 Mod
 
+`0.9.82-naquadah-distortion.1-gtnh292.1`：补齐轻、重质硅岩燃料乳液蒸馏线路的一步配方源码与注册入口，修复 TST 0.8.5 配方表改名后旧代码静默跳过的问题；保留富集硅岩、超能硅岩两种入口、全部联产物和独立概率污泥输出。以现有最终版 GTNH 2.9.2 兼容 JAR 为基底局部构建，保留较新二进制的其他功能。消耗折算、构建与验证见 [硅岩燃料一步配方](docs/Naquadah-Fuel-Distortion.md)。
+
 `0.9.76-blueprint-vertical.1`：修复蓝图仪吸附朝上、朝下控制器时结构未随之旋转的问题，预览、确认和放置统一使用原生空间朝向，同时处理控制器旋转、翻转、部件面向与面板位置。说明见 [蓝图六向放置修复](docs/Blueprint-Vertical-Placement-Fix.md)。
 
 `0.9.75-field-coils.1`：补齐 GoodGenerator 力场约束线圈 T1～T4 的升级与降级，直接读取原机器结构的线圈列表和等级接口，支持跨方块连锁替换、生存整组选料及旧线圈回收。说明见 [力场约束线圈升降级](docs/Field-Restriction-Coil-Upgrades.md)。

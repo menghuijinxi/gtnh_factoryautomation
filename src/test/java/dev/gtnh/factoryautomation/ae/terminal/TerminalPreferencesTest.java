@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -13,13 +14,19 @@ import appeng.api.config.SortDir;
 import appeng.api.config.SortOrder;
 import appeng.api.config.ViewItems;
 import appeng.api.util.IConfigManager;
+import dev.gtnh.factoryautomation.ae.web.AeWebPlanTest;
 import dev.gtnh.factoryautomation.toolbag.ToolBagTestItems;
 
 public class TerminalPreferencesTest {
 
     @BeforeClass
     public static void initializeVanilla() throws Exception {
-        ToolBagTestItems.initializeVanillaHelper();
+        AeWebPlanTest.initializeVanilla();
+    }
+
+    @AfterClass
+    public static void restoreVanilla() throws Exception {
+        AeWebPlanTest.restoreVanilla();
     }
 
     @Test
@@ -60,6 +67,22 @@ public class TerminalPreferencesTest {
             TerminalPreferences.inventoryView(reloaded)
                 .getSetting(Settings.SORT_BY));
         assertEquals(TerminalMode.EXPANDED, TerminalPreferences.lastMode(reloaded));
+    }
+
+    @Test
+    public void inventorySubnetSelectionIsPlayerOwnedAndSurvivesReload() throws Exception {
+        EntityPlayer first = ToolBagTestItems.player();
+        EntityPlayer second = ToolBagTestItems.player();
+        TerminalPreferences.inventorySubnet(first, "network:one");
+        TerminalPreferences.inventorySubnet(second, "local");
+
+        assertEquals("network:one", TerminalPreferences.inventorySubnet(first));
+        assertEquals("local", TerminalPreferences.inventorySubnet(second));
+        EntityPlayer reloaded = ToolBagTestItems.player();
+        reloaded.getEntityData().setTag(
+            EntityPlayer.PERSISTED_NBT_TAG,
+            first.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG).copy());
+        assertEquals("network:one", TerminalPreferences.inventorySubnet(reloaded));
     }
 
     @Test

@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.gtnh.nativeae.tests">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:label="Native AE tests"/>
+    <instrumentation android:name="dev.gtnh.nativeae.NativeSmoke" android:targetPackage="dev.gtnh.nativeae" android:label="Native AE device tests"/>
+    <instrumentation android:name="dev.gtnh.nativeae.AllAnimationAudit" android:targetPackage="dev.gtnh.nativeae" android:label="Every bundled animation frame audit"/>
+</manifest>
